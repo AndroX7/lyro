@@ -166,6 +166,8 @@ export interface SceneOptions {
   placeholders?: boolean
   /** animation time in seconds; undefined = every layer in its finished, still state */
   t?: number
+  /** groups replaying on their own clock: group id → seconds since its replay */
+  groupT?: Record<string, number>
 }
 
 export function drawScene(
@@ -179,7 +181,7 @@ export function drawScene(
     ctx.fillRect(0, 0, W, H)
   }
   if (bg) ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey) : bg, 0, 0, W, H)
-  const groups = groupFrames(doc, opts.t)
+  const groups = groupFrames(doc, opts.t, opts.groupT)
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { useStore } from '../store'
 import type { CustomFont, GroupFx, Layer } from '../types'
-import { makeAsset } from './actions'
+import { makeAsset, replayGroup } from './actions'
 import { canvasToBlob } from './files'
 import { ensureFonts, registerCustomFont } from './fonts'
 import { boundsOf, layerX, layerY } from './geometry'
@@ -116,8 +116,9 @@ export async function saveTemplate(ids: string[], name?: string) {
     return toast('Could not save the template (storage full or blocked).')
   }
   useTemplates.setState(s => ({ items: [toItem(rec), ...s.items] }))
-  // on the canvas too, the saved layers become one unit named after the template
-  if (!wholeGroup) useStore.getState().groupLayers(picked.map(l => l.id), rec.name)
+  // on the canvas too, the saved layers become one unit named after the template, and play together once
+  const unit = wholeGroup ? group : useStore.getState().groupLayers(picked.map(l => l.id), rec.name)
+  if (unit) replayGroup(unit)
   toast(`Saved template "${rec.name}". Find it in the Templates tab.`)
 }
 
@@ -158,7 +159,7 @@ export async function insertTemplate(id: string) {
   })
   const fx = normalizeGroupFx(rec.fx)
   useStore.getState().insertLayers(layers, { [group]: rec.name }, fx ? { [group]: fx } : {})
-  if (fx || layers.some(l => l.anim)) useStore.getState().setAnimPreview(true)
+  replayGroup(group)
   const where = !saved ? 'in the centre' : rec.canvasW === W && rec.canvasH === H ? `at its saved spot (${ox}, ${oy})` : 'at its saved spot, adjusted to this canvas size'
   toast(`Added "${rec.name}" ${where}.${k < 1 ? ' It was scaled down to fit.' : ''}`)
 }

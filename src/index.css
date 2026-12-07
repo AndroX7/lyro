@@ -410,3 +410,4 @@ b.inline{display:inline;color:var(--text)}
 .parent-bar .btn{height:26px;padding:0 8px;font-size:11px}
 .tool.anim-play{width:auto;padding:0 10px;gap:6px;font-size:12px;font-weight:600}
 .tool.anim-play span{white-space:nowrap}
+.replay-sec .btn.tall{width:100%;justify-content:center}

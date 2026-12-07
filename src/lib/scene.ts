@@ -19,4 +19,6 @@ export interface Scene {
   fonts: (SceneFile & { family: string })[]
   /** bumped by "Replay animations": the OBS page restarts its animation clock when it changes */
   replay?: number
+  /** per group/template: bumped by its Replay button; the OBS page restarts that group's clock */
+  groupReplay?: Record<string, number>
 }

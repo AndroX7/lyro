@@ -9,7 +9,7 @@ import { createFrameReader, disposeBackground, loadBackground, type Background, 
 import { loadImage } from './lib/files'
 import { ensureFonts, registerCustomFont } from './lib/fonts'
 import { drawScene } from './lib/render'
-import { animatingAt } from './lib/anim'
+import { animatingAt, groupAnimatingAt } from './lib/anim'
 import type { Scene } from './lib/scene'
 import { RENDERS_BUCKET, liveChannel, supabase } from './lib/supabase'
 import type { Asset } from './types'
@@ -44,6 +44,9 @@ let drawGen = 0
 let animStart = 0
 let shownOnce = false
 let lastReplay: number | undefined
+/** groups restarted by their Replay button: group id → performance.now() */
+const groupStart = new Map<string, number>()
+let lastGroupReplay: Record<string, number> = {}
 
 function dropBackground() {
   bgState.reader?.dispose()
@@ -84,6 +87,11 @@ async function showScene(scene: Scene) {
   if (canvas.height !== scene.doc.height) canvas.height = scene.doc.height
   // start the clock once everything is loaded, so the entrance is not missed; a new `replay` restarts it
   if (!shownOnce || scene.replay !== lastReplay) animStart = performance.now()
+  // a group whose replay stamp changed restarts on its own (the first scene only records the stamps)
+  const stamps = scene.groupReplay ?? {}
+  if (shownOnce) for (const [g, at] of Object.entries(stamps)) if (lastGroupReplay[g] !== at) groupStart.set(g, performance.now())
+  if (shownOnce && scene.replay !== lastReplay) groupStart.clear() // "Replay animations" restarts everything together
+  lastGroupReplay = stamps
   shownOnce = true
   lastReplay = scene.replay
   drawing = { scene, assets }
@@ -100,10 +108,15 @@ function startDrawing() {
     // video plays natively; animated GIF/WebP frames are picked by wall-clock time
     const src = !bg || !reader ? null : bg.kind === 'video' ? bg.video : await reader.get(performance.now() / 1000)
     if (!drawing || gen !== drawGen) return
-    const t = (performance.now() - animStart) / 1000
-    drawScene(ctx, drawing.scene.doc, src, drawing.assets, { t })
-    // keep drawing while the background moves or a layer is still animating
-    if ((bg && bg.kind !== 'image') || animatingAt(drawing.scene.doc, t)) raf = requestAnimationFrame(frame)
+    const now = performance.now()
+    const t = (now - animStart) / 1000
+    const doc = drawing.scene.doc
+    const groupT: Record<string, number> = {}
+    for (const [g, at] of groupStart) groupT[g] = (now - at) / 1000
+    drawScene(ctx, doc, src, drawing.assets, { t, groupT })
+    // keep drawing while the background moves or something is still animating
+    const groupMoving = Object.entries(groupT).some(([g, gt]) => groupAnimatingAt(doc, g, gt))
+    if ((bg && bg.kind !== 'image') || groupMoving || animatingAt(doc, t)) raf = requestAnimationFrame(frame)
   }
   void frame()
 }

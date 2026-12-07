@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
-import { addFrame, pickAndAddImage, pickAndFillFrame, replaceLayerImage, toggleVisibility } from '../lib/actions'
+import { addFrame, pickAndAddImage, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
+import { groupHasAnimation } from '../lib/anim'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
 /** Eye toggle; hidden layers are left out of the canvas, renders and OBS. */
@@ -129,6 +130,7 @@ function LayerRow({ l, canUp, canDown, selected }: { l: Layer; canUp: boolean; c
 
 function GroupRow({ group, members, first, last, open, onToggle }: { group: string; members: Layer[]; first: boolean; last: boolean; open: boolean; onToggle: () => void }) {
   const name = useStore(s => s.doc.groups[group] ?? 'Group')
+  const animated = useStore(s => groupHasAnimation(s.doc, group))
   const sel = useStore(s => s.sel)
   const { putLayers, commit, moveGroup, renameGroup } = useStore.getState()
   const [renaming, setRenaming] = useState(false)
@@ -149,6 +151,7 @@ function GroupRow({ group, members, first, last, open, onToggle }: { group: stri
             onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setRenaming(false) }} />
         ) : <>{name} <span className="lcount">{members.length}</span></>}
       </span>
+      {animated && <button className="lbtn eye" onClick={e => { e.stopPropagation(); replayGroup(group) }} title="Replay this template's animation" aria-label="Replay template animation"><Icon.reset /></button>}
       <button className="lbtn" disabled={first} onClick={move(-1)} title="Move group up" aria-label="Move group up"><Icon.up /></button>
       <button className="lbtn" disabled={last} onClick={move(1)} title="Move group down" aria-label="Move group down"><Icon.down /></button>
       <EyeButton ids={ids} visible={visible} label="group" />

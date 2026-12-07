@@ -6,7 +6,7 @@ import { drawScene, frameImageRect } from '../lib/render'
 import { ensureFonts } from '../lib/fonts'
 import { boundsOf, isAuto, layerHeight, layerRect, layerX, layerY, snapMove, type Rect } from '../lib/geometry'
 import { scaleLayer } from '../lib/layers'
-import { animatingAt, hasAnimations } from '../lib/anim'
+import { animatingAt, groupAnimatingAt, hasAnimations } from '../lib/anim'
 import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 
@@ -169,21 +169,25 @@ function usePlayback(bg: Background | null, frameRef: React.RefObject<CanvasImag
   }, [bg, frameRef, redraw])
 }
 
-/** While previewing animations, redraw every frame; stop by itself once nothing moves any more. */
+/** While previewing animations (all, or single replaying groups), redraw every frame; stop once nothing moves. */
 function useAnimPreview(redraw: () => void) {
   const animStart = useStore(s => s.animStart)
+  const replaying = useStore(s => Object.keys(s.groupReplay).length > 0)
   useEffect(() => {
-    if (animStart == null) { redraw(); return }
+    if (animStart == null && !replaying) { redraw(); return }
     let raf = 0
     const loop = (now: number) => {
       redraw()
       const s = useStore.getState()
-      if (!animatingAt(s.doc, (now - animStart) / 1000)) { s.setAnimPreview(false); return }
+      if (s.animStart != null && !animatingAt(s.doc, (now - s.animStart) / 1000)) s.setAnimPreview(false)
+      for (const [g, at] of Object.entries(s.groupReplay)) if (!groupAnimatingAt(s.doc, g, (now - at) / 1000)) s.setGroupReplay(g, false)
+      const after = useStore.getState()
+      if (after.animStart == null && !Object.keys(after.groupReplay).length) { redraw(); return }
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [animStart, redraw])
+  }, [animStart, replaying, redraw])
 }
 
 function Timeline({ bg }: { bg: Extract<Background, { duration: number }> }) {
@@ -273,7 +277,7 @@ export function Stage() {
   const checker = useStore(s => s.checker)
   const editing = useStore(s => s.editing)
   const animated = useStore(s => hasAnimations(s.doc))
-  const previewing = useStore(s => s.animStart != null)
+  const previewing = useStore(s => s.animStart != null || Object.keys(s.groupReplay).length > 0)
   const { setAnimPreview } = useStore.getState()
   const { select, toggleSelect, setTool, setZoom, toggleChecker, setLayer, putLayers, commit, addTextLayer, setEditing, showToast } = useStore.getState()
 
@@ -314,8 +318,11 @@ export function Stage() {
     const ctx = c.getContext('2d')
     // only text is hidden while edited (the textarea shows it); a frame being repositioned stays visible
     const skipId = s.doc.layers.some(l => l.id === s.editing && l.kind === 'text') ? s.editing : null
-    const t = s.animStart == null ? undefined : (performance.now() - s.animStart) / 1000
-    if (ctx) drawScene(ctx, s.doc, frameRef.current, s.assets, { skipId, placeholders: true, t })
+    const now = performance.now()
+    const t = s.animStart == null ? undefined : (now - s.animStart) / 1000
+    const groupT: Record<string, number> = {}
+    for (const [g, at] of Object.entries(s.groupReplay)) groupT[g] = (now - at) / 1000
+    if (ctx) drawScene(ctx, s.doc, frameRef.current, s.assets, { skipId, placeholders: true, t, groupT })
   }, [])
   useEffect(redraw, [redraw, doc, assets, editing, fontTick])
   usePlayback(bg, frameRef, redraw)

@@ -29,6 +29,8 @@ interface State {
   playing: boolean
   /** performance.now() when the animation preview started; null = editor shows the finished state */
   animStart: number | null
+  /** groups replaying on their own in the editor: group id → performance.now() at replay */
+  groupReplay: Record<string, number>
   resetOpen: boolean
   exportFormat: ExportFormat
   /** colour semi-transparent edges are blended with when exporting GIF */
@@ -61,6 +63,8 @@ interface State {
   setPlayhead: (t: number) => void
   setPlaying: (p: boolean) => void
   setAnimPreview: (on: boolean) => void
+  /** replay one group's animations in the editor (and stop it when `on` is false) */
+  setGroupReplay: (group: string, on: boolean) => void
   setResetOpen: (open: boolean) => void
   /** remove every text and image layer but keep the overlay (undoable) */
   clearLayers: () => void
@@ -123,6 +127,7 @@ export const useStore = create<State>((set, get) => ({
   playhead: 0,
   playing: false,
   animStart: null,
+  groupReplay: {},
   resetOpen: false,
   exportFormat: 'png',
   gifMatte: '#000000',
@@ -183,10 +188,16 @@ export const useStore = create<State>((set, get) => ({
   setTool: tool => set({ tool }),
   setZoom: zoom => set({ zoom }),
   toggleChecker: () => set(s => ({ checker: !s.checker })),
-  setResultOpen: resultOpen => set(s => ({ resultOpen, editing: null, playing: resultOpen ? false : s.playing, animStart: resultOpen ? null : s.animStart })),
+  setResultOpen: resultOpen => set(s => ({ resultOpen, editing: null, playing: resultOpen ? false : s.playing, animStart: resultOpen ? null : s.animStart, groupReplay: resultOpen ? {} : s.groupReplay })),
   setPlayhead: playhead => set({ playhead }),
   setPlaying: playing => set({ playing }),
-  setAnimPreview: on => set({ animStart: on ? performance.now() : null }),
+  setAnimPreview: on => set({ animStart: on ? performance.now() : null, groupReplay: {} }),
+  setGroupReplay: (group, on) => set(s => {
+    const groupReplay = { ...s.groupReplay }
+    if (on) groupReplay[group] = performance.now()
+    else delete groupReplay[group]
+    return { groupReplay }
+  }),
   setResetOpen: resetOpen => set({ resetOpen, editing: null }),
   clearLayers: () => {
     set(s => ({ doc: { ...s.doc, layers: [], groups: {} }, sel: [], editing: null, tool: 'select' }))

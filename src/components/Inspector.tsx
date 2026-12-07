@@ -5,12 +5,12 @@ import { Icon } from './icons'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
 import { FRAME_SHAPES } from '../lib/layers'
-import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, resetImageSize } from '../lib/actions'
+import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, replayGroup, resetImageSize } from '../lib/actions'
 import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import type { Background } from '../lib/background'
-import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupPeriod } from '../lib/anim'
+import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -136,7 +136,9 @@ function SecondsIn({ label, value, onChange, min = 0, max = 60, step = 0.1 }: { 
 
 /** PowerPoint-style entrance animation of one layer. */
 function AnimationSection({ l }: { l: Layer }) {
-  const { setLayer, commit, setAnimPreview } = useStore.getState()
+  const { setLayer, commit } = useStore.getState()
+  // inside a group/template, previewing replays that group so its elements play together
+  const setAnimPreview = (on: boolean) => { if (!on) return; if (l.group) replayGroup(l.group); else useStore.getState().setAnimPreview(true) }
   const a = l.anim
   const set = (patch: Partial<LayerAnim> | null, now = false) => {
     setLayer(l.id, { anim: patch === null ? null : { ...(a ?? defaultAnim()), ...patch } })
@@ -196,12 +198,25 @@ function AnimationSection({ l }: { l: Layer }) {
 function GroupAnimation({ group }: { group: string }) {
   const fx = useStore(s => s.doc.groupFx[group]) ?? { anim: null, loop: null }
   const period = useStore(s => groupPeriod(s.doc, group))
-  const { setGroupFx, commit, setAnimPreview } = useStore.getState()
+  const animated = useStore(s => groupHasAnimation(s.doc, group))
+  const replaying = useStore(s => group in s.groupReplay)
+  const { setGroupFx, commit, setGroupReplay } = useStore.getState()
+  const setAnimPreview = (on: boolean) => { if (on) replayGroup(group) }
   const a = fx.anim
   const put = (next: typeof fx, now = false) => { setGroupFx(group, next); if (now) commit() }
   const setAnim = (patch: Partial<LayerAnim>, now = false) => a && put({ ...fx, anim: { ...a, ...patch } }, now)
   return (
     <>
+      <div className="sec replay-sec">
+        <button className={'btn tall' + (replaying ? ' primary' : '')} disabled={!animated}
+          onClick={() => (replaying ? setGroupReplay(group, false) : replayGroup(group))}
+          title="Restart this template's animations: all elements start together, each with its own delay and duration">
+          {replaying ? <><Icon.pause />Stop</> : <><Icon.reset />Replay template animation</>}
+        </button>
+        <p className="help sub">{animated
+          ? 'Every element starts together from 0, each with the delay and duration set on it. Also replays in OBS when live.'
+          : 'Add an animation to the template or its elements first.'}</p>
+      </div>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Template animation</span>{a && <span className="pill auto">{ANIM_TYPES.find(x => x.type === a.type)?.label}</span>}</div>
         <div className="field">
@@ -253,16 +268,17 @@ function GroupAnimation({ group }: { group: string }) {
             ? period ? `The template and every animation inside it start over together every ${Math.round(period * 100) / 100}s, so they never drift apart. Exports are exactly one cycle long.` : 'Add an animation to the template or its elements to have something to repeat.'
             : 'Replays the template and all animations inside it together, over and over.'}</p>
         </div>
-        {(a || fx.loop != null) && <div className="mini-btns"><button className="btn" onClick={() => setAnimPreview(true)}><Icon.play />Preview</button></div>}
+
       </div>
     </>
   )
 }
 
 /** One animation for several layers at once, started one after another. */
-function BulkAnimation({ layers, title }: { layers: Layer[]; title: string }) {
+function BulkAnimation({ layers, title, group }: { layers: Layer[]; title: string; group?: string | null }) {
   const doc = useStore(s => s.doc)
-  const { putLayers, commit, setAnimPreview } = useStore.getState()
+  const { putLayers, commit } = useStore.getState()
+  const setAnimPreview = (on: boolean) => { if (!on) return; if (group) replayGroup(group); else useStore.getState().setAnimPreview(true) }
   const first = layers.find(l => l.anim)?.anim
   const [type, setType] = useState<AnimType>(first?.type ?? 'fade')
   const [duration, setDuration] = useState(first?.duration ?? 0.6)
@@ -570,7 +586,7 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
           : 'Grouped layers move, scale and get saved together.'}</p>
       </div>
       {group && <GroupAnimation group={group} />}
-      <BulkAnimation key={ids.join()} layers={picked} title={group ? 'Element animations' : 'Animation'} />
+      <BulkAnimation key={ids.join()} layers={picked} group={group} title={group ? 'Element animations' : 'Animation'} />
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Position</span><span className="rmeta">{Math.round(b.w)} × {Math.round(b.h)}</span></div>
         <div className="field grid2">

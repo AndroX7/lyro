@@ -61,6 +61,8 @@ async function putFile(uid: string, key: object, data: Blob, name: string, type:
 let lastSent = ''
 /** set by replayLive(); the OBS page restarts its animations when this changes */
 let replay: number | undefined
+/** per group: set by replayGroupLive() */
+let groupReplay: Record<string, number> = {}
 
 async function publishScene() {
   const sb = supabase!
@@ -85,6 +87,7 @@ async function publishScene() {
     assets: sceneAssets,
     fonts: sceneFonts,
     replay,
+    groupReplay: Object.fromEntries(Object.entries(groupReplay).filter(([g]) => doc.groups[g])),
   }
 
   const name = slug(doc.name, 'overlay')
@@ -150,6 +153,13 @@ export function setLive(on: boolean) {
 export function replayLive() {
   if (!useLive.getState().on) return
   replay = Date.now()
+  schedule()
+}
+
+/** Make the OBS page play one group's / template's animations again, on its own. */
+export function replayGroupLive(group: string) {
+  if (!useLive.getState().on) return
+  groupReplay = { ...groupReplay, [group]: Date.now() }
   schedule()
 }
 

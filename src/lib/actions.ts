@@ -1,6 +1,7 @@
 import { emptyDoc, selectedLayer, useStore } from '../store'
 import type { Asset, CustomFont, Doc, ExportFormat, ResetMode } from '../types'
-import { hasAnimations } from './anim'
+import { groupHasAnimation, hasAnimations } from './anim'
+import { replayGroupLive } from './liveScene'
 import { BACKGROUND_ACCEPT, BACKGROUND_TYPES, STATIC_TYPES, createFrameReader, isAnimated, loadBackground, sniffType, type Background } from './background'
 import { layerAssetId, newTextLayer, tidyGroups, uid } from './layers'
 import { canvasToBlob, downloadBlob, loadImage, pickFile, slug } from './files'
@@ -89,6 +90,17 @@ export function resetImageSize(layerId: string) {
   if (!l || !a) return
   s.setLayer(l.id, { w: a.img.naturalWidth, h: a.img.naturalHeight })
   s.commit()
+}
+
+/**
+ * Play one group's / template's animations again from the start, all together as set per element,
+ * in the editor and (when live) in OBS. Other layers are not touched.
+ */
+export function replayGroup(group: string) {
+  const s = useStore.getState()
+  if (!groupHasAnimation(s.doc, group)) return
+  s.setGroupReplay(group, true)
+  replayGroupLive(group)
 }
 
 /** Hide the layers, or show them all if every one is hidden already (one undo step). */

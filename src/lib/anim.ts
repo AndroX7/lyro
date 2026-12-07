@@ -181,14 +181,29 @@ export interface GroupFrame {
   box: Rect
 }
 
-/** Per-group timing and block animation at overlay time t, for the renderer. */
-export function groupFrames(doc: Doc, t: number | undefined): Map<string, GroupFrame> {
+/**
+ * Per-group timing and block animation, for the renderer. `t` is the overlay clock; `groupT` holds
+ * groups whose own clock was restarted (replay): their animations run from that moment instead.
+ */
+export function groupFrames(doc: Doc, t: number | undefined, groupT: Record<string, number> = {}): Map<string, GroupFrame> {
   const out = new Map<string, GroupFrame>()
-  if (t === undefined) return out
-  for (const g of activeGroups(doc)) {
-    const gt = groupTime(doc, g, t)
+  const ids = new Set([...activeGroups(doc), ...Object.keys(groupT).filter(g => doc.groups[g])])
+  for (const g of ids) {
+    const base = groupT[g] ?? t
+    if (base === undefined) continue
+    const gt = groupTime(doc, g, base)
     const box = boundsOf(visibleMembers(doc, g), doc.width, doc.height)
-    out.set(g, { t: gt, state: boxState(doc.groupFx[g].anim, gt, box, doc.width, doc.height, false), box })
+    out.set(g, { t: gt, state: boxState(doc.groupFx?.[g]?.anim ?? null, gt, box, doc.width, doc.height, false), box })
   }
   return out
 }
+
+/** true while a group (its block or any element) still changes after its own time t */
+export function groupAnimatingAt(doc: Doc, g: string, t: number) {
+  const fx = doc.groupFx?.[g]
+  if (groupPeriod(doc, g) || (fx?.anim && t < animLength(fx.anim))) return true
+  return visibleMembers(doc, g).some(l => l.anim && (l.anim.after === 'loop' || t < animLength(l.anim)))
+}
+
+/** groups with something to replay */
+export const groupHasAnimation = (doc: Doc, g: string) => !!doc.groupFx?.[g] || visibleMembers(doc, g).some(l => l.anim)
