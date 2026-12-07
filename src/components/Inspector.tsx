@@ -6,6 +6,7 @@ import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
 import { FRAME_SHAPES } from '../lib/layers'
 import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, resetImageSize } from '../lib/actions'
 import { saveTemplate } from '../lib/templates'
+import { EyeButton } from './LeftPanel'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -45,7 +46,7 @@ function CanvasInfo() {
       <div className="no-sel">
         <div className="kv"><span>Size</span><span className="mono">{bg ? `${doc.width} × ${doc.height}` : 'None'}</span></div>
         <div className="kv"><span>Layers</span><span className="mono">{doc.layers.length}</span></div>
-        <div className="kv"><span>Background</span><span className="ellipsis">{bg?.name ?? 'None'}</span></div>
+        <div className="kv"><span>Background</span><span className="ellipsis">{bg ? (bg.name.startsWith('transparent-') ? 'Transparent (blank)' : bg.name) : 'None'}</span></div>
         <div className="tip"><Icon.text /><div><b>No coordinates needed.</b> Pick the Text tool (<kbd>T</kbd>) and drag a box over the spot on your overlay. The box height sets the font size.</div></div>
         <div className="tip"><Icon.image /><div><b>Decorate the frame.</b> Drop a logo, badge or sticker onto the canvas (or use <b>Add image</b>, or paste with <kbd>Ctrl V</kbd>). It becomes a layer you can drag and resize.</div></div>
         <div className="tip"><Icon.frame /><div><b>Templates.</b> Add a <b>Frame</b> and drop a photo on it: it fits the shape by itself. Select a few layers (<kbd>Shift</kbd> click), group them with <kbd>Ctrl G</kbd> and save the group as a template.</div></div>
@@ -59,6 +60,7 @@ function CanvasInfo() {
           <div>Select several <kbd>Shift click</kbd></div>
           <div>Select all <kbd>Ctrl A</kbd></div>
           <div>Group / ungroup <kbd>Ctrl G / Ctrl Shift G</kbd></div>
+          <div>Hide / show <kbd>Ctrl Shift H</kbd></div>
           <div>Delete <kbd>Del</kbd></div>
           <div>Save project <kbd>Ctrl S</kbd></div>
           <div>View result <kbd>Ctrl E</kbd></div>
@@ -74,6 +76,7 @@ function InspectorHead({ l }: { l: Layer }) {
     <div className="insp-head">
       <span className="dot" style={{ background: l.dot }} />
       <span className="title">{l.name}</span>
+      <EyeButton ids={[l.id]} visible={l.visible} />
       <button className="btn icon ghost" onClick={() => saveTemplate([l.id])} title="Save as template" aria-label="Save as template"><Icon.template /></button>
       <button className="btn icon ghost" onClick={() => duplicateLayers([l.id])} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
       <button className="btn icon ghost danger" onClick={() => removeLayers([l.id])} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
@@ -257,6 +260,7 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
     <>
       <div className="insp-head">
         <span className="title">{group ? doc.groups[group] : `${picked.length} layers`}</span>
+        <EyeButton ids={ids} visible={picked.some(l => l.visible)} label={group ? 'group' : 'layers'} />
         <button className="btn icon ghost" onClick={() => duplicateLayers(ids)} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
         <button className="btn icon ghost danger" onClick={() => removeLayers(ids)} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
       </div>

@@ -7,7 +7,7 @@ import { Inspector } from './components/Inspector'
 import { ResultModal } from './components/ResultModal'
 import { ResetDialog } from './components/ResetDialog'
 import { Toast } from './components/Toast'
-import { addImageElement, fillFrame, pickAndOpenProject, restoreAutosave, saveProject, startAutosave } from './lib/actions'
+import { addImageElement, fillFrame, toggleVisibility, pickAndOpenProject, restoreAutosave, saveProject, startAutosave } from './lib/actions'
 import { resumeLive } from './lib/liveScene'
 
 function useShortcuts() {
@@ -42,6 +42,7 @@ function useShortcuts() {
         else if (s.sel.length > 1 && !g) s.groupLayers(s.sel)
         return
       }
+      if (mod && e.shiftKey && key === 'h') { e.preventDefault(); if (s.sel.length) toggleVisibility(s.sel); return }
       if (!s.bg || mod) return
       if (e.key === ' ' && s.bg && s.bg.kind !== 'image') { e.preventDefault(); s.setPlaying(!s.playing); return }
       if (key === 'v') s.setTool('select')

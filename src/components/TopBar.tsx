@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { Icon } from './icons'
 import { LiveButton } from './LiveButton'
-import { pickAndAddImage, pickAndImportBackground, pickAndOpenProject, saveProject } from '../lib/actions'
+import { pickAndAddImage, startBlank, pickAndImportBackground, pickAndOpenProject, saveProject } from '../lib/actions'
 
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved on this device', error: 'Autosave failed' } as const
 
@@ -49,6 +49,7 @@ export function TopBar() {
             <button role="menuitem" onClick={run(saveProject)}><Icon.save />Save project<span className="hint">Ctrl S</span></button>
             <div className="menu-sep" />
             <button role="menuitem" onClick={run(pickAndImportBackground)}><Icon.image />{hasBg ? 'Replace background…' : 'Import overlay image…'}</button>
+            {!hasBg && <button role="menuitem" onClick={run(() => startBlank(1920, 1080))}><Icon.file />Start blank canvas<span className="hint">1920×1080</span></button>}
             {hasBg && <button role="menuitem" onClick={run(pickAndAddImage)}><Icon.plus />Add image element…<span className="hint">Ctrl V</span></button>}
           </div>
         )}

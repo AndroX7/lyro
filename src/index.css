@@ -386,3 +386,17 @@ b.inline{display:inline;color:var(--text)}
 .tcard:hover .tdel,.tdel.armed{opacity:1}
 .tdel.armed{color:var(--danger);font-size:11px;font-weight:600}
 .mini-btns + .field{margin-top:12px}
+.blank-start{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin-top:14px;color:var(--faint);font-size:12px}
+.blank-start span{flex-basis:100%;margin-bottom:2px}
+.blank-start .btn{font-family:var(--mono);font-size:11px;height:28px}
+.blank-custom{flex-basis:100%;display:flex;gap:6px;justify-content:center;align-items:center;margin-top:4px}
+.blank-custom .in{width:72px;height:28px;text-align:center;font-family:var(--mono);font-size:12px}
+.blank-custom .in[aria-invalid="true"]{border-color:var(--danger)}
+.blank-custom span{flex-basis:auto;margin:0}
+.lbtn.eye{opacity:1}
+.lrow:not(:hover) .lbtn.eye:not(.active){color:var(--line-2)}
+.rfield-top .lbtn.eye{width:22px;height:22px;margin:-3px -4px -3px 0}
+.rfield.off{opacity:.55}
+.rfield.off .rname{text-decoration:line-through}
+.fthumb.contain img{object-fit:contain}
+.insp-head .lbtn.eye{width:30px;height:30px}

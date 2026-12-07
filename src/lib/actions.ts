@@ -90,6 +90,16 @@ export function resetImageSize(layerId: string) {
   s.commit()
 }
 
+/** Hide the layers, or show them all if every one is hidden already (one undo step). */
+export function toggleVisibility(ids: string[]) {
+  const s = useStore.getState()
+  const picked = s.doc.layers.filter(l => ids.includes(l.id))
+  if (!picked.length) return
+  const visible = !picked.some(l => l.visible)
+  s.putLayers(picked.map(l => ({ ...l, visible })))
+  s.commit()
+}
+
 /** Put an image into a frame: it is scaled to cover the frame, centred. */
 export async function fillFrame(layerId: string, file: Blob, name: string) {
   if (!STATIC_TYPES.includes(sniffType(file, name))) return toast('Frames take a PNG, JPG or WebP image.')
@@ -116,6 +126,28 @@ export async function pickAndFillFrame(layerId: string) {
 export function addFrame() {
   useStore.getState().addFrameLayer()
   toast('Frame added. Drop an image on it, or double-click it to pick one.')
+}
+
+export const BLANK_MIN = 16
+export const BLANK_MAX = 8192
+export const BLANK_SIZES: [number, number, string][] = [[1920, 1080, 'Full HD'], [1280, 720, 'HD'], [1080, 1920, 'Vertical'], [1080, 1080, 'Square']]
+
+/** Start without an overlay file: a transparent canvas of the given size, to build on with text, images and frames. */
+export async function startBlank(width: number, height: number) {
+  if (!(width >= BLANK_MIN && width <= BLANK_MAX && height >= BLANK_MIN && height <= BLANK_MAX)) {
+    return toast(`Canvas size must be ${BLANK_MIN}–${BLANK_MAX}px per side.`)
+  }
+  width = Math.round(width); height = Math.round(height)
+  try {
+    const c = document.createElement('canvas')
+    c.width = width
+    c.height = height
+    const bg = await makeBackground(await canvasToBlob(c, 'image/png'), `transparent-${width}x${height}.png`)
+    useStore.getState().setBackground(bg)
+    toast(`Blank ${width}×${height} canvas (transparent). Add text, images or frames.`)
+  } catch (e) {
+    toast(errMsg(e, 'Could not create the canvas.'))
+  }
 }
 
 export async function importBackground(file: Blob, name: string) {

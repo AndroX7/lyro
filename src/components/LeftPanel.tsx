@@ -1,9 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { FrameLayer, Layer, TextLayer } from '../types'
+import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
-import { addFrame, pickAndAddImage, pickAndFillFrame } from '../lib/actions'
+import { addFrame, pickAndAddImage, pickAndFillFrame, replaceLayerImage, toggleVisibility } from '../lib/actions'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
+
+/** Eye toggle; hidden layers are left out of the canvas, renders and OBS. */
+export function EyeButton({ ids, visible, label = 'layer' }: { ids: string[]; visible: boolean; label?: string }) {
+  return (
+    <button className={'lbtn eye' + (visible ? '' : ' active')} onClick={e => { e.stopPropagation(); toggleVisibility(ids) }}
+      title={visible ? `Hide ${label}` : `Show ${label}`} aria-label={visible ? `Hide ${label}` : `Show ${label}`} aria-pressed={!visible}>
+      {visible ? <Icon.eye /> : <Icon.eyeOff />}
+    </button>
+  )
+}
 
 function ReplaceField({ l, selected, onNext }: { l: TextLayer; selected: boolean; onNext: (id: string) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -13,11 +23,12 @@ function ReplaceField({ l, selected, onNext }: { l: TextLayer; selected: boolean
     if (t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px' }
   }, [l.text])
   return (
-    <div className={'rfield' + (selected ? ' sel' : '')}>
+    <div className={'rfield' + (selected ? ' sel' : '') + (l.visible ? '' : ' off')}>
       <div className="rfield-top" onClick={() => select(l.id)}>
         <span className="dot" style={{ background: l.dot }} />
         <span className="rname">{l.name}</span>
-        <span className="rmeta">{l.font} · {l.size}px</span>
+        <span className="rmeta">{l.visible ? `${l.font} · ${l.size}px` : 'Hidden'}</span>
+        <EyeButton ids={[l.id]} visible={l.visible} />
       </div>
       <textarea
         ref={ref} id={'rf-' + l.id} className="rinput" rows={1} spellCheck={false} value={l.text}
@@ -31,20 +42,24 @@ function ReplaceField({ l, selected, onNext }: { l: TextLayer; selected: boolean
   )
 }
 
-/** An image slot in the Replace list: one per frame. */
-function FrameField({ l, selected }: { l: FrameLayer; selected: boolean }) {
+/** An image slot in the Replace list: one per frame and per image element. */
+function ImageField({ l, selected }: { l: FrameLayer | ImageLayer; selected: boolean }) {
   const url = useStore(s => s.assets[l.assetId]?.url)
   const { select } = useStore.getState()
+  const isFrame = l.kind === 'frame'
   return (
-    <div className={'rfield ffield' + (selected ? ' sel' : '')} onClick={() => select(l.id)}>
+    <div className={'rfield ffield' + (selected ? ' sel' : '') + (l.visible ? '' : ' off')} onClick={() => select(l.id)}>
       <div className="rfield-top">
         <span className="dot" style={{ background: l.dot }} />
         <span className="rname">{l.name}</span>
-        <span className="rmeta">Frame</span>
+        <span className="rmeta">{l.visible ? (isFrame ? 'Frame' : 'Image') : 'Hidden'}</span>
+        <EyeButton ids={[l.id]} visible={l.visible} />
       </div>
       <div className="ffield-body">
-        <span className={'fthumb ' + l.shape}>{url ? <img src={url} alt="" /> : <Icon.image />}</span>
-        <button className="btn" onClick={e => { e.stopPropagation(); pickAndFillFrame(l.id) }}>{url ? 'Change image…' : 'Choose image…'}</button>
+        <span className={'fthumb ' + (isFrame ? l.shape : 'contain')}>{url ? <img src={url} alt="" /> : <Icon.image />}</span>
+        <button className="btn" onClick={e => { e.stopPropagation(); if (isFrame) pickAndFillFrame(l.id); else replaceLayerImage(l.id) }}>
+          {url ? 'Change image…' : 'Choose image…'}
+        </button>
       </div>
     </div>
   )
@@ -53,12 +68,12 @@ function FrameField({ l, selected }: { l: FrameLayer; selected: boolean }) {
 function ReplaceList() {
   const all = useStore(s => s.doc.layers)
   const layers = all.filter((l): l is TextLayer => l.kind === 'text')
-  const frames = all.filter((l): l is FrameLayer => l.kind === 'frame')
+  const pictures = all.filter((l): l is FrameLayer | ImageLayer => l.kind !== 'text')
   const sel = useStore(s => s.sel)
   const hasBg = useStore(s => !!s.bg)
-  const frameList = frames.map(l => <FrameField key={l.id} l={l} selected={sel.includes(l.id)} />)
+  const frameList = pictures.map(l => <ImageField key={l.id} l={l} selected={sel.includes(l.id)} />)
   if (!layers.length) {
-    if (frames.length) return <>{frameList}</>
+    if (pictures.length) return <>{frameList}</>
     return (
       <div className="empty-note"><b>No text yet</b>
         {all.length ? 'Only image layers so far. Add text to get live fields here.' : hasBg ? <>Press <kbd>T</kbd> and drag a box on the image, or use <b className="inline">Add text</b>.</> : 'Import an overlay image to begin.'}
@@ -91,7 +106,7 @@ const pick = (e: React.MouseEvent, ids: string[]) => {
 function LayerRow({ l, canUp, canDown, selected }: { l: Layer; canUp: boolean; canDown: boolean; selected: boolean }) {
   const { setLayer, commit, moveLayer } = useStore.getState()
   const [renaming, setRenaming] = useState(false)
-  const toggle = (k: 'visible' | 'locked') => (e: React.MouseEvent) => { e.stopPropagation(); setLayer(l.id, { [k]: !l[k] }); commit() }
+  const toggle = (k: 'locked') => (e: React.MouseEvent) => { e.stopPropagation(); setLayer(l.id, { [k]: !l[k] }); commit() }
   const move = (d: -1 | 1) => (e: React.MouseEvent) => { e.stopPropagation(); moveLayer(l.id, d) }
   return (
     <div className={'lrow' + (selected ? ' sel' : '') + (l.visible ? '' : ' hidden') + (l.group ? ' child' : '')} onClick={e => pick(e, [l.id])}>
@@ -106,7 +121,7 @@ function LayerRow({ l, canUp, canDown, selected }: { l: Layer; canUp: boolean; c
       </span>
       <button className="lbtn" disabled={!canUp} onClick={move(-1)} title="Move up" aria-label="Move up"><Icon.up /></button>
       <button className="lbtn" disabled={!canDown} onClick={move(1)} title="Move down" aria-label="Move down"><Icon.down /></button>
-      <button className={'lbtn' + (l.visible ? '' : ' active')} onClick={toggle('visible')} title={l.visible ? 'Hide' : 'Show'} aria-label={l.visible ? 'Hide' : 'Show'}>{l.visible ? <Icon.eye /> : <Icon.eyeOff />}</button>
+      <EyeButton ids={[l.id]} visible={l.visible} />
       <button className={'lbtn' + (l.locked ? ' active' : '')} onClick={toggle('locked')} title={l.locked ? 'Unlock' : 'Lock position'} aria-label={l.locked ? 'Unlock' : 'Lock'}>{l.locked ? <Icon.lock /> : <Icon.unlock />}</button>
     </div>
   )
@@ -136,7 +151,7 @@ function GroupRow({ group, members, first, last, open, onToggle }: { group: stri
       </span>
       <button className="lbtn" disabled={first} onClick={move(-1)} title="Move group up" aria-label="Move group up"><Icon.up /></button>
       <button className="lbtn" disabled={last} onClick={move(1)} title="Move group down" aria-label="Move group down"><Icon.down /></button>
-      <button className={'lbtn' + (visible ? '' : ' active')} onClick={setAll({ visible: !visible })} title={visible ? 'Hide group' : 'Show group'} aria-label={visible ? 'Hide group' : 'Show group'}>{visible ? <Icon.eye /> : <Icon.eyeOff />}</button>
+      <EyeButton ids={ids} visible={visible} label="group" />
       <button className={'lbtn' + (locked ? ' active' : '')} onClick={setAll({ locked: !locked })} title={locked ? 'Unlock group' : 'Lock group'} aria-label={locked ? 'Unlock group' : 'Lock group'}>{locked ? <Icon.lock /> : <Icon.unlock />}</button>
     </div>
   )
@@ -217,7 +232,7 @@ const TABS: [Tab, string][] = [['replace', 'Replace'], ['layers', 'Layers'], ['t
 
 export function LeftPanel() {
   const [tab, setTab] = useState<Tab>('replace')
-  const count = useStore(s => s.doc.layers.filter(l => l.kind !== 'image').length)
+  const count = useStore(s => s.doc.layers.length)
   const hasBg = useStore(s => !!s.bg)
   const tool = useStore(s => s.tool)
   const { addTextLayer, setTool, showToast } = useStore.getState()
@@ -232,7 +247,7 @@ export function LeftPanel() {
         {tab === 'replace' ? (
           <div className="pane">
             <div className="pane-head"><span className="eyebrow">Live fields</span>{count > 0 && <span className="rmeta">{count} fields</span>}</div>
-            <p className="help">Type new text or swap frame images here. The layout stays where you placed it.</p>
+            <p className="help">Type new text, swap images, or hide what you don't need. The layout stays where you placed it.</p>
             <ReplaceList />
           </div>
         ) : tab === 'layers' ? (

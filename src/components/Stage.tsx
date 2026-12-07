@@ -6,7 +6,7 @@ import { drawScene, frameImageRect } from '../lib/render'
 import { ensureFonts } from '../lib/fonts'
 import { boundsOf, isAuto, layerHeight, layerRect, layerX, layerY, snapMove, type Rect } from '../lib/geometry'
 import { scaleLayer } from '../lib/layers'
-import { loadSample, openAnyFile, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
+import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 
 type Handle = 'w' | 'e' | 's' | 'se'
@@ -185,6 +185,28 @@ function Timeline({ bg }: { bg: Extract<Background, { duration: number }> }) {
   )
 }
 
+function BlankStart() {
+  const [w, setW] = useState('1920')
+  const [h, setH] = useState('1080')
+  const ok = (v: string) => /^\d+$/.test(v) && Number(v) >= BLANK_MIN && Number(v) <= BLANK_MAX
+  const valid = ok(w) && ok(h)
+  return (
+    <div className="blank-start">
+      <span>Or start blank (transparent):</span>
+      {BLANK_SIZES.map(([pw, ph, label]) => (
+        <button key={label} className="btn" onClick={() => startBlank(pw, ph)} title={`${label} · ${pw}×${ph}`}>{pw}×{ph}</button>
+      ))}
+      <form className="blank-custom" onSubmit={e => { e.preventDefault(); if (valid) startBlank(Number(w), Number(h)) }}>
+        <input className="in" inputMode="numeric" value={w} onChange={e => setW(e.target.value.trim())} aria-label="Canvas width" aria-invalid={!ok(w)} />
+        <span>×</span>
+        <input className="in" inputMode="numeric" value={h} onChange={e => setH(e.target.value.trim())} aria-label="Canvas height" aria-invalid={!ok(h)} />
+        <span>px</span>
+        <button className="btn" type="submit" disabled={!valid} title={`Custom size, ${BLANK_MIN}–${BLANK_MAX}px per side`}>Create</button>
+      </form>
+    </div>
+  )
+}
+
 function EmptyState() {
   return (
     <div className="dropzone">
@@ -195,6 +217,7 @@ function EmptyState() {
         <button className="btn primary" onClick={pickAndImportBackground}>Browse files</button>
         <button className="btn" onClick={loadSample}>Use a sample scoreboard</button>
       </div>
+      <BlankStart />
       <div className="steps">
         <div className="step"><i>01</i><b>Import</b><small>Your overlay design</small></div>
         <div className="step"><i>02</i><b>Drag to place</b><small>No coordinates needed</small></div>
