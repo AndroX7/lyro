@@ -31,14 +31,12 @@ async function publishLocal(blob: Blob, fileName: string): Promise<LiveLink> {
   return { file: location.origin + file, page: location.origin + page }
 }
 
-/** Anonymous Supabase user for this browser; it owns the links published from here. */
+/** The logged-in account; it owns the links published from here (on every device). */
 export async function userId(): Promise<string> {
-  const sb = supabase!
-  const { data } = await sb.auth.getSession()
-  if (data.session) return data.session.user.id
-  const { data: signed, error } = await sb.auth.signInAnonymously()
-  if (error || !signed.user) throw new Error('Could not sign in to the live-link service.')
-  return signed.user.id
+  const { data } = await supabase!.auth.getSession()
+  const user = data.session?.user
+  if (!user || user.is_anonymous) throw new Error('Log in to publish live links.')
+  return user.id
 }
 
 async function publishSupabase(blob: Blob, fileName: string): Promise<LiveLink> {

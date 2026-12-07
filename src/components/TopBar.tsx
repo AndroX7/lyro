@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { Icon } from './icons'
 import { LiveButton } from './LiveButton'
+import { loginRequired, logout, useAuth, usernameOf } from '../lib/auth'
+import { setLive } from '../lib/liveScene'
 import { pickAndAddImage, startBlank, pickAndImportBackground, pickAndOpenProject, saveProject } from '../lib/actions'
 
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved on this device', error: 'Autosave failed' } as const
@@ -15,6 +17,7 @@ export function TopBar() {
   const save = useStore(s => s.save)
   const canReset = useStore(s => !!s.bg || s.doc.layers.length > 0)
   const { setDocName, commit, undo, redo, setResultOpen, setResetOpen } = useStore.getState()
+  const user = useAuth(s => s.user)
   const [menu, setMenu] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -51,6 +54,11 @@ export function TopBar() {
             <button role="menuitem" onClick={run(pickAndImportBackground)}><Icon.image />{hasBg ? 'Replace background…' : 'Import overlay image…'}</button>
             {!hasBg && <button role="menuitem" onClick={run(() => startBlank(1920, 1080))}><Icon.file />Start blank canvas<span className="hint">1920×1080</span></button>}
             {hasBg && <button role="menuitem" onClick={run(pickAndAddImage)}><Icon.plus />Add image element…<span className="hint">Ctrl V</span></button>}
+            {loginRequired && user && <>
+              <div className="menu-sep" />
+              <div className="menu-user">Logged in as <b>{usernameOf(user)}</b></div>
+              <button role="menuitem" onClick={run(async () => { setLive(false); await logout() })}><Icon.logout />Log out</button>
+            </>}
           </div>
         )}
       </div>

@@ -9,6 +9,8 @@ import { ResetDialog } from './components/ResetDialog'
 import { Toast } from './components/Toast'
 import { addImageElement, fillFrame, toggleVisibility, pickAndOpenProject, restoreAutosave, saveProject, startAutosave } from './lib/actions'
 import { resumeLive } from './lib/liveScene'
+import { initAuth, useAuth } from './lib/auth'
+import { LoginScreen } from './components/LoginScreen'
 
 function useShortcuts() {
   useEffect(() => {
@@ -86,15 +88,20 @@ function useShortcuts() {
 
 export default function App() {
   const hydrated = useStore(s => s.hydrated)
+  const auth = useAuth(s => s.status)
   useShortcuts()
+  useEffect(() => { void initAuth() }, [])
   useEffect(() => {
     let stop: (() => void) | undefined
     let cancelled = false
-    restoreAutosave().then(() => { if (!cancelled) { stop = startAutosave(); resumeLive() } })
+    restoreAutosave().then(() => { if (!cancelled) stop = startAutosave() })
     return () => { cancelled = true; stop?.() }
   }, [])
+  // live mode needs an account, so it resumes once someone is logged in
+  useEffect(() => { if (hydrated && auth === 'signed-in') resumeLive() }, [hydrated, auth])
 
-  if (!hydrated) return <div className="boot">Loading…</div>
+  if (!hydrated || auth === 'loading') return <div className="boot">Loading…</div>
+  if (auth === 'signed-out') return <LoginScreen />
   return (
     <div className="app">
       <TopBar />

@@ -54,7 +54,10 @@ Rendered files are published too: each finished render in the result panel shows
 
 **Supabase** (used when `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` are set, see `.env.example`):
 1. Run the files in `supabase/migrations/` in order in the SQL editor (table, `live_link()` RPC, `renders` bucket, policies, URL columns, grants, live scenes).
-2. Authentication → Sign In / Providers: enable **Anonymous sign-ins**. Each browser gets an anonymous user that owns its links.
+2. **Logins** (the editor asks for a username and password; the OBS pages stay public):
+   - Authentication → Users → **Add user → Create new user**: email `<username>@lyro.local` (e.g. `admin@lyro.local` → log in as `admin`), a password, and tick **Auto Confirm User**. One user per person.
+   - Authentication → Sign In / Providers: turn **off** "Allow new users to sign up" and "Allow anonymous sign-ins", so only the accounts you added can get in.
+   - Each account owns its live links, so the OBS link is the same on every device it logs in from.
 3. Realtime settings: keep public channel access allowed (the player listens on `live:<id>`).
 
 The OBS page shows whichever was published last, the live scene or a rendered file. Every render is a new file in `renders/<user>/<project>/`; after the upload the row stores `file_url` (that render's direct URL) plus the fixed `page_url` / `media_url`, and the same URLs come back to the app; the `live_links` row points the fixed id at the newest one (the previous file is kept, older ones are deleted). Ids are unguessable and the table can't be listed; viewers resolve one id at a time via `live_link()`.
