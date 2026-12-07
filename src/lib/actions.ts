@@ -1,5 +1,6 @@
 import { emptyDoc, selectedLayer, useStore } from '../store'
-import type { Asset, CustomFont, ExportFormat, ResetMode } from '../types'
+import type { Asset, CustomFont, Doc, ExportFormat, ResetMode } from '../types'
+import { hasAnimations } from './anim'
 import { BACKGROUND_ACCEPT, BACKGROUND_TYPES, STATIC_TYPES, createFrameReader, isAnimated, loadBackground, sniffType, type Background } from './background'
 import { layerAssetId, newTextLayer, tidyGroups, uid } from './layers'
 import { canvasToBlob, downloadBlob, loadImage, pickFile, slug } from './files'
@@ -273,8 +274,8 @@ export const FORMAT_INFO: Record<ExportFormat, { label: string; ext: string; mim
   mp4: { label: 'MP4', ext: 'mp4', mime: 'video/mp4', note: 'H.264 video with smooth colours and small files. MP4 has no transparency, so empty areas get the fill colour.' },
 }
 
-/** Formats offered for the current overlay: still images export PNG, animated overlays export GIF or MP4. */
-export const formatsFor = (bg: Background | null): ExportFormat[] => (isAnimated(bg) ? ['mp4', 'gif'] : ['png'])
+/** Formats offered: still overlays export PNG; animated overlays or layer animations export GIF or MP4. */
+export const formatsFor = (bg: Background | null, doc: Doc): ExportFormat[] => (isAnimated(bg) || hasAnimations(doc) ? ['mp4', 'gif'] : ['png'])
 
 /** Render the still composite at native resolution with the shared renderer. */
 export async function renderComposite(canvas: HTMLCanvasElement) {

@@ -5,7 +5,8 @@ import { Icon } from './icons'
 import { CopyRow } from './CopyRow'
 import { FORMAT_INFO, copyResult, downloadResult, formatsFor, outputName, renderComposite } from '../lib/actions'
 import { isAnimated, formatTime } from '../lib/background'
-import { ExportCancelled, exportAnimation } from '../lib/exportAnim'
+import { ExportCancelled, exportAnimation, exportDuration } from '../lib/exportAnim'
+import { hasAnimations } from '../lib/anim'
 import { canvasToBlob, downloadBlob } from '../lib/files'
 import { publishLive, type LiveLink } from '../lib/live'
 
@@ -88,7 +89,7 @@ function StillResult({ close }: { close: () => void }) {
           <div>
             <div className="lbl">Format</div>
             <div className="fmt-fixed"><b>PNG</b><span>Still overlay</span></div>
-            <p className="help note">{FORMAT_INFO.png.note} GIF and MP4 are available when the overlay is a GIF or video.</p>
+            <p className="help note">{FORMAT_INFO.png.note} GIF and MP4 are available when the overlay is a GIF or video, or when a layer has an animation.</p>
           </div>
           <button className="btn primary tall" disabled={state !== 'ready'} onClick={() => downloadResult(canvasRef.current!)}><Icon.save />Download PNG</button>
           <button className="btn tall" disabled={state !== 'ready'} onClick={() => copyResult(canvasRef.current!)}><Icon.copy />Copy as PNG</button>
@@ -118,7 +119,7 @@ function AnimatedResult({ close }: { close: () => void }) {
   const [error, setError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const posterRef = useRef<HTMLCanvasElement>(null)
-  const duration = isAnimated(bg) ? bg.duration : 0
+  const duration = exportDuration(bg, doc)
 
   // Any change to the settings or the project makes the rendered file stale.
   const key = `${fmt}|${fps}|${scale}|${matte}`
@@ -188,7 +189,7 @@ function AnimatedResult({ close }: { close: () => void }) {
           <div>
             <div className="lbl">Format</div>
             <div className="seg">
-              {formatsFor(bg).map(f => <button key={f} disabled={rendering} className={fmt === f ? 'on' : ''} onClick={() => switchFormat(f)}>{FORMAT_INFO[f].label}</button>)}
+              {formatsFor(bg, doc).map(f => <button key={f} disabled={rendering} className={fmt === f ? 'on' : ''} onClick={() => switchFormat(f)}>{FORMAT_INFO[f].label}</button>)}
             </div>
             <p className="help note">{FORMAT_INFO[fmt].note}</p>
           </div>
@@ -250,7 +251,7 @@ function ResultHead({ close, chip, state, labels }: { close: () => void; chip: s
 
 export function ResultModal() {
   const open = useStore(s => s.resultOpen)
-  const animated = useStore(s => isAnimated(s.bg))
+  const animated = useStore(s => isAnimated(s.bg) || hasAnimations(s.doc))
   const setResultOpen = useStore.getState().setResultOpen
   if (!open) return null
   const close = () => setResultOpen(false)

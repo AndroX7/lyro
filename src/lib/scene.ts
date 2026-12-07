@@ -17,4 +17,6 @@ export interface Scene {
   /** keyed by assetId, as referenced by image layers and frames */
   assets: Record<string, SceneFile>
   fonts: (SceneFile & { family: string })[]
+  /** bumped by "Replay animations": the OBS page restarts its animation clock when it changes */
+  replay?: number
 }

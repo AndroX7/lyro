@@ -4,6 +4,22 @@ export type Tool = 'select' | 'text'
 export type ExportFormat = 'png' | 'gif' | 'mp4'
 export type ResetMode = 'keep-overlay' | 'blank'
 
+export type AnimType = 'fade' | 'fly-left' | 'fly-right' | 'fly-up' | 'fly-down' | 'zoom' | 'pop' | 'bounce' | 'wipe' | 'typewriter'
+export type AnimEasing = 'linear' | 'ease-out' | 'ease-in-out' | 'back'
+/** after the entrance: stay on screen, leave again after `hold`, or keep repeating in → hold → out */
+export type AnimAfter = 'stay' | 'exit' | 'loop'
+
+/** Entrance animation of a layer (PowerPoint style). Times are in seconds. */
+export interface LayerAnim {
+  type: AnimType
+  duration: number
+  delay: number
+  easing: AnimEasing
+  after: AnimAfter
+  /** seconds fully visible before leaving (exit / loop) */
+  hold: number
+}
+
 interface LayerBase {
   id: string
   name: string
@@ -17,6 +33,8 @@ interface LayerBase {
   dot: string
   /** id of the group this layer belongs to (members are kept next to each other in the list) */
   group: string | null
+  /** entrance animation, null = none */
+  anim: LayerAnim | null
 }
 
 export interface TextLayer extends LayerBase {

@@ -1,4 +1,5 @@
-import type { Align, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
+import type { LayerAnim as LayerAnimT } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
 
 export const DOTS = ['#ff6b3d', '#ffb547', '#4da3ff', '#3ddc97', '#c084fc', '#ff5d8f', '#5eead4']
 
@@ -11,18 +12,18 @@ const TEXT_DEFAULTS: Omit<TextLayer, 'id' | 'name' | 'dot'> = {
   align: 'center', fill: 'solid', c1: '#ffffff', c2: '#ffb547',
   glow: false, glowC: '#ffb547', glowB: 18,
   stroke: false, strokeC: '#000000', strokeW: 3,
-  visible: true, locked: false, group: null,
+  visible: true, locked: false, group: null, anim: null,
 }
 
 const IMAGE_DEFAULTS: Omit<ImageLayer, 'id' | 'name' | 'dot' | 'assetId'> = {
-  kind: 'image', x: null, y: null, w: 200, h: 200, opacity: 1, lockAspect: true, visible: true, locked: false, group: null, key: null,
+  kind: 'image', x: null, y: null, w: 200, h: 200, opacity: 1, lockAspect: true, visible: true, locked: false, group: null, key: null, anim: null,
 }
 
 const FRAME_DEFAULTS: Omit<FrameLayer, 'id' | 'name' | 'dot'> = {
   kind: 'frame', x: null, y: null, w: 360, h: 360, shape: 'circle', radius: 48, assetId: '',
   zoom: 1, panX: 0, panY: 0, opacity: 1, lockAspect: true,
   border: false, borderC: '#ffffff', borderW: 8, key: null,
-  visible: true, locked: false, group: null,
+  visible: true, locked: false, group: null, anim: null,
 }
 
 export const FRAME_SHAPES: readonly FrameShape[] = ['circle', 'rounded', 'rect', 'hexagon', 'diamond']
@@ -63,6 +64,23 @@ export function normalizeKey(raw: unknown): ChromaKey | null {
   }
 }
 
+const ANIM_TYPE_IDS: readonly AnimType[] = ['fade', 'fly-left', 'fly-right', 'fly-up', 'fly-down', 'zoom', 'pop', 'bounce', 'wipe', 'typewriter']
+
+/** Coerce untrusted animation settings; anything unusable means "no animation". */
+export function normalizeAnim(raw: unknown): LayerAnimT | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (!ANIM_TYPE_IDS.includes(r.type as AnimType)) return null
+  return {
+    type: r.type as AnimType,
+    duration: num(r.duration, 0.6, 0.05, 30),
+    delay: num(r.delay, 0, 0, 120),
+    easing: oneOf<AnimEasing>(r.easing, ['linear', 'ease-out', 'ease-in-out', 'back'], 'ease-out'),
+    after: oneOf<AnimAfter>(r.after, ['stay', 'exit', 'loop'], 'stay'),
+    hold: num(r.hold, 3, 0, 600),
+  }
+}
+
 /** Coerce untrusted/older layer data into a valid Layer, filling defaults. Layers without `kind` are text (v1). */
 export function normalizeLayer(raw: unknown, index: number): Layer {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -72,6 +90,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     visible: bool(r.visible, true), locked: bool(r.locked, false),
     dot: color(r.dot, DOTS[index % DOTS.length]),
     group: typeof r.group === 'string' && r.group ? r.group : null,
+    anim: normalizeAnim(r.anim),
   }
   if (r.kind === 'frame') {
     const d = FRAME_DEFAULTS

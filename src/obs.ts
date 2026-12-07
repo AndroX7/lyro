@@ -9,6 +9,7 @@ import { createFrameReader, disposeBackground, loadBackground, type Background, 
 import { loadImage } from './lib/files'
 import { ensureFonts, registerCustomFont } from './lib/fonts'
 import { drawScene } from './lib/render'
+import { animatingAt } from './lib/anim'
 import type { Scene } from './lib/scene'
 import { RENDERS_BUCKET, liveChannel, supabase } from './lib/supabase'
 import type { Asset } from './types'
@@ -39,6 +40,10 @@ let drawing: { scene: Scene; assets: Record<string, Asset> } | null = null
 let raf = 0
 /** bumped on every (re)start so a frame still awaiting a decode never revives an old loop */
 let drawGen = 0
+/** layer animations play from the first time the overlay is shown (OBS: when the source loads or refreshes), or from the last replay */
+let animStart = 0
+let shownOnce = false
+let lastReplay: number | undefined
 
 function dropBackground() {
   bgState.reader?.dispose()
@@ -77,6 +82,10 @@ async function showScene(scene: Scene) {
   if (!canvas) { canvas = document.createElement('canvas'); mount(canvas) }
   if (canvas.width !== scene.doc.width) canvas.width = scene.doc.width
   if (canvas.height !== scene.doc.height) canvas.height = scene.doc.height
+  // start the clock once everything is loaded, so the entrance is not missed; a new `replay` restarts it
+  if (!shownOnce || scene.replay !== lastReplay) animStart = performance.now()
+  shownOnce = true
+  lastReplay = scene.replay
   drawing = { scene, assets }
   startDrawing()
 }
@@ -91,8 +100,10 @@ function startDrawing() {
     // video plays natively; animated GIF/WebP frames are picked by wall-clock time
     const src = !bg || !reader ? null : bg.kind === 'video' ? bg.video : await reader.get(performance.now() / 1000)
     if (!drawing || gen !== drawGen) return
-    drawScene(ctx, drawing.scene.doc, src, drawing.assets)
-    if (bg && bg.kind !== 'image') raf = requestAnimationFrame(frame)
+    const t = (performance.now() - animStart) / 1000
+    drawScene(ctx, drawing.scene.doc, src, drawing.assets, { t })
+    // keep drawing while the background moves or a layer is still animating
+    if ((bg && bg.kind !== 'image') || animatingAt(drawing.scene.doc, t)) raf = requestAnimationFrame(frame)
   }
   void frame()
 }

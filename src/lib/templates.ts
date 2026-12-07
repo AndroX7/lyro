@@ -154,6 +154,7 @@ export async function insertTemplate(id: string) {
     return cloneLayer(placed, { x: (placed.x ?? 0) + ox, y: (placed.y ?? 0) + oy, group })
   })
   useStore.getState().insertLayers(layers, { [group]: rec.name })
+  if (layers.some(l => l.anim)) useStore.getState().setAnimPreview(true)
   const where = !saved ? 'in the centre' : rec.canvasW === W && rec.canvasH === H ? `at its saved spot (${ox}, ${oy})` : 'at its saved spot, adjusted to this canvas size'
   toast(`Added "${rec.name}" ${where}.${k < 1 ? ' It was scaled down to fit.' : ''}`)
 }

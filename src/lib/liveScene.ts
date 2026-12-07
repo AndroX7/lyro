@@ -59,6 +59,8 @@ async function putFile(uid: string, key: object, data: Blob, name: string, type:
 /* ---------- publishing ---------- */
 
 let lastSent = ''
+/** set by replayLive(); the OBS page restarts its animations when this changes */
+let replay: number | undefined
 
 async function publishScene() {
   const sb = supabase!
@@ -82,6 +84,7 @@ async function publishScene() {
     bg: bg && { name: bg.name, path: await putFile(uid, bg.blob, bg.blob, bg.name, sniffType(bg.blob, bg.name)) },
     assets: sceneAssets,
     fonts: sceneFonts,
+    replay,
   }
 
   const name = slug(doc.name, 'overlay')
@@ -140,6 +143,13 @@ export function setLive(on: boolean) {
     if (s.doc !== p.doc || s.bg !== p.bg || s.assets !== p.assets || s.fonts !== p.fonts) schedule()
   })
   lastSent = ''
+  schedule()
+}
+
+/** Make the OBS page play the layer animations again from the start. */
+export function replayLive() {
+  if (!useLive.getState().on) return
+  replay = Date.now()
   schedule()
 }
 

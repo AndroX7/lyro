@@ -25,6 +25,8 @@ interface State {
   /** playhead for animated overlays, in seconds */
   playhead: number
   playing: boolean
+  /** performance.now() when the animation preview started; null = editor shows the finished state */
+  animStart: number | null
   resetOpen: boolean
   exportFormat: ExportFormat
   /** colour semi-transparent edges are blended with when exporting GIF */
@@ -56,6 +58,7 @@ interface State {
   setResultOpen: (open: boolean) => void
   setPlayhead: (t: number) => void
   setPlaying: (p: boolean) => void
+  setAnimPreview: (on: boolean) => void
   setResetOpen: (open: boolean) => void
   /** remove every text and image layer but keep the overlay (undoable) */
   clearLayers: () => void
@@ -114,6 +117,7 @@ export const useStore = create<State>((set, get) => ({
   resultOpen: false,
   playhead: 0,
   playing: false,
+  animStart: null,
   resetOpen: false,
   exportFormat: 'png',
   gifMatte: '#000000',
@@ -173,9 +177,10 @@ export const useStore = create<State>((set, get) => ({
   setTool: tool => set({ tool }),
   setZoom: zoom => set({ zoom }),
   toggleChecker: () => set(s => ({ checker: !s.checker })),
-  setResultOpen: resultOpen => set(s => ({ resultOpen, editing: null, playing: resultOpen ? false : s.playing })),
+  setResultOpen: resultOpen => set(s => ({ resultOpen, editing: null, playing: resultOpen ? false : s.playing, animStart: resultOpen ? null : s.animStart })),
   setPlayhead: playhead => set({ playhead }),
   setPlaying: playing => set({ playing }),
+  setAnimPreview: on => set({ animStart: on ? performance.now() : null }),
   setResetOpen: resetOpen => set({ resetOpen, editing: null }),
   clearLayers: () => {
     set(s => ({ doc: { ...s.doc, layers: [], groups: {} }, sel: [], editing: null, tool: 'select' }))

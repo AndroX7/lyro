@@ -408,3 +408,5 @@ b.inline{display:inline;color:var(--text)}
 .parent-bar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .parent-bar b{color:var(--text);font-weight:600}
 .parent-bar .btn{height:26px;padding:0 8px;font-size:11px}
+.tool.anim-play{width:auto;padding:0 10px;gap:6px;font-size:12px;font-weight:600}
+.tool.anim-play span{white-space:nowrap}

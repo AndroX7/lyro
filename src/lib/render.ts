@@ -1,6 +1,7 @@
 import type { Asset, Doc, FrameLayer, FrameShape, ImageLayer, TextLayer } from '../types'
 import { layerHeight, layerLines, layerX, layerY } from './geometry'
 import { applyKey } from './chroma'
+import { animState } from './anim'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -35,7 +36,8 @@ function paintLine(ctx: Ctx, mode: 'fill' | 'stroke', text: string, x: number, y
   ctx.textAlign = prev
 }
 
-export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number) {
+/** `chars`: 0..1 share of the characters to show (typewriter); the layout stays that of the full text. */
+export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, chars = 1) {
   const X = layerX(l, W), Y = layerY(l, H), h = layerHeight(l), lineH = l.size * l.lh
   ctx.save()
   ctx.font = fontSpec(l)
@@ -52,7 +54,11 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number) {
     fill = g
   }
 
-  layerLines(l).forEach((t, i) => {
+  let budget = chars >= 1 ? Infinity : Math.round(l.text.replace(/\n/g, '').length * chars)
+  layerLines(l).forEach((full, i) => {
+    const t = budget >= full.length ? full : full.slice(0, Math.max(0, budget))
+    budget -= full.length
+    if (!t) return
     const ty = Y + lineH * (i + 0.5)
     if (l.glow && l.glowB > 0) {
       ctx.save()
@@ -79,7 +85,7 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number) {
 export function drawImageLayer(ctx: CanvasRenderingContext2D, l: ImageLayer, W: number, H: number, asset: Asset | undefined) {
   if (!asset || l.opacity <= 0) return
   ctx.save()
-  ctx.globalAlpha = l.opacity
+  ctx.globalAlpha *= l.opacity
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(l.key ? applyKey(asset.img, l.key) : asset.img, layerX(l, W), layerY(l, H), l.w, l.h)
   ctx.restore()
@@ -111,7 +117,7 @@ export function drawFrameLayer(ctx: CanvasRenderingContext2D, l: FrameLayer, W: 
   if (l.opacity <= 0) return
   const X = layerX(l, W), Y = layerY(l, H)
   ctx.save()
-  ctx.globalAlpha = l.opacity
+  ctx.globalAlpha *= l.opacity
   traceShape(ctx, l.shape, X, Y, l.w, l.h, l.radius)
   ctx.clip()
   if (asset) {
@@ -138,6 +144,8 @@ export interface SceneOptions {
   matte?: string
   /** editor only: show empty frames as a grey shape */
   placeholders?: boolean
+  /** animation time in seconds; undefined = every layer in its finished, still state */
+  t?: number
 }
 
 export function drawScene(
@@ -154,8 +162,29 @@ export function drawScene(
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue
+    const a = animState(l, opts.t, W, H)
+    if (a && (a.alpha <= 0 || a.reveal <= 0 || a.chars <= 0)) continue
+    if (a) {
+      ctx.save()
+      ctx.globalAlpha = a.alpha
+      ctx.translate(a.dx, a.dy)
+      const X = layerX(l, W), Y = layerY(l, H), h = layerHeight(l)
+      if (a.scale !== 1) {
+        ctx.translate(X + l.w / 2, Y + h / 2)
+        ctx.scale(a.scale, a.scale)
+        ctx.translate(-(X + l.w / 2), -(Y + h / 2))
+      }
+      if (a.reveal < 1) {
+        // reveal from the left; the margin keeps glow / outline / border inside the clip
+        const pad = 60
+        ctx.beginPath()
+        ctx.rect(X - pad, Y - pad, (l.w + pad * 2) * a.reveal, h + pad * 2)
+        ctx.clip()
+      }
+    }
     if (l.kind === 'image') drawImageLayer(ctx, l, W, H, assets[l.assetId])
     else if (l.kind === 'frame') drawFrameLayer(ctx, l, W, H, assets[l.assetId], !!opts.placeholders)
-    else drawTextLayer(ctx, l, W, H)
+    else drawTextLayer(ctx, l, W, H, a?.chars ?? 1)
+    if (a) ctx.restore()
   }
 }

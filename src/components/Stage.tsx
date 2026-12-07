@@ -6,6 +6,7 @@ import { drawScene, frameImageRect } from '../lib/render'
 import { ensureFonts } from '../lib/fonts'
 import { boundsOf, isAuto, layerHeight, layerRect, layerX, layerY, snapMove, type Rect } from '../lib/geometry'
 import { scaleLayer } from '../lib/layers'
+import { animatingAt, hasAnimations } from '../lib/anim'
 import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 
@@ -168,6 +169,23 @@ function usePlayback(bg: Background | null, frameRef: React.RefObject<CanvasImag
   }, [bg, frameRef, redraw])
 }
 
+/** While previewing animations, redraw every frame; stop by itself once nothing moves any more. */
+function useAnimPreview(redraw: () => void) {
+  const animStart = useStore(s => s.animStart)
+  useEffect(() => {
+    if (animStart == null) { redraw(); return }
+    let raf = 0
+    const loop = (now: number) => {
+      redraw()
+      const s = useStore.getState()
+      if (!animatingAt(s.doc, (now - animStart) / 1000)) { s.setAnimPreview(false); return }
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [animStart, redraw])
+}
+
 function Timeline({ bg }: { bg: Extract<Background, { duration: number }> }) {
   const playhead = useStore(s => s.playhead)
   const playing = useStore(s => s.playing)
@@ -254,6 +272,9 @@ export function Stage() {
   const zoom = useStore(s => s.zoom)
   const checker = useStore(s => s.checker)
   const editing = useStore(s => s.editing)
+  const animated = useStore(s => hasAnimations(s.doc))
+  const previewing = useStore(s => s.animStart != null)
+  const { setAnimPreview } = useStore.getState()
   const { select, toggleSelect, setTool, setZoom, toggleChecker, setLayer, putLayers, commit, addTextLayer, setEditing, showToast } = useStore.getState()
 
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -293,10 +314,12 @@ export function Stage() {
     const ctx = c.getContext('2d')
     // only text is hidden while edited (the textarea shows it); a frame being repositioned stays visible
     const skipId = s.doc.layers.some(l => l.id === s.editing && l.kind === 'text') ? s.editing : null
-    if (ctx) drawScene(ctx, s.doc, frameRef.current, s.assets, { skipId, placeholders: true })
+    const t = s.animStart == null ? undefined : (performance.now() - s.animStart) / 1000
+    if (ctx) drawScene(ctx, s.doc, frameRef.current, s.assets, { skipId, placeholders: true, t })
   }, [])
   useEffect(redraw, [redraw, doc, assets, editing, fontTick])
   usePlayback(bg, frameRef, redraw)
+  useAnimPreview(redraw)
 
   const toBoard = (e: { clientX: number; clientY: number }) => {
     const r = boardRef.current!.getBoundingClientRect()
@@ -477,6 +500,13 @@ export function Stage() {
           <button className="tool" onClick={() => setZoom(Math.min(4, scale * 1.25))} title="Zoom in" aria-label="Zoom in"><Icon.plus /></button>
           <div className="tsep" />
           <button className={'tool tog' + (checker ? ' on' : '')} onClick={toggleChecker} title="Toggle transparency grid" aria-label="Transparency grid"><Icon.grid /></button>
+          {animated && <>
+            <div className="tsep" />
+            <button className={'tool anim-play' + (previewing ? ' on' : '')} onClick={() => setAnimPreview(!previewing)}
+              title={previewing ? 'Stop the animation preview' : 'Play the layer animations'} aria-label={previewing ? 'Stop animation preview' : 'Play animations'}>
+              {previewing ? <Icon.pause /> : <Icon.play />}<span>{previewing ? 'Stop' : 'Animations'}</span>
+            </button>
+          </>}
         </div>
       )}
 

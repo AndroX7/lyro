@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { useStore, selectedGroup, selectedLayer } from '../store'
-import type { Align, ChromaKey, FrameLayer, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
+import type { Align, AnimType, ChromaKey, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
 import { Icon } from './icons'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
@@ -9,6 +10,7 @@ import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import type { Background } from '../lib/background'
+import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim } from '../lib/anim'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -124,6 +126,108 @@ function LayerKey({ l }: { l: ImageLayer | FrameLayer }) {
   if (!asset) return null
   return <ChromaControls value={l.key} what="image" sample={async () => asset.img}
     onChange={(key, now) => { setLayer(l.id, { key }); if (now) commit() }} />
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100
+
+function SecondsIn({ label, value, onChange, min = 0, max = 60, step = 0.1 }: { label: string; value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number }) {
+  return <NumIn k="s" label={label} step={step} min={min} max={max} value={value} onChange={v => onChange(round2(clamp(v ?? min, min, max)))} />
+}
+
+/** PowerPoint-style entrance animation of one layer. */
+function AnimationSection({ l }: { l: Layer }) {
+  const { setLayer, commit, setAnimPreview } = useStore.getState()
+  const a = l.anim
+  const set = (patch: Partial<LayerAnim> | null, now = false) => {
+    setLayer(l.id, { anim: patch === null ? null : { ...(a ?? defaultAnim()), ...patch } })
+    if (now) commit()
+  }
+  const setType = (v: string) => {
+    if (v === '') return set(null, true)
+    const next = defaultAnim(v as AnimType)
+    // keep timing the user already set, take the new type's natural easing
+    set(a ? { ...a, type: next.type, easing: next.easing } : next, true)
+    setAnimPreview(true)
+  }
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Animation</span>{a && <span className="pill auto">{ANIM_TYPES.find(x => x.type === a.type)?.label}</span>}</div>
+      <div className="field">
+        <select className="sel-in" value={a?.type ?? ''} aria-label="Animation" onChange={e => setType(e.target.value)}>
+          <option value="">None</option>
+          {ANIM_TYPES.map(x => <option key={x.type} value={x.type}>{x.label}{x.type === 'typewriter' && l.kind !== 'text' ? ' (wipes images)' : ''}</option>)}
+        </select>
+      </div>
+      {!a && <p className="help sub">Plays when the overlay starts: in the preview, in GIF/MP4 exports and when OBS loads the live link.</p>}
+      {a && <>
+        <div className="field grid2">
+          <div><div className="lbl">Duration</div><SecondsIn label="Duration" min={0.05} max={30} value={a.duration} onChange={duration => set({ duration })} /></div>
+          <div><div className="lbl">Delay</div><SecondsIn label="Delay" max={120} value={a.delay} onChange={delay => set({ delay })} /></div>
+        </div>
+        <div className="field">
+          <div className="lbl">Speed curve</div>
+          <select className="sel-in" value={a.easing} aria-label="Speed curve" disabled={a.type === 'bounce' || a.type === 'typewriter'}
+            onChange={e => set({ easing: e.target.value as LayerAnim['easing'] }, true)}>
+            {EASINGS.map(x => <option key={x.easing} value={x.easing}>{x.label}</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <div className="lbl">Afterwards</div>
+          <div className="seg">
+            {AFTERS.map(x => <button key={x.after} className={a.after === x.after ? 'on' : ''} onClick={() => set({ after: x.after }, true)} aria-pressed={a.after === x.after}>{x.label}</button>)}
+          </div>
+        </div>
+        {a.after !== 'stay' && (
+          <div className="field">
+            <div className="lbl">{a.after === 'loop' ? 'Visible for, then repeats' : 'Visible for, then leaves'}</div>
+            <SecondsIn label="Visible for" max={600} value={a.hold} onChange={hold => set({ hold })} />
+          </div>
+        )}
+        <div className="mini-btns">
+          <button className="btn" onClick={() => setAnimPreview(true)}><Icon.play />Preview</button>
+          <button className="btn" onClick={() => set(null, true)}>Remove</button>
+        </div>
+      </>}
+    </div>
+  )
+}
+
+/** One animation for several layers at once, started one after another. */
+function BulkAnimation({ layers }: { layers: Layer[] }) {
+  const doc = useStore(s => s.doc)
+  const { putLayers, commit, setAnimPreview } = useStore.getState()
+  const first = layers.find(l => l.anim)?.anim
+  const [type, setType] = useState<AnimType>(first?.type ?? 'fade')
+  const [duration, setDuration] = useState(first?.duration ?? 0.6)
+  const [stagger, setStagger] = useState(0.15)
+  const apply = () => {
+    // reading order: top to bottom, then left to right
+    const order = [...layers].sort((p, q) => layerY(p, doc.height) - layerY(q, doc.height) || layerX(p, doc.width) - layerX(q, doc.width))
+    putLayers(order.map((l, i) => ({ ...l, anim: { ...defaultAnim(type), ...(l.anim ? { after: l.anim.after, hold: l.anim.hold } : {}), duration, delay: round2(i * stagger) } })))
+    commit()
+    setAnimPreview(true)
+  }
+  const animatedCount = layers.filter(l => l.anim).length
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Animation</span>{animatedCount > 0 && <span className="rmeta">{animatedCount} of {layers.length} animated</span>}</div>
+      <div className="field">
+        <select className="sel-in" value={type} aria-label="Animation for all" onChange={e => setType(e.target.value as AnimType)}>
+          {ANIM_TYPES.map(x => <option key={x.type} value={x.type}>{x.label}</option>)}
+        </select>
+      </div>
+      <div className="field grid2">
+        <div><div className="lbl">Duration</div><SecondsIn label="Duration for all" min={0.05} max={30} value={duration} onChange={setDuration} /></div>
+        <div><div className="lbl">One after another</div><SecondsIn label="Stagger" max={10} step={0.05} value={stagger} onChange={setStagger} /></div>
+      </div>
+      <div className="mini-btns">
+        <button className="btn primary" onClick={apply}>Apply to {layers.length} layers</button>
+        {animatedCount > 0 && <button className="btn" onClick={() => setAnimPreview(true)}><Icon.play />Preview</button>}
+        {animatedCount > 0 && <button className="btn" onClick={() => { putLayers(layers.map(l => ({ ...l, anim: null }))); commit() }}>Remove</button>}
+      </div>
+      <p className="help sub">Each layer starts {stagger}s after the previous one, top to bottom. Pick a single layer to fine-tune it (double-click inside a group).</p>
+    </div>
+  )
 }
 
 function CanvasInfo() {
@@ -262,6 +366,7 @@ function ImageInspector({ l }: { l: ImageLayer }) {
         </div>
       </div>
       <LayerKey l={l} />
+      <AnimationSection l={l} />
       <PositionSection l={l}>
         <div className="field grid2">
           <div><div className="lbl">Width</div><NumIn k="W" label="Width" min={1} value={l.w} onChange={v => v != null && v >= 1 && setW(Math.round(v))} /></div>
@@ -343,6 +448,7 @@ function FrameInspector({ l }: { l: FrameLayer }) {
         </div>
       </div>
       <LayerKey l={l} />
+      <AnimationSection l={l} />
       <PositionSection l={l}>
         <div className="field grid2">
           <div><div className="lbl">Width</div><NumIn k="W" label="Width" min={1} value={l.w} onChange={v => v != null && v >= 1 && setW(Math.round(v))} /></div>
@@ -395,6 +501,7 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
           ? 'Click any of its layers to pick the whole group, double-click to pick just one. Drag the corner to scale everything together.'
           : 'Grouped layers move, scale and get saved together.'}</p>
       </div>
+      <BulkAnimation key={ids.join()} layers={picked} />
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Position</span><span className="rmeta">{Math.round(b.w)} × {Math.round(b.h)}</span></div>
         <div className="field grid2">
@@ -497,6 +604,7 @@ function TextInspector({ l }: { l: TextLayer }) {
         </div>
       </div>
 
+      <AnimationSection l={l} />
       <PositionSection l={l}>
         <div className="field"><div className="lbl">Box width</div><NumIn k="W" label="Width" min={10} value={l.w} onChange={v => v != null && set({ w: Math.max(10, Math.round(v)) })} /></div>
       </PositionSection>
