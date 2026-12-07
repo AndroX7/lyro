@@ -327,3 +327,12 @@ b.inline{display:inline;color:var(--text)}
 .live-url{display:flex;gap:6px}
 .live-url input{flex:1;min-width:0;height:32px;padding:0 8px;border-radius:var(--r-sm);border:1px solid var(--line-2);background:var(--field);color:var(--text);font-size:11px}
 .live-url input:focus{outline:none;border-color:var(--accent)}
+.live-btn i{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.live-btn.live i{background:var(--danger);box-shadow:0 0 8px var(--danger)}
+.live-btn.syncing i{background:var(--muted)}
+.live-btn.error{color:var(--danger)}.live-btn.error i{background:var(--danger)}
+.live-pop{width:340px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.live-pop .help{margin:0}
+.live-pop .live-row{margin-top:0}
+.live-err{color:var(--danger)}
+.live-pop .btn.tall{height:36px;justify-content:center}

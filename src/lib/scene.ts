@@ -1,0 +1,20 @@
+import type { Doc } from '../types'
+
+/**
+ * A live scene: everything the OBS page needs to draw the overlay itself.
+ * Binaries are stored once in Supabase Storage by content hash; the scene only references them.
+ */
+export interface SceneFile {
+  /** path inside the renders bucket: <owner>/blobs/<sha256>.<ext> */
+  path: string
+  name: string
+}
+
+export interface Scene {
+  v: 1
+  doc: Doc
+  bg: SceneFile | null
+  /** keyed by assetId, as referenced by image layers */
+  assets: Record<string, SceneFile>
+  fonts: (SceneFile & { family: string })[]
+}

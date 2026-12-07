@@ -41,16 +41,18 @@ src/
 
 ## Live links (OBS)
 
-Each finished render is published automatically; the result panel shows two links:
+**Live mode** (top bar → *Go live*, Supabase only): every change is sent as a small JSON scene (throttled to ~400 ms) and the OBS page at `/obs/<id>` draws it itself with `render.ts`, the same renderer as the editor. Background, image layers and custom fonts are uploaded once, keyed by content hash (`renders/<user>/blobs/<sha256>.<ext>`); animated backgrounds keep playing in OBS with live text on top. One URL, a few KB per change instead of a full image.
+
+Rendered files are published too: each finished render in the result panel shows these links:
 - **Browser Source** `/obs/<id>` (Supabase) or `/live/<name>` (local): transparent player that swaps in new renders.
 - **Media / file URL** `/obs/<id>/media` or `/live/<name>.<ext>`: the raw file, for a Media Source with *Local file* off.
 
 **Supabase** (used when `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` are set, see `.env.example`):
-1. Run the files in `supabase/migrations/` in order in the SQL editor (table, `live_link()` RPC, `renders` bucket, policies, URL columns).
+1. Run the files in `supabase/migrations/` in order in the SQL editor (table, `live_link()` RPC, `renders` bucket, policies, URL columns, grants, live scenes).
 2. Authentication → Sign In / Providers: enable **Anonymous sign-ins**. Each browser gets an anonymous user that owns its links.
 3. Realtime settings: keep public channel access allowed (the player listens on `live:<id>`).
 
-Every render is a new file in `renders/<user>/<project>/`; after the upload the row stores `file_url` (that render's direct URL) plus the fixed `page_url` / `media_url`, and the same URLs come back to the app; the `live_links` row points the fixed id at the newest one (the previous file is kept, older ones are deleted). Ids are unguessable and the table can't be listed; viewers resolve one id at a time via `live_link()`.
+The OBS page shows whichever was published last, the live scene or a rendered file. Every render is a new file in `renders/<user>/<project>/`; after the upload the row stores `file_url` (that render's direct URL) plus the fixed `page_url` / `media_url`, and the same URLs come back to the app; the `live_links` row points the fixed id at the newest one (the previous file is kept, older ones are deleted). Ids are unguessable and the table can't be listed; viewers resolve one id at a time via `live_link()`.
 
 **Vercel:** set Root Directory to `app` and add the two env vars. `vercel.json` rewrites `/obs/:id` to `obs.html` and `/obs/:id/media` to `api/obs-media.ts` (302 to the newest file).
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { Icon } from './icons'
+import { LiveButton } from './LiveButton'
 import { pickAndAddImage, pickAndImportBackground, pickAndOpenProject, saveProject } from '../lib/actions'
 
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved on this device', error: 'Autosave failed' } as const
@@ -52,6 +53,7 @@ export function TopBar() {
           </div>
         )}
       </div>
+      <LiveButton />
       <button className="btn primary" disabled={!hasBg} onClick={() => setResultOpen(true)} title="View result (Ctrl+E)"><Icon.eye />View result</button>
     </header>
   )

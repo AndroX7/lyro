@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import type { ExportFormat, TextLayer } from '../types'
 import { Icon } from './icons'
+import { CopyRow } from './CopyRow'
 import { FORMAT_INFO, copyResult, downloadResult, formatsFor, outputName, renderComposite } from '../lib/actions'
 import { isAnimated, formatTime } from '../lib/background'
 import { ExportCancelled, exportAnimation } from '../lib/exportAnim'
@@ -23,19 +24,6 @@ function TextList() {
         {texts.length ? texts.map(l => <li key={l.id}><span>{l.name}</span><b>{l.text.replace(/\n/g, ' ')}</b></li>) : <li>No text layers</li>}
         {images > 0 && <li><span>Image elements</span><b>{images}</b></li>}
       </ul>
-    </div>
-  )
-}
-
-function CopyRow({ label, hint, url }: { label: string; hint: string; url: string }) {
-  const copy = () => navigator.clipboard.writeText(url).then(() => useStore.getState().showToast(`${label} link copied.`), () => useStore.getState().showToast('Clipboard access was blocked.'))
-  return (
-    <div className="live-row">
-      <div className="lbl"><span>{label}</span><span>{hint}</span></div>
-      <div className="live-url">
-        <input className="mono" readOnly value={url} onFocus={e => e.currentTarget.select()} aria-label={`${label} link`} />
-        <button className="btn icon" onClick={copy} title="Copy link" aria-label={`Copy ${label} link`}><Icon.copy /></button>
-      </div>
     </div>
   )
 }

@@ -32,7 +32,7 @@ async function publishLocal(blob: Blob, fileName: string): Promise<LiveLink> {
 }
 
 /** Anonymous Supabase user for this browser; it owns the links published from here. */
-async function userId(): Promise<string> {
+export async function userId(): Promise<string> {
   const sb = supabase!
   const { data } = await sb.auth.getSession()
   if (data.session) return data.session.user.id

@@ -1,28 +1,145 @@
 /**
- * OBS Browser Source player for /obs/<id>: shows the newest render of a live link on a
- * transparent page and swaps in new renders as soon as the editor publishes them.
+ * OBS Browser Source player for /obs/<id>. Shows whichever the editor published last:
+ *  - a live scene: drawn here with the editor's renderer (animated backgrounds keep playing)
+ *  - a rendered file: shown as an image / looping video
+ * New versions arrive through a realtime ping, with a slow poll as a safety net.
  */
+import './fontFaces'
+import { createFrameReader, disposeBackground, loadBackground, type Background, type FrameReader } from './lib/background'
+import { loadImage } from './lib/files'
+import { ensureFonts, registerCustomFont } from './lib/fonts'
+import { drawScene } from './lib/render'
+import type { Scene } from './lib/scene'
 import { RENDERS_BUCKET, liveChannel, supabase } from './lib/supabase'
+import type { Asset } from './types'
+
+interface Row { file_path: string | null; updated_at: string; scene: Scene | null; scene_at: string | null }
 
 const id = /^\/obs\/([\w-]+)/.exec(location.pathname)?.[1] ?? new URLSearchParams(location.search).get('id')
-let shown: string | null = null
+const publicUrl = (path: string) => supabase!.storage.from(RENDERS_BUCKET).getPublicUrl(path).data.publicUrl
 
-function show(url: string) {
-  const el = /\.mp4$/.test(url)
-    ? Object.assign(document.createElement('video'), { autoplay: true, loop: true, muted: true, playsInline: true })
-    : document.createElement('img')
+async function fetchBlob(path: string) {
+  const r = await fetch(publicUrl(path))
+  if (!r.ok) throw new Error(`Could not load ${path}`)
+  return r.blob()
+}
+
+function mount(el: HTMLElement) {
   el.id = 'm'
-  el.src = url
   document.getElementById('m')!.replaceWith(el)
 }
 
+/* ---------- scene mode ---------- */
+
+let bgState: { path: string | null; bg: Background | null; reader: FrameReader | null } = { path: null, bg: null, reader: null }
+const assetCache = new Map<string, Asset>()
+const fontPaths = new Map<string, string>()
+let canvas: HTMLCanvasElement | null = null
+let drawing: { scene: Scene; assets: Record<string, Asset> } | null = null
+let raf = 0
+/** bumped on every (re)start so a frame still awaiting a decode never revives an old loop */
+let drawGen = 0
+
+function dropBackground() {
+  bgState.reader?.dispose()
+  if (bgState.bg) disposeBackground(bgState.bg)
+  bgState = { path: null, bg: null, reader: null }
+}
+
+async function showScene(scene: Scene) {
+  const bgPath = scene.bg?.path ?? null
+  if (bgPath !== bgState.path) {
+    const bg = scene.bg ? await loadBackground(await fetchBlob(scene.bg.path), scene.bg.name) : null
+    dropBackground()
+    bgState = { path: bgPath, bg, reader: bg ? createFrameReader(bg, { shareVideo: true }) : null }
+    if (bg?.kind === 'video') void bg.video.play().catch(() => {})
+  }
+
+  const assets: Record<string, Asset> = {}
+  for (const [assetId, f] of Object.entries(scene.assets)) {
+    let a = assetCache.get(f.path)
+    if (!a) {
+      const blob = await fetchBlob(f.path)
+      const { img, url } = await loadImage(blob)
+      a = { id: assetId, name: f.name, blob, url, img }
+      assetCache.set(f.path, a)
+    }
+    assets[assetId] = a
+  }
+
+  for (const f of scene.fonts) {
+    if (fontPaths.get(f.family) === f.path) continue
+    await registerCustomFont({ family: f.family, fileName: f.name, data: await (await fetchBlob(f.path)).arrayBuffer() })
+    fontPaths.set(f.family, f.path)
+  }
+  await ensureFonts(scene.doc.layers)
+
+  if (!canvas) { canvas = document.createElement('canvas'); mount(canvas) }
+  if (canvas.width !== scene.doc.width) canvas.width = scene.doc.width
+  if (canvas.height !== scene.doc.height) canvas.height = scene.doc.height
+  drawing = { scene, assets }
+  startDrawing()
+}
+
+function startDrawing() {
+  cancelAnimationFrame(raf)
+  const gen = ++drawGen
+  const ctx = canvas!.getContext('2d')!
+  const frame = async () => {
+    if (!drawing || gen !== drawGen) return
+    const { bg, reader } = bgState
+    // video plays natively; animated GIF/WebP frames are picked by wall-clock time
+    const src = !bg || !reader ? null : bg.kind === 'video' ? bg.video : await reader.get(performance.now() / 1000)
+    if (!drawing || gen !== drawGen) return
+    drawScene(ctx, drawing.scene.doc, src, drawing.assets)
+    if (bg && bg.kind !== 'image') raf = requestAnimationFrame(frame)
+  }
+  void frame()
+}
+
+/* ---------- file mode ---------- */
+
+function showFile(path: string) {
+  drawing = null
+  canvas = null
+  drawGen++
+  cancelAnimationFrame(raf)
+  dropBackground()
+  const url = publicUrl(path)
+  const el = /\.mp4$/.test(path)
+    ? Object.assign(document.createElement('video'), { autoplay: true, loop: true, muted: true, playsInline: true })
+    : document.createElement('img')
+  el.src = url
+  mount(el)
+}
+
+/* ---------- sync ---------- */
+
+let shown: string | null = null
+let busy = false
+let again = false
+
 async function refresh() {
   if (!supabase || !id) return
-  const { data } = await supabase.rpc('live_link', { p_id: id })
-  const row = (data as { file_path: string }[] | null)?.[0]
-  if (!row || row.file_path === shown) return
-  shown = row.file_path
-  show(supabase.storage.from(RENDERS_BUCKET).getPublicUrl(row.file_path).data.publicUrl)
+  if (busy) { again = true; return }
+  busy = true
+  try {
+    const { data } = await supabase.rpc('live_link', { p_id: id })
+    const row = (data as Row[] | null)?.[0]
+    if (!row) return
+    const useScene = !!row.scene && (!row.file_path || new Date(row.scene_at ?? 0) >= new Date(row.updated_at))
+    const key = useScene ? `scene:${row.scene_at}` : `file:${row.file_path}`
+    if (key === shown) return
+    if (useScene) await showScene(row.scene!)
+    else if (row.file_path) showFile(row.file_path)
+    shown = key
+  } catch (e) {
+    // keep showing the previous version; the next ping or poll retries
+    console.warn('[lyro] live update failed', e)
+  } finally {
+    busy = false
+    if (again) { again = false; void refresh() }
+  }
 }
 
 if (supabase && id) {

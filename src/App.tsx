@@ -8,6 +8,7 @@ import { ResultModal } from './components/ResultModal'
 import { ResetDialog } from './components/ResetDialog'
 import { Toast } from './components/Toast'
 import { addImageElement, pickAndOpenProject, restoreAutosave, saveProject, startAutosave } from './lib/actions'
+import { resumeLive } from './lib/liveScene'
 
 function useShortcuts() {
   useEffect(() => {
@@ -68,7 +69,7 @@ export default function App() {
   useEffect(() => {
     let stop: (() => void) | undefined
     let cancelled = false
-    restoreAutosave().then(() => { if (!cancelled) stop = startAutosave() })
+    restoreAutosave().then(() => { if (!cancelled) { stop = startAutosave(); resumeLive() } })
     return () => { cancelled = true; stop?.() }
   }, [])
 

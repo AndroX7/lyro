@@ -9,7 +9,7 @@ export async function GET(request: Request): Promise<Response> {
   if (!url || !key) return new Response('Supabase is not configured.', { status: 500 })
   if (!id || !/^[\w-]{1,64}$/.test(id)) return new Response('Not found.', { status: 404 })
 
-  let rows: { file_path: string }[]
+  let rows: { file_path: string | null }[]
   try {
     const res = await fetch(`${url}/rest/v1/rpc/live_link`, {
       method: 'POST',
@@ -20,7 +20,8 @@ export async function GET(request: Request): Promise<Response> {
   } catch {
     return new Response('Could not reach Supabase.', { status: 502 })
   }
-  if (!rows[0]) return new Response('Not found.', { status: 404 })
+  // a link that only has a live scene has no file to redirect to
+  if (!rows[0]?.file_path) return new Response('Not found.', { status: 404 })
   const file = rows[0].file_path.split('/').map(encodeURIComponent).join('/')
   return new Response(null, { status: 302, headers: { Location: `${url}/storage/v1/object/public/renders/${file}`, 'Cache-Control': 'no-store' } })
 }
