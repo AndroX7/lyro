@@ -201,7 +201,7 @@ function TemplateCard({ t }: { t: TemplateItem }) {
             onBlur={e => { void renameTemplate(t.id, e.target.value); setRenaming(false) }}
             onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setRenaming(false) }} />
         ) : <b onDoubleClick={() => setRenaming(true)} title="Double-click to rename">{t.name}</b>}
-        <span>{t.count} layer{t.count > 1 ? 's' : ''} · {Math.round(t.w)}×{Math.round(t.h)}</span>
+        <span>{t.count} layer{t.count > 1 ? 's' : ''} · {Math.round(t.w)}×{Math.round(t.h)}{t.x != null && t.y != null && <> · at {Math.round(t.x)}, {Math.round(t.y)}</>}</span>
       </div>
       <button className={'lbtn tdel' + (confirm ? ' armed' : '')} onClick={() => (confirm ? void deleteTemplate(t.id) : setConfirm(true))}
         title={confirm ? 'Click again to delete' : 'Delete template'} aria-label={confirm ? 'Confirm delete' : 'Delete template'}>

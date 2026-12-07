@@ -162,9 +162,25 @@ function CanvasInfo() {
   )
 }
 
+/** Shown on a layer that belongs to a group (e.g. an inserted template): jump to the parent or dissolve it. */
+function ParentBar({ group }: { group: string }) {
+  const name = useStore(s => s.doc.groups[group])
+  const count = useStore(s => s.doc.layers.filter(l => l.group === group).length)
+  const { select, ungroup } = useStore.getState()
+  return (
+    <div className="parent-bar">
+      <Icon.group />
+      <span>In <b>{name}</b>{count > 1 ? ` · ${count} layers` : ''}</span>
+      {count > 1 && <button className="btn" onClick={() => select(useStore.getState().doc.layers.filter(l => l.group === group).map(l => l.id))}>Select group</button>}
+      <button className="btn" onClick={() => ungroup(group)} title="Ctrl+Shift+G">Ungroup</button>
+    </div>
+  )
+}
+
 function InspectorHead({ l }: { l: Layer }) {
   const { removeLayers, duplicateLayers } = useStore.getState()
   return (
+    <>
     <div className="insp-head">
       <span className="dot" style={{ background: l.dot }} />
       <span className="title">{l.name}</span>
@@ -173,6 +189,8 @@ function InspectorHead({ l }: { l: Layer }) {
       <button className="btn icon ghost" onClick={() => duplicateLayers([l.id])} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
       <button className="btn icon ghost danger" onClick={() => removeLayers([l.id])} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
     </div>
+    {l.group && <ParentBar group={l.group} />}
+    </>
   )
 }
 

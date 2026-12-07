@@ -157,12 +157,12 @@ export function layerUnits(layers: Layer[]): [number, number][] {
   return out
 }
 
-/** Drop group names nobody uses any more, and ungroup groups left with a single layer. */
+/** Drop group names nobody uses any more. (A group may hold a single layer, e.g. a one-element template.) */
 export function tidyGroups(doc: Doc): Doc {
   const count = new Map<string, number>()
   for (const l of doc.layers) if (l.group) count.set(l.group, (count.get(l.group) ?? 0) + 1)
   const groups: Record<string, string> = {}
-  for (const [g, n] of count) if (n > 1) groups[g] = doc.groups[g] ?? 'Group'
+  for (const [g, n] of count) if (n > 0) groups[g] = doc.groups[g] ?? 'Group'
   const layers = doc.layers.map(l => (l.group && !groups[l.group] ? { ...l, group: null } : l))
   return { ...doc, layers, groups }
 }

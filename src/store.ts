@@ -75,7 +75,7 @@ interface State {
   moveLayer: (id: string, dir: -1 | 1) => void
   moveGroup: (group: string, dir: -1 | 1) => void
   nudge: (ids: string[], dx: number, dy: number) => void
-  /** group the layers (they are moved next to each other, at the top-most one's place); returns the group id */
+  /** group the layers (they are moved next to each other, at the top-most one's place); returns the group id. One layer is allowed. */
   groupLayers: (ids: string[], name?: string) => string | null
   ungroup: (group: string) => void
   renameGroup: (group: string, name: string) => void
@@ -278,7 +278,7 @@ export const useStore = create<State>((set, get) => ({
   groupLayers: (ids, name) => {
     const s = get()
     const picked = s.doc.layers.filter(l => ids.includes(l.id))
-    if (picked.length < 2) return null
+    if (!picked.length) return null
     const g = uid('G')
     const at = s.doc.layers.findIndex(l => ids.includes(l.id))
     const rest = s.doc.layers.filter(l => !ids.includes(l.id))
@@ -329,6 +329,6 @@ export const groupMembers = (doc: Doc, group: string) => doc.layers.filter(l => 
 export function selectedGroup(s: Pick<State, 'doc' | 'sel'>): string | null {
   const first = s.doc.layers.find(l => l.id === s.sel[0])
   const g = first?.group
-  if (!g || s.sel.length < 2) return null
+  if (!g) return null
   return sameIds(s.sel, groupMembers(s.doc, g)) ? g : null
 }

@@ -25,6 +25,11 @@ interface TemplateRecord {
   /** size of the saved layers' bounding box */
   w: number
   h: number
+  /** where the bounding box sat on the canvas it was saved from (absent in older templates) */
+  x?: number
+  y?: number
+  canvasW?: number
+  canvasH?: number
   /** positions are relative to the bounding box */
   layers: Layer[]
   assets: StoredAsset[]
@@ -40,6 +45,9 @@ export interface TemplateItem {
   h: number
   count: number
   thumbUrl: string
+  /** saved position, if known */
+  x?: number
+  y?: number
 }
 
 export const useTemplates = create<{ items: TemplateItem[]; loaded: boolean }>(() => ({ items: [], loaded: false }))
@@ -47,7 +55,7 @@ export const useTemplates = create<{ items: TemplateItem[]; loaded: boolean }>((
 const toast = (m: string) => useStore.getState().showToast(m)
 
 const toItem = (r: TemplateRecord): TemplateItem => ({
-  id: r.id, name: r.name, createdAt: r.createdAt, w: r.w, h: r.h, count: r.layers.length, thumbUrl: URL.createObjectURL(r.thumb),
+  id: r.id, name: r.name, createdAt: r.createdAt, w: r.w, h: r.h, count: r.layers.length, thumbUrl: URL.createObjectURL(r.thumb), x: r.x, y: r.y,
 })
 
 export async function loadTemplates() {
@@ -93,6 +101,7 @@ export async function saveTemplate(ids: string[], name?: string) {
     name: name?.trim() || (wholeGroup ? doc.groups[group] : '') || `Template ${n}`,
     createdAt: Date.now(),
     w: b.w, h: b.h,
+    x: b.x, y: b.y, canvasW: W, canvasH: H,
     layers: picked.map(l => ({ ...l, x: layerX(l, W) - b.x, y: layerY(l, H) - b.y, group: null, locked: false })),
     assets: Object.values(assets).filter(a => usedAssets.has(a.id)).map(({ id, name, blob }) => ({ id, name, blob })),
     fonts: fonts.filter(f => families.has(f.family)),
@@ -104,10 +113,15 @@ export async function saveTemplate(ids: string[], name?: string) {
     return toast('Could not save the template (storage full or blocked).')
   }
   useTemplates.setState(s => ({ items: [toItem(rec), ...s.items] }))
+  // on the canvas too, the saved layers become one unit named after the template
+  if (!wholeGroup) useStore.getState().groupLayers(picked.map(l => l.id), rec.name)
   toast(`Saved template "${rec.name}". Find it in the Templates tab.`)
 }
 
-/** Drop a template into the project, centred (and shrunk if it does not fit). */
+/**
+ * Drop a template into the project at the position it was saved from (scaled to this canvas if its
+ * size differs; older templates are centred), shrunk only if it does not fit, as one group.
+ */
 export async function insertTemplate(id: string) {
   const s = useStore.getState()
   if (!s.bg) return toast('Import an overlay first, then add templates on top.')
@@ -123,15 +137,25 @@ export async function insertTemplate(id: string) {
   }
 
   const { width: W, height: H } = s.doc
-  const k = Math.min(1, (W * 0.9) / rec.w, (H * 0.9) / rec.h)
-  const ox = Math.round((W - rec.w * k) / 2), oy = Math.round((H - rec.h * k) / 2)
-  const group = rec.layers.length > 1 ? uid('G') : null
+  const saved = rec.x != null && rec.y != null
+  const k = Math.min(1, (saved ? W : W * 0.9) / rec.w, (saved ? H : H * 0.9) / rec.h)
+  const w = rec.w * k, h = rec.h * k
+  let ox = (W - w) / 2, oy = (H - h) / 2
+  if (saved) {
+    ox = rec.x! * (rec.canvasW ? W / rec.canvasW : 1)
+    oy = rec.y! * (rec.canvasH ? H / rec.canvasH : 1)
+  }
+  // keep it on the canvas
+  ox = Math.round(Math.min(Math.max(0, ox), W - w))
+  oy = Math.round(Math.min(Math.max(0, oy), H - h))
+  const group = uid('G')
   const layers = rec.layers.map(l => {
     const placed = scaleLayer(l, k, l.x ?? 0, l.y ?? 0, 0, 0)
     return cloneLayer(placed, { x: (placed.x ?? 0) + ox, y: (placed.y ?? 0) + oy, group })
   })
-  useStore.getState().insertLayers(layers, group ? { [group]: rec.name } : {})
-  toast(`Added "${rec.name}".${k < 1 ? ' It was scaled down to fit.' : ''} Drop images on its frames to fill them.`)
+  useStore.getState().insertLayers(layers, { [group]: rec.name })
+  const where = !saved ? 'in the centre' : rec.canvasW === W && rec.canvasH === H ? `at its saved spot (${ox}, ${oy})` : 'at its saved spot, adjusted to this canvas size'
+  toast(`Added "${rec.name}" ${where}.${k < 1 ? ' It was scaled down to fit.' : ''}`)
 }
 
 export async function renameTemplate(id: string, name: string) {
