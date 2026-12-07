@@ -6,7 +6,7 @@ import { disposeBackground, isAnimated } from './lib/background'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
-export const emptyDoc = (): Doc => ({ name: 'Untitled overlay', width: 1920, height: 1080, layers: [], groups: {} })
+export const emptyDoc = (): Doc => ({ name: 'Untitled overlay', width: 1920, height: 1080, layers: [], groups: {}, bgKey: null })
 
 interface State {
   doc: Doc

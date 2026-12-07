@@ -1,5 +1,5 @@
 import { useStore, selectedGroup, selectedLayer } from '../store'
-import type { Align, FrameLayer, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
+import type { Align, ChromaKey, FrameLayer, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
 import { Icon } from './icons'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
@@ -7,6 +7,8 @@ import { FRAME_SHAPES } from '../lib/layers'
 import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, resetImageSize } from '../lib/actions'
 import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
+import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
+import type { Background } from '../lib/background'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -37,6 +39,93 @@ function NumIn({ k, value, onChange, placeholder, step, min, max, label }: {
   )
 }
 
+const KEY_SLIDERS: [keyof Omit<ChromaKey, 'color'>, string, string][] = [
+  ['similarity', 'Similarity', 'Higher removes more shades of the screen colour'],
+  ['smoothness', 'Smoothness', 'Softer, more gradual edges'],
+  ['spill', 'Spill reduction', 'Washes the green glow out of edges and hair'],
+]
+
+/** Toggle + settings for removing a green (or blue…) screen. `sample` returns a picture to detect the colour from. */
+function ChromaControls({ value, onChange, sample, what }: {
+  value: ChromaKey | null
+  onChange: (k: ChromaKey | null, commit: boolean) => void
+  sample: () => Promise<CanvasImageSource | null>
+  what: string
+}) {
+  const commit = useStore.getState().commit
+  const detect = async () => {
+    const src = await sample().catch(() => null)
+    if (!src) return DEFAULT_KEY.color
+    const color = guessKeyColor(src)
+    if (typeof VideoFrame !== 'undefined' && src instanceof VideoFrame) src.close() // a decoded GIF/WebP frame
+    return color
+  }
+  const set = (patch: Partial<ChromaKey>, now = false) => value && onChange({ ...value, ...patch }, now)
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Green screen</span>{value && <span className="pill auto">On</span>}</div>
+      <div className="field">
+        <div className="lbl fx"><span>Remove green screen</span>
+          <Toggle label="Remove green screen" on={!!value} onClick={async () => onChange(value ? null : keyDefaults(await detect()), true)} />
+        </div>
+        {!value && <p className="help sub">Makes the screen colour behind the {what} transparent. Works on images, GIF, WebP and video.</p>}
+      </div>
+      {value && <>
+        <div className="field">
+          <div className="lbl">Screen colour</div>
+          <div className="key-color">
+            <Swatch label="Screen colour" value={value.color} onChange={color => set({ color })} />
+            <button className="btn" onClick={() => set(keyDefaults('#00ff00'), true)} title="Pure green"><i className="kc" style={{ background: '#00ff00' }} />Green</button>
+            <button className="btn" onClick={() => set(keyDefaults('#0000ff'), true)} title="Pure blue"><i className="kc" style={{ background: '#0000ff' }} />Blue</button>
+            <button className="btn" onClick={async () => set(keyDefaults(await detect()), true)} title="Pick the colour from the edges of the picture">Detect</button>
+          </div>
+        </div>
+        {KEY_SLIDERS.map(([k, label, hint]) => (
+          <div className="field" key={k}>
+            <div className="lbl" title={hint}>{label}</div>
+            <div className="range-row">
+              <input type="range" min={1} max={1000} value={Math.round(value[k] * 1000)} aria-label={label} title={hint}
+                onChange={e => set({ [k]: Number(e.target.value) / 1000 })} onPointerUp={commit} onKeyUp={commit} />
+              <input className="in" type="number" min={1} max={1000} value={Math.round(value[k] * 1000)} aria-label={`${label} value`}
+                onChange={e => set({ [k]: clamp(Number(e.target.value) || 1, 1, 1000) / 1000 })} onBlur={commit} />
+            </div>
+          </div>
+        ))}
+        <div className="mini-btns">
+          <button className="btn" onClick={() => set(keyDefaults(value.color), true)}>Reset settings</button>
+        </div>
+        <p className="help sub">Green edges left? Raise Similarity a little. Parts of the subject disappearing? Lower it.</p>
+      </>}
+    </div>
+  )
+}
+
+/** A still picture of the background to detect the screen colour from. */
+async function bgSample(bg: Background): Promise<CanvasImageSource | null> {
+  if (bg.kind === 'image') return bg.img
+  if (bg.kind === 'video') return bg.video
+  return (await bg.decoder.decode({ frameIndex: 0 })).image
+}
+
+function BackgroundKey() {
+  const bg = useStore(s => s.bg)
+  const bgKey = useStore(s => s.doc.bgKey)
+  if (!bg || bg.name.startsWith('transparent-')) return null
+  const onChange = (k: ChromaKey | null, now: boolean) => {
+    useStore.setState(s => ({ doc: { ...s.doc, bgKey: k } }))
+    if (now) useStore.getState().commit()
+  }
+  return <ChromaControls value={bgKey} onChange={onChange} sample={() => bgSample(bg)} what="overlay" />
+}
+
+function LayerKey({ l }: { l: ImageLayer | FrameLayer }) {
+  const asset = useStore(s => s.assets[l.assetId])
+  const { setLayer, commit } = useStore.getState()
+  if (!asset) return null
+  return <ChromaControls value={l.key} what="image" sample={async () => asset.img}
+    onChange={(key, now) => { setLayer(l.id, { key }); if (now) commit() }} />
+}
+
 function CanvasInfo() {
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
@@ -47,6 +136,9 @@ function CanvasInfo() {
         <div className="kv"><span>Size</span><span className="mono">{bg ? `${doc.width} × ${doc.height}` : 'None'}</span></div>
         <div className="kv"><span>Layers</span><span className="mono">{doc.layers.length}</span></div>
         <div className="kv"><span>Background</span><span className="ellipsis">{bg ? (bg.name.startsWith('transparent-') ? 'Transparent (blank)' : bg.name) : 'None'}</span></div>
+      </div>
+      <BackgroundKey />
+      <div className="no-sel">
         <div className="tip"><Icon.text /><div><b>No coordinates needed.</b> Pick the Text tool (<kbd>T</kbd>) and drag a box over the spot on your overlay. The box height sets the font size.</div></div>
         <div className="tip"><Icon.image /><div><b>Decorate the frame.</b> Drop a logo, badge or sticker onto the canvas (or use <b>Add image</b>, or paste with <kbd>Ctrl V</kbd>). It becomes a layer you can drag and resize.</div></div>
         <div className="tip"><Icon.frame /><div><b>Templates.</b> Add a <b>Frame</b> and drop a photo on it: it fits the shape by itself. Select a few layers (<kbd>Shift</kbd> click), group them with <kbd>Ctrl G</kbd> and save the group as a template.</div></div>
@@ -151,6 +243,7 @@ function ImageInspector({ l }: { l: ImageLayer }) {
           </div>
         </div>
       </div>
+      <LayerKey l={l} />
       <PositionSection l={l}>
         <div className="field grid2">
           <div><div className="lbl">Width</div><NumIn k="W" label="Width" min={1} value={l.w} onChange={v => v != null && v >= 1 && setW(Math.round(v))} /></div>
@@ -231,6 +324,7 @@ function FrameInspector({ l }: { l: FrameLayer }) {
           </div>
         </div>
       </div>
+      <LayerKey l={l} />
       <PositionSection l={l}>
         <div className="field grid2">
           <div><div className="lbl">Width</div><NumIn k="W" label="Width" min={1} value={l.w} onChange={v => v != null && v >= 1 && setW(Math.round(v))} /></div>

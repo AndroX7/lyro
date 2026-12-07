@@ -39,6 +39,18 @@ export interface TextLayer extends LayerBase {
   strokeW: number
 }
 
+/** Green-screen removal settings (OBS-style chroma key). Values are 0..1. */
+export interface ChromaKey {
+  /** colour to remove */
+  color: string
+  /** how close to the key colour a pixel must be to disappear */
+  similarity: number
+  /** width of the soft edge */
+  smoothness: number
+  /** how much leftover key colour is washed out of the edges */
+  spill: number
+}
+
 /** A decorative image placed on top of the background (logo, badge, frame piece…). */
 export interface ImageLayer extends LayerBase {
   kind: 'image'
@@ -48,6 +60,8 @@ export interface ImageLayer extends LayerBase {
   /** 0..1 */
   opacity: number
   lockAspect: boolean
+  /** green-screen removal, null = off */
+  key: ChromaKey | null
 }
 
 export type FrameShape = 'circle' | 'rounded' | 'rect' | 'hexagon' | 'diamond'
@@ -71,6 +85,8 @@ export interface FrameLayer extends LayerBase {
   border: boolean
   borderC: string
   borderW: number
+  /** green-screen removal on the frame's image, null = off */
+  key: ChromaKey | null
 }
 
 export type Layer = TextLayer | ImageLayer | FrameLayer
@@ -86,6 +102,8 @@ export interface Doc {
   layers: Layer[]
   /** group id → group name */
   groups: Record<string, string>
+  /** green-screen removal on the overlay/background, null = off */
+  bgKey: ChromaKey | null
 }
 
 export interface Asset {

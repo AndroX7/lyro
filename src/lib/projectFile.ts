@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { CustomFont, Doc } from '../types'
-import { layerAssetId, normalizeLayer, tidyGroups } from './layers'
+import { layerAssetId, normalizeKey, normalizeLayer, tidyGroups } from './layers'
 
 /**
  * .lyro project file = zip containing:
@@ -76,6 +76,7 @@ export function normalizeDoc(raw: unknown): Doc {
     height: r.height == null ? 1080 : side(r.height),
     layers,
     groups,
+    bgKey: normalizeKey(r.bgKey),
   })
 }
 

@@ -1,5 +1,6 @@
 import type { Asset, Doc, FrameLayer, FrameShape, ImageLayer, TextLayer } from '../types'
 import { layerHeight, layerLines, layerX, layerY } from './geometry'
+import { applyKey } from './chroma'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -80,7 +81,7 @@ export function drawImageLayer(ctx: CanvasRenderingContext2D, l: ImageLayer, W: 
   ctx.save()
   ctx.globalAlpha = l.opacity
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(asset.img, layerX(l, W), layerY(l, H), l.w, l.h)
+  ctx.drawImage(l.key ? applyKey(asset.img, l.key) : asset.img, layerX(l, W), layerY(l, H), l.w, l.h)
   ctx.restore()
 }
 
@@ -116,7 +117,7 @@ export function drawFrameLayer(ctx: CanvasRenderingContext2D, l: FrameLayer, W: 
   if (asset) {
     const r = frameImageRect(l, X, Y, asset.img.naturalWidth, asset.img.naturalHeight)
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(asset.img, r.x, r.y, r.w, r.h)
+    ctx.drawImage(l.key ? applyKey(asset.img, l.key) : asset.img, r.x, r.y, r.w, r.h)
   } else if (placeholder) {
     ctx.fillStyle = 'rgba(150,156,168,.35)'
     ctx.fill()
@@ -149,7 +150,7 @@ export function drawScene(
     ctx.fillStyle = opts.matte
     ctx.fillRect(0, 0, W, H)
   }
-  if (bg) ctx.drawImage(bg, 0, 0, W, H)
+  if (bg) ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey) : bg, 0, 0, W, H)
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue

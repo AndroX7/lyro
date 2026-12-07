@@ -1,4 +1,4 @@
-import type { Align, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
+import type { Align, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
 
 export const DOTS = ['#ff6b3d', '#ffb547', '#4da3ff', '#3ddc97', '#c084fc', '#ff5d8f', '#5eead4']
 
@@ -15,13 +15,13 @@ const TEXT_DEFAULTS: Omit<TextLayer, 'id' | 'name' | 'dot'> = {
 }
 
 const IMAGE_DEFAULTS: Omit<ImageLayer, 'id' | 'name' | 'dot' | 'assetId'> = {
-  kind: 'image', x: null, y: null, w: 200, h: 200, opacity: 1, lockAspect: true, visible: true, locked: false, group: null,
+  kind: 'image', x: null, y: null, w: 200, h: 200, opacity: 1, lockAspect: true, visible: true, locked: false, group: null, key: null,
 }
 
 const FRAME_DEFAULTS: Omit<FrameLayer, 'id' | 'name' | 'dot'> = {
   kind: 'frame', x: null, y: null, w: 360, h: 360, shape: 'circle', radius: 48, assetId: '',
   zoom: 1, panX: 0, panY: 0, opacity: 1, lockAspect: true,
-  border: false, borderC: '#ffffff', borderW: 8,
+  border: false, borderC: '#ffffff', borderW: 8, key: null,
   visible: true, locked: false, group: null,
 }
 
@@ -51,6 +51,18 @@ const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d)
 const color = (v: unknown, d: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : d)
 const oneOf = <T extends string>(v: unknown, opts: readonly T[], d: T): T => (opts.includes(v as T) ? (v as T) : d)
 
+/** Coerce untrusted chroma-key settings; anything unusable means "off". */
+export function normalizeKey(raw: unknown): ChromaKey | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  return {
+    color: color(r.color, '#00ff00'),
+    similarity: num(r.similarity, 0.4, 0, 1),
+    smoothness: num(r.smoothness, 0.08, 0, 1),
+    spill: num(r.spill, 0.1, 0, 1),
+  }
+}
+
 /** Coerce untrusted/older layer data into a valid Layer, filling defaults. Layers without `kind` are text (v1). */
 export function normalizeLayer(raw: unknown, index: number): Layer {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -75,6 +87,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       opacity: num(r.opacity, d.opacity, 0, 1),
       lockAspect: bool(r.lockAspect, d.lockAspect),
       border: bool(r.border, d.border), borderC: color(r.borderC, d.borderC), borderW: num(r.borderW, d.borderW, 0, 500),
+      key: normalizeKey(r.key),
     }
   }
   if (r.kind === 'image') {
@@ -86,6 +99,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       w: num(r.w, d.w, 1, 100000), h: num(r.h, d.h, 1, 100000),
       opacity: num(r.opacity, d.opacity, 0, 1),
       lockAspect: bool(r.lockAspect, d.lockAspect),
+      key: normalizeKey(r.key),
     }
   }
   const d = TEXT_DEFAULTS

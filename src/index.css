@@ -400,3 +400,7 @@ b.inline{display:inline;color:var(--text)}
 .rfield.off .rname{text-decoration:line-through}
 .fthumb.contain img{object-fit:contain}
 .insp-head .lbtn.eye{width:30px;height:30px}
+.key-color{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.key-color .swatch{flex:1;min-width:110px}
+.key-color .btn{height:32px;padding:0 9px;font-size:12px}
+.kc{width:10px;height:10px;border-radius:3px;display:inline-block;box-shadow:0 0 0 1px rgba(255,255,255,.2)}
