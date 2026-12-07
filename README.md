@@ -1,0 +1,57 @@
+# Lyro: overlay text editor
+
+Import an overlay image, drag text and image elements (logos, badges, decorations) onto it, replace the values, and export the edited image.
+
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # static build in dist/ (ready to host or wrap with Tauri)
+```
+
+## Structure
+
+```
+src/
+  types.ts              Layer / Doc types
+  store.ts              zustand store: document, selection, undo/redo history
+  lib/
+    render.ts           THE renderer: used by both the editor canvas and export (WYSIWYG)
+    geometry.ts         layer box math, optional coordinates (null = auto-centre), snapping
+    layers.ts           layer defaults + normalizeLayer() for old/untrusted data
+    fonts.ts            bundled fonts (@fontsource, offline), custom font registration
+    projectFile.ts      .lyro project = zip { project.json, background.*, assets/*, fonts/* }
+    persist.ts          IndexedDB autosave
+    files.ts            download/pick file helpers (swap for Tauri dialogs later)
+    background.ts       overlay sources: still image, video (MP4/WebM/MOV), animated GIF/WebP + frame readers
+    exportAnim.ts       animated export: GIF (gifenc) or MP4 (WebCodecs H.264 + mp4-muxer)
+    gif.ts              GIF frame quantizing: 256 colours, soft edges flattened onto a matte colour
+    actions.ts          import/open/save/export flows with error handling
+  components/           TopBar, LeftPanel (Replace/Layers), Stage, Inspector, ResultModal, Toast
+```
+
+## Notes
+- Export depends on the overlay: a still image (PNG/JPG/WebP) exports **PNG**; an animated overlay (MP4/WebM/MOV or animated GIF/WebP) exports **MP4 or GIF** at a chosen fps and size. MP4 has no alpha, so transparent areas get a fill colour. MP4 export needs WebCodecs (Chrome/Edge/WebView2).
+- Reset has two modes: *Keep the overlay* (removes layers, undoable) and *Blank canvas* (removes everything incl. the overlay, not undoable). Uploaded fonts stay in both.
+- Layers are either `text` or `image`. Image binaries live in the store's asset library (not in undo history); layers reference them by `assetId`.
+- Dropping an image: on the canvas → new element at the drop point; on the right strip → replaces the background. Ctrl+V pastes an image as an element.
+- **Live links for OBS:** every finished render (PNG/GIF/MP4) is published to a fixed URL. See *Live links* below.
+- Editing runs locally; autosave lives in the browser's IndexedDB. Only live links talk to a server. Autosave lives in the browser's IndexedDB.
+- `.lyro` files include the background image and any custom fonts the layers use, so a project opens identically on another machine.
+- Layout-only `.json` templates from the prototype can still be opened.
+
+## Live links (OBS)
+
+Each finished render is published automatically; the result panel shows two links:
+- **Browser Source** `/obs/<id>` (Supabase) or `/live/<name>` (local): transparent player that swaps in new renders.
+- **Media / file URL** `/obs/<id>/media` or `/live/<name>.<ext>`: the raw file, for a Media Source with *Local file* off.
+
+**Supabase** (used when `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` are set, see `.env.example`):
+1. Run the files in `supabase/migrations/` in order in the SQL editor (table, `live_link()` RPC, `renders` bucket, policies, URL columns).
+2. Authentication → Sign In / Providers: enable **Anonymous sign-ins**. Each browser gets an anonymous user that owns its links.
+3. Realtime settings: keep public channel access allowed (the player listens on `live:<id>`).
+
+Every render is a new file in `renders/<user>/<project>/`; after the upload the row stores `file_url` (that render's direct URL) plus the fixed `page_url` / `media_url`, and the same URLs come back to the app; the `live_links` row points the fixed id at the newest one (the previous file is kept, older ones are deleted). Ids are unguessable and the table can't be listed; viewers resolve one id at a time via `live_link()`.
+
+**Vercel:** set Root Directory to `app` and add the two env vars. `vercel.json` rewrites `/obs/:id` to `obs.html` and `/obs/:id/media` to `api/obs-media.ts` (302 to the newest file).
+
+**Local** (no Supabase env): `live.ts`, a Vite plugin (dev + preview), stores files in `.live/` and serves them under `/live/`.
