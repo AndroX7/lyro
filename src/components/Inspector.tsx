@@ -10,7 +10,7 @@ import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import type { Background } from '../lib/background'
-import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim } from '../lib/anim'
+import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupPeriod } from '../lib/anim'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -192,8 +192,75 @@ function AnimationSection({ l }: { l: Layer }) {
   )
 }
 
+/** Animation of a group / template as one block, and looping it like a GIF. */
+function GroupAnimation({ group }: { group: string }) {
+  const fx = useStore(s => s.doc.groupFx[group]) ?? { anim: null, loop: null }
+  const period = useStore(s => groupPeriod(s.doc, group))
+  const { setGroupFx, commit, setAnimPreview } = useStore.getState()
+  const a = fx.anim
+  const put = (next: typeof fx, now = false) => { setGroupFx(group, next); if (now) commit() }
+  const setAnim = (patch: Partial<LayerAnim>, now = false) => a && put({ ...fx, anim: { ...a, ...patch } }, now)
+  return (
+    <>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Template animation</span>{a && <span className="pill auto">{ANIM_TYPES.find(x => x.type === a.type)?.label}</span>}</div>
+        <div className="field">
+          <select className="sel-in" value={a?.type ?? ''} aria-label="Template animation" onChange={e => {
+            const v = e.target.value
+            if (!v) return put({ ...fx, anim: null }, true)
+            const next = defaultAnim(v as AnimType)
+            put({ ...fx, anim: a ? { ...a, type: next.type, easing: next.easing } : next }, true)
+            setAnimPreview(true)
+          }}>
+            <option value="">None</option>
+            {ANIM_TYPES.map(x => <option key={x.type} value={x.type}>{x.type === 'typewriter' ? 'Typewriter (wipe)' : x.label}</option>)}
+          </select>
+        </div>
+        {!a && <p className="help sub">Moves the whole template as one block. Its elements keep their own animations on top.</p>}
+        {a && <>
+          <div className="field grid2">
+            <div><div className="lbl">Duration</div><SecondsIn label="Template duration" min={0.05} max={30} value={a.duration} onChange={duration => setAnim({ duration })} /></div>
+            <div><div className="lbl">Delay</div><SecondsIn label="Template delay" max={120} value={a.delay} onChange={delay => setAnim({ delay })} /></div>
+          </div>
+          <div className="field">
+            <div className="lbl">Speed curve</div>
+            <select className="sel-in" value={a.easing} aria-label="Template speed curve" disabled={a.type === 'bounce' || a.type === 'typewriter'}
+              onChange={e => setAnim({ easing: e.target.value as LayerAnim['easing'] }, true)}>
+              {EASINGS.map(x => <option key={x.easing} value={x.easing}>{x.label}</option>)}
+            </select>
+          </div>
+          <div className="field">
+            <div className="lbl">Afterwards</div>
+            <div className="seg">
+              {AFTERS.filter(x => x.after !== 'loop').map(x => <button key={x.after} className={a.after === x.after ? 'on' : ''} onClick={() => setAnim({ after: x.after }, true)} aria-pressed={a.after === x.after}>{x.label}</button>)}
+            </div>
+          </div>
+          {a.after === 'exit' && (
+            <div className="field"><div className="lbl">Visible for, then leaves</div><SecondsIn label="Template visible for" max={600} value={a.hold} onChange={hold => setAnim({ hold })} /></div>
+          )}
+        </>}
+      </div>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Loop</span>{period && <span className="rmeta">every {Math.round(period * 100) / 100}s</span>}</div>
+        <div className="field">
+          <div className="lbl fx"><span>Repeat like a GIF</span>
+            <Toggle label="Repeat like a GIF" on={fx.loop != null} onClick={() => { put({ ...fx, loop: fx.loop != null ? null : 1 }, true); if (fx.loop == null) setAnimPreview(true) }} />
+          </div>
+          {fx.loop != null && (
+            <div className="field"><div className="lbl">Pause before repeating</div><SecondsIn label="Pause before repeating" max={600} value={fx.loop} onChange={loop => put({ ...fx, loop })} /></div>
+          )}
+          <p className="help sub">{fx.loop != null
+            ? period ? `The template and every animation inside it start over together every ${Math.round(period * 100) / 100}s, so they never drift apart. Exports are exactly one cycle long.` : 'Add an animation to the template or its elements to have something to repeat.'
+            : 'Replays the template and all animations inside it together, over and over.'}</p>
+        </div>
+        {(a || fx.loop != null) && <div className="mini-btns"><button className="btn" onClick={() => setAnimPreview(true)}><Icon.play />Preview</button></div>}
+      </div>
+    </>
+  )
+}
+
 /** One animation for several layers at once, started one after another. */
-function BulkAnimation({ layers }: { layers: Layer[] }) {
+function BulkAnimation({ layers, title }: { layers: Layer[]; title: string }) {
   const doc = useStore(s => s.doc)
   const { putLayers, commit, setAnimPreview } = useStore.getState()
   const first = layers.find(l => l.anim)?.anim
@@ -210,7 +277,7 @@ function BulkAnimation({ layers }: { layers: Layer[] }) {
   const animatedCount = layers.filter(l => l.anim).length
   return (
     <div className="sec">
-      <div className="sec-h"><span className="eyebrow">Animation</span>{animatedCount > 0 && <span className="rmeta">{animatedCount} of {layers.length} animated</span>}</div>
+      <div className="sec-h"><span className="eyebrow">{title}</span>{animatedCount > 0 && <span className="rmeta">{animatedCount} of {layers.length} animated</span>}</div>
       <div className="field">
         <select className="sel-in" value={type} aria-label="Animation for all" onChange={e => setType(e.target.value as AnimType)}>
           {ANIM_TYPES.map(x => <option key={x.type} value={x.type}>{x.label}</option>)}
@@ -270,12 +337,13 @@ function CanvasInfo() {
 function ParentBar({ group }: { group: string }) {
   const name = useStore(s => s.doc.groups[group])
   const count = useStore(s => s.doc.layers.filter(l => l.group === group).length)
+  const period = useStore(s => groupPeriod(s.doc, group))
   const { select, ungroup } = useStore.getState()
   return (
     <div className="parent-bar">
       <Icon.group />
-      <span>In <b>{name}</b>{count > 1 ? ` · ${count} layers` : ''}</span>
-      {count > 1 && <button className="btn" onClick={() => select(useStore.getState().doc.layers.filter(l => l.group === group).map(l => l.id))}>Select group</button>}
+      <span title={period ? 'This layer\'s animation restarts with the template' : undefined}>In <b>{name}</b>{count > 1 ? ` · ${count} layers` : ''}{period ? ` · loops every ${Math.round(period * 100) / 100}s` : ''}</span>
+      <button className="btn" onClick={() => { select(useStore.getState().doc.layers.filter(l => l.group === group).map(l => l.id)); useStore.setState({ inspectGroup: group }) }}>{count > 1 ? 'Select group' : 'Template settings'}</button>
       <button className="btn" onClick={() => ungroup(group)} title="Ctrl+Shift+G">Ungroup</button>
     </div>
   )
@@ -501,7 +569,8 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
           ? 'Click any of its layers to pick the whole group, double-click to pick just one. Drag the corner to scale everything together.'
           : 'Grouped layers move, scale and get saved together.'}</p>
       </div>
-      <BulkAnimation key={ids.join()} layers={picked} />
+      {group && <GroupAnimation group={group} />}
+      <BulkAnimation key={ids.join()} layers={picked} title={group ? 'Element animations' : 'Animation'} />
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Position</span><span className="rmeta">{Math.round(b.w)} × {Math.round(b.h)}</span></div>
         <div className="field grid2">
@@ -617,7 +686,8 @@ export function Inspector() {
   const sel = useStore(s => s.sel)
   const group = useStore(selectedGroup)
   let body
-  if (sel.length > 1) body = <SelectionInspector ids={sel} group={group} />
+  const inspectGroup = useStore(s => s.inspectGroup)
+  if (sel.length > 1 || (group && inspectGroup === group)) body = <SelectionInspector ids={sel} group={group} />
   else if (!l) body = <CanvasInfo />
   else if (l.kind === 'image') body = <ImageInspector key={l.id} l={l} />
   else if (l.kind === 'frame') body = <FrameInspector key={l.id} l={l} />

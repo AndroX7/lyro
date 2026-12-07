@@ -139,7 +139,7 @@ function GroupRow({ group, members, first, last, open, onToggle }: { group: stri
   const setAll = (patch: Partial<Layer>) => (e: React.MouseEvent) => { e.stopPropagation(); putLayers(members.map(l => ({ ...l, ...patch } as Layer))); commit() }
   const move = (d: -1 | 1) => (e: React.MouseEvent) => { e.stopPropagation(); moveGroup(group, d) }
   return (
-    <div className={'lrow grow' + (selected ? ' sel' : '') + (visible ? '' : ' hidden')} onClick={e => pick(e, ids)}>
+    <div className={'lrow grow' + (selected ? ' sel' : '') + (visible ? '' : ' hidden')} onClick={e => { pick(e, ids); if (!(e.shiftKey || e.metaKey || e.ctrlKey)) useStore.setState({ inspectGroup: group }) }}>
       <button className={'lbtn caret' + (open ? ' open' : '')} onClick={e => { e.stopPropagation(); onToggle() }} aria-label={open ? 'Collapse group' : 'Expand group'} aria-expanded={open}><Icon.chevron /></button>
       <span className="kind" title="Group"><Icon.group /></span>
       <span className="lname" onDoubleClick={() => setRenaming(true)}>

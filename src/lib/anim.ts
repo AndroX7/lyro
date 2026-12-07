@@ -1,5 +1,5 @@
 import type { AnimAfter, AnimEasing, AnimType, Doc, Layer, LayerAnim } from '../types'
-import { layerHeight, layerX, layerY } from './geometry'
+import { boundsOf, layerRect, type Rect } from './geometry'
 
 /**
  * Layer animations (PowerPoint-style entrances). A layer's look at time `t` (seconds since the
@@ -64,17 +64,56 @@ function bounceOut(p: number) {
 /** Length of one run (or one loop cycle) of an animation. */
 export const animLength = (a: LayerAnim) => a.delay + a.duration + (a.after === 'stay' ? 0 : a.hold + a.duration)
 
+const visibleMembers = (doc: Doc, g: string) => doc.layers.filter(l => l.group === g && l.visible)
+/** groups with an animation or loop that still have something visible */
+const activeGroups = (doc: Doc) => Object.keys(doc.groupFx ?? {}).filter(g => visibleMembers(doc, g).length)
+
+/**
+ * One cycle of a looping group: the longest of its own animation and its elements' (one cycle each),
+ * plus the pause. null = the group does not loop.
+ */
+export function groupPeriod(doc: Doc, g: string): number | null {
+  const fx = doc.groupFx?.[g]
+  if (!fx || fx.loop == null) return null
+  let base = fx.anim ? animLength(fx.anim) : 0
+  for (const l of visibleMembers(doc, g)) if (l.anim) base = Math.max(base, animLength(l.anim))
+  const p = base + fx.loop
+  return p > 0 ? p : null
+}
+
+/** time inside a group: looping groups restart every cycle, so everything in them stays in sync */
+export function groupTime(doc: Doc, g: string | null, t: number) {
+  const p = g ? groupPeriod(doc, g) : null
+  // rounded so the same moment in every cycle draws exactly the same frame
+  return p ? Math.round((t % p) * 1e4) / 1e4 : t
+}
+
 /** How long the whole overlay's animation takes; 0 = nothing animates. Entrances get a short rest at the end. */
 export function timelineLength(doc: Doc): number {
   let end = 0
-  for (const l of doc.layers) if (l.anim && l.visible) end = Math.max(end, animLength(l.anim) + (l.anim.after === 'stay' ? 1 : 0))
+  const looping = new Set(activeGroups(doc).filter(g => groupPeriod(doc, g)))
+  for (const l of doc.layers) {
+    if (!l.anim || !l.visible || (l.group && looping.has(l.group))) continue
+    end = Math.max(end, animLength(l.anim) + (l.anim.after === 'stay' ? 1 : 0))
+  }
+  for (const g of activeGroups(doc)) {
+    const fx = doc.groupFx[g], p = groupPeriod(doc, g)
+    if (p) end = Math.max(end, p) // exactly one cycle, so an exported GIF loops seamlessly
+    else if (fx.anim) end = Math.max(end, animLength(fx.anim) + (fx.anim.after === 'stay' ? 1 : 0))
+  }
   return Math.round(end * 100) / 100
 }
 
-export const hasAnimations = (doc: Doc) => doc.layers.some(l => l.visible && !!l.anim)
-/** true while some layer still changes after `t` (an entrance/exit not finished yet, or a loop) */
-export const animatingAt = (doc: Doc, t: number) =>
-  doc.layers.some(l => l.visible && l.anim && (l.anim.after === 'loop' || t < animLength(l.anim)))
+export const hasAnimations = (doc: Doc) => doc.layers.some(l => l.visible && !!l.anim) || activeGroups(doc).length > 0
+
+/** true while something still changes after `t` (an entrance/exit not finished yet, or a loop) */
+export function animatingAt(doc: Doc, t: number) {
+  for (const g of activeGroups(doc)) {
+    const fx = doc.groupFx[g]
+    if (groupPeriod(doc, g) || (fx.anim && t < animLength(fx.anim))) return true
+  }
+  return doc.layers.some(l => l.visible && l.anim && (l.anim.after === 'loop' || t < animLength(l.anim)))
+}
 
 /** 0 = not shown yet / gone, 1 = fully in: where the animation is at time t. */
 function progress(a: LayerAnim, t: number): number {
@@ -102,20 +141,22 @@ export interface AnimState {
 
 const SHOWN: AnimState = { alpha: 1, dx: 0, dy: 0, scale: 1, reveal: 1, chars: 1 }
 
-/** The layer's animated look at time t; `t` undefined = the finished, still look (editing, PNG). */
-export function animState(l: Layer, t: number | undefined, W: number, H: number): AnimState | null {
-  const a = l.anim
+/**
+ * Look of an animated box at time t. `text`: typewriter reveals characters instead of wiping.
+ * `t` undefined = the finished, still look (editing, PNG).
+ */
+export function boxState(a: LayerAnim | null, t: number | undefined, box: Rect, W: number, H: number, text: boolean): AnimState | null {
   if (!a || t === undefined) return null
   const p = clamp01(progress(a, t))
   if (p >= 1) return SHOWN
   if (p <= 0) return { ...SHOWN, alpha: 0 }
   const e = EASE[a.easing](p)
-  const X = layerX(l, W), Y = layerY(l, H), h = layerHeight(l)
+  const { x: X, y: Y, w, h } = box
   const s = { ...SHOWN }
   switch (a.type) {
     case 'fade': s.alpha = e; break
     // fly from just outside the canvas edge
-    case 'fly-left': s.dx = -(X + l.w) * (1 - e); break
+    case 'fly-left': s.dx = -(X + w) * (1 - e); break
     case 'fly-right': s.dx = (W - X) * (1 - e); break
     case 'fly-up': s.dy = (H - Y) * (1 - e); break
     case 'fly-down': s.dy = -(Y + h) * (1 - e); break
@@ -123,7 +164,31 @@ export function animState(l: Layer, t: number | undefined, W: number, H: number)
     case 'pop': s.scale = Math.max(0.001, e); s.alpha = clamp01(p * 4); break
     case 'bounce': s.dy = -(Y + h) * (1 - bounceOut(p)); break
     case 'wipe': s.reveal = clamp01(e); break
-    case 'typewriter': if (l.kind === 'text') s.chars = p; else s.reveal = p; break
+    case 'typewriter': if (text) s.chars = p; else s.reveal = p; break
   }
   return s
+}
+
+/** A layer's animated look at time t (already in its group's time). */
+export const animState = (l: Layer, t: number | undefined, W: number, H: number) =>
+  boxState(l.anim, t, layerRect(l, W, H), W, H, l.kind === 'text')
+
+export interface GroupFrame {
+  /** time inside the group (looping groups wrap) */
+  t: number
+  /** the group's own animated look (null = none) */
+  state: AnimState | null
+  box: Rect
+}
+
+/** Per-group timing and block animation at overlay time t, for the renderer. */
+export function groupFrames(doc: Doc, t: number | undefined): Map<string, GroupFrame> {
+  const out = new Map<string, GroupFrame>()
+  if (t === undefined) return out
+  for (const g of activeGroups(doc)) {
+    const gt = groupTime(doc, g, t)
+    const box = boundsOf(visibleMembers(doc, g), doc.width, doc.height)
+    out.set(g, { t: gt, state: boxState(doc.groupFx[g].anim, gt, box, doc.width, doc.height, false), box })
+  }
+  return out
 }

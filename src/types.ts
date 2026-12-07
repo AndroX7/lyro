@@ -20,6 +20,14 @@ export interface LayerAnim {
   hold: number
 }
 
+/** Animation of a whole group / template, on top of its elements' own animations. */
+export interface GroupFx {
+  /** entrance of the group as one block (after: stay or exit; repeating is done by `loop`) */
+  anim: LayerAnim | null
+  /** repeat everything in the group (block + elements) like a GIF: pause in seconds before each repeat; null = no loop */
+  loop: number | null
+}
+
 interface LayerBase {
   id: string
   name: string
@@ -122,6 +130,8 @@ export interface Doc {
   groups: Record<string, string>
   /** green-screen removal on the overlay/background, null = off */
   bgKey: ChromaKey | null
+  /** group id → group animation / loop (absent = none) */
+  groupFx: Record<string, GroupFx>
 }
 
 export interface Asset {

@@ -182,7 +182,7 @@ export async function openProject(file: Blob) {
       // Layout-only template: keep the current image, apply the text layers.
       const doc = s.bg ? { ...p.doc, width: s.doc.width, height: s.doc.height } : p.doc
       // keep the image elements and frames already in this project
-      useStore.setState({ doc: tidyGroups({ ...doc, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups, bgKey: s.doc.bgKey }), sel: [], editing: null })
+      useStore.setState({ doc: tidyGroups({ ...doc, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups, bgKey: s.doc.bgKey, groupFx: s.doc.groupFx }), sel: [], editing: null })
       s.commit()
       return toast(`Loaded ${doc.layers.length} text layers from the template.`)
     }
@@ -259,7 +259,7 @@ export async function loadSample() {
     const blob = await sampleOverlay()
     const bg = await makeBackground(blob, 'sample-scoreboard.png')
     const layers = SAMPLE_LAYERS.map((p, i) => newTextLayer(p, i))
-    useStore.getState().replaceProject({ name: 'Sample scoreboard', width: 1920, height: 1080, layers, groups: {}, bgKey: null }, bg, useStore.getState().fonts, {})
+    useStore.getState().replaceProject({ name: 'Sample scoreboard', width: 1920, height: 1080, layers, groups: {}, bgKey: null, groupFx: {} }, bg, useStore.getState().fonts, {})
     toast('Sample loaded. Try dragging the text around.')
   } catch (e) {
     toast(errMsg(e, 'Could not load the sample.'))

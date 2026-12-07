@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { CustomFont, Doc } from '../types'
-import { layerAssetId, normalizeKey, normalizeLayer, tidyGroups } from './layers'
+import { layerAssetId, normalizeGroupFx, normalizeKey, normalizeLayer, tidyGroups } from './layers'
 
 /**
  * .lyro project file = zip containing:
@@ -70,6 +70,10 @@ export function normalizeDoc(raw: unknown): Doc {
   if (r.groups && typeof r.groups === 'object') {
     for (const [g, n] of Object.entries(r.groups)) if (typeof n === 'string') groups[g] = n
   }
+  const groupFx: Doc['groupFx'] = {}
+  if (r.groupFx && typeof r.groupFx === 'object') {
+    for (const [g, fx] of Object.entries(r.groupFx)) { const n = normalizeGroupFx(fx); if (n) groupFx[g] = n }
+  }
   return tidyGroups({
     name: typeof r.name === 'string' && r.name.trim() ? r.name : 'Untitled overlay',
     width: side(r.width),
@@ -77,6 +81,7 @@ export function normalizeDoc(raw: unknown): Doc {
     layers,
     groups,
     bgKey: normalizeKey(r.bgKey),
+    groupFx,
   })
 }
 

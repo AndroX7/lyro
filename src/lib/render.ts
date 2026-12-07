@@ -1,7 +1,7 @@
 import type { Asset, Doc, FrameLayer, FrameShape, ImageLayer, TextLayer } from '../types'
 import { layerHeight, layerLines, layerX, layerY } from './geometry'
 import { applyKey } from './chroma'
-import { animState } from './anim'
+import { animState, groupFrames, type AnimState } from './anim'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -137,6 +137,26 @@ export function drawFrameLayer(ctx: CanvasRenderingContext2D, l: FrameLayer, W: 
   ctx.restore()
 }
 
+const hiddenBy = (a: AnimState | null | undefined) => !!a && (a.alpha <= 0 || a.reveal <= 0 || a.chars <= 0)
+
+/** Apply an animated look (fade, move, scale around the box centre, wipe clip) to everything drawn next. */
+function applyAnim(ctx: CanvasRenderingContext2D, a: AnimState, box: { x: number; y: number; w: number; h: number }) {
+  ctx.globalAlpha *= a.alpha
+  ctx.translate(a.dx, a.dy)
+  if (a.scale !== 1) {
+    ctx.translate(box.x + box.w / 2, box.y + box.h / 2)
+    ctx.scale(a.scale, a.scale)
+    ctx.translate(-(box.x + box.w / 2), -(box.y + box.h / 2))
+  }
+  if (a.reveal < 1) {
+    // reveal from the left; the margin keeps glow / outline / border inside the clip
+    const pad = 60
+    ctx.beginPath()
+    ctx.rect(box.x - pad, box.y - pad, (box.w + pad * 2) * a.reveal, box.h + pad * 2)
+    ctx.clip()
+  }
+}
+
 export interface SceneOptions {
   /** layer to leave out (e.g. while it is being edited inline) */
   skipId?: string | null
@@ -159,32 +179,20 @@ export function drawScene(
     ctx.fillRect(0, 0, W, H)
   }
   if (bg) ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey) : bg, 0, 0, W, H)
+  const groups = groupFrames(doc, opts.t)
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue
-    const a = animState(l, opts.t, W, H)
-    if (a && (a.alpha <= 0 || a.reveal <= 0 || a.chars <= 0)) continue
-    if (a) {
-      ctx.save()
-      ctx.globalAlpha = a.alpha
-      ctx.translate(a.dx, a.dy)
-      const X = layerX(l, W), Y = layerY(l, H), h = layerHeight(l)
-      if (a.scale !== 1) {
-        ctx.translate(X + l.w / 2, Y + h / 2)
-        ctx.scale(a.scale, a.scale)
-        ctx.translate(-(X + l.w / 2), -(Y + h / 2))
-      }
-      if (a.reveal < 1) {
-        // reveal from the left; the margin keeps glow / outline / border inside the clip
-        const pad = 60
-        ctx.beginPath()
-        ctx.rect(X - pad, Y - pad, (l.w + pad * 2) * a.reveal, h + pad * 2)
-        ctx.clip()
-      }
-    }
+    // a group's block animation wraps its elements' own animations; looping groups have their own clock
+    const gf = l.group ? groups.get(l.group) : undefined
+    const a = animState(l, gf ? gf.t : opts.t, W, H)
+    if (hiddenBy(gf?.state) || hiddenBy(a)) continue
+    ctx.save()
+    if (gf?.state) applyAnim(ctx, gf.state, gf.box)
+    if (a) applyAnim(ctx, a, { x: layerX(l, W), y: layerY(l, H), w: l.w, h: layerHeight(l) })
     if (l.kind === 'image') drawImageLayer(ctx, l, W, H, assets[l.assetId])
     else if (l.kind === 'frame') drawFrameLayer(ctx, l, W, H, assets[l.assetId], !!opts.placeholders)
     else drawTextLayer(ctx, l, W, H, a?.chars ?? 1)
-    if (a) ctx.restore()
+    ctx.restore()
   }
 }

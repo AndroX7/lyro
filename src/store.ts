@@ -1,12 +1,12 @@
 import { create } from 'zustand'
-import type { Asset, Background, CustomFont, Doc, ExportFormat, FrameLayer, ImageLayer, Layer, LayerPatch, TextLayer, Tool } from './types'
+import type { Asset, Background, CustomFont, Doc, ExportFormat, FrameLayer, GroupFx, ImageLayer, Layer, LayerPatch, TextLayer, Tool } from './types'
 import { cloneLayer, layerUnits, newFrameLayer, newImageLayer, newTextLayer, tidyGroups, uid } from './lib/layers'
 import { layerX, layerY } from './lib/geometry'
 import { disposeBackground, isAnimated } from './lib/background'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
-export const emptyDoc = (): Doc => ({ name: 'Untitled overlay', width: 1920, height: 1080, layers: [], groups: {}, bgKey: null })
+export const emptyDoc = (): Doc => ({ name: 'Untitled overlay', width: 1920, height: 1080, layers: [], groups: {}, bgKey: null, groupFx: {} })
 
 interface State {
   doc: Doc
@@ -16,6 +16,8 @@ interface State {
   fonts: CustomFont[]
   /** selected layer ids (a selected group = all of its members) */
   sel: string[]
+  /** show the group's settings even when it holds a single layer (cleared on any other selection) */
+  inspectGroup: string | null
   /** text layer being typed in, or frame whose image is being repositioned */
   editing: string | null
   tool: Tool
@@ -69,8 +71,8 @@ interface State {
   /** `center`: drop point the image should be centred on */
   addImageLayer: (asset: Asset, center?: { x: number; y: number }) => ImageLayer
   addFrameLayer: (patch?: Partial<FrameLayer>) => FrameLayer
-  /** put layers (and their groups) on top of the stack and select them */
-  insertLayers: (layers: Layer[], groups: Record<string, string>) => void
+  /** put layers (and their groups, with their animation) on top of the stack and select them */
+  insertLayers: (layers: Layer[], groups: Record<string, string>, fx?: Record<string, GroupFx>) => void
   addAsset: (asset: Asset) => void
   removeLayers: (ids: string[]) => void
   duplicateLayers: (ids: string[]) => void
@@ -82,6 +84,8 @@ interface State {
   groupLayers: (ids: string[], name?: string) => string | null
   ungroup: (group: string) => void
   renameGroup: (group: string, name: string) => void
+  /** set a group's animation / loop (no commit) */
+  setGroupFx: (group: string, fx: GroupFx | null) => void
 
   setBackground: (bg: Background | null) => void
   setFonts: (fonts: CustomFont[]) => void
@@ -110,6 +114,7 @@ export const useStore = create<State>((set, get) => ({
   assets: {},
   fonts: [],
   sel: [],
+  inspectGroup: null,
   editing: null,
   tool: 'select',
   zoom: null,
@@ -167,9 +172,10 @@ export const useStore = create<State>((set, get) => ({
   select: ids => set(s => {
     const sel = ids == null ? [] : typeof ids === 'string' ? [ids] : ids
     if (sameIds(sel, s.sel)) return s
-    return { sel, editing: s.editing && sel.length === 1 && sel[0] === s.editing ? s.editing : null }
+    return { sel, inspectGroup: null, editing: s.editing && sel.length === 1 && sel[0] === s.editing ? s.editing : null }
   }),
   toggleSelect: ids => set(s => ({
+    inspectGroup: null,
     sel: ids.every(id => s.sel.includes(id)) ? s.sel.filter(id => !ids.includes(id)) : [...s.sel, ...ids.filter(id => !s.sel.includes(id))],
     editing: null,
   })),
@@ -220,8 +226,8 @@ export const useStore = create<State>((set, get) => ({
     get().commit()
     return l
   },
-  insertLayers: (layers, groups) => {
-    set(s => ({ doc: tidyGroups({ ...s.doc, layers: [...layers, ...s.doc.layers], groups: { ...s.doc.groups, ...groups } }), sel: layers.map(l => l.id), editing: null, tool: 'select' }))
+  insertLayers: (layers, groups, fx = {}) => {
+    set(s => ({ doc: tidyGroups({ ...s.doc, layers: [...layers, ...s.doc.layers], groups: { ...s.doc.groups, ...groups }, groupFx: { ...s.doc.groupFx, ...fx } }), sel: layers.map(l => l.id), editing: null, tool: 'select' }))
     get().commit()
   },
   addAsset: asset => set(s => ({ assets: { ...s.assets, [asset.id]: asset } })),
@@ -238,7 +244,11 @@ export const useStore = create<State>((set, get) => ({
     const whole = new Set(Object.keys(s.doc.groups).filter(g => s.doc.layers.every(l => l.group !== g || ids.includes(l.id))))
     const newGroup = new Map([...whole].map(g => [g, uid('G')]))
     const groups = { ...s.doc.groups }
-    for (const [g, n] of newGroup) groups[n] = `${s.doc.groups[g]} copy`
+    const groupFx = { ...s.doc.groupFx }
+    for (const [g, n] of newGroup) {
+      groups[n] = `${s.doc.groups[g]} copy`
+      if (s.doc.groupFx[g]) groupFx[n] = s.doc.groupFx[g]
+    }
     const copies = picked.map(l => cloneLayer(l, {
       name: picked.length === 1 ? `${l.name} copy` : l.name, x: layerX(l, W) + 24, y: layerY(l, H) + 24, locked: false,
       // a lone copy stays in its group; copied parts of a group become loose layers
@@ -248,7 +258,7 @@ export const useStore = create<State>((set, get) => ({
     const at = s.doc.layers.findIndex(l => ids.includes(l.id))
     const layers = [...s.doc.layers]
     layers.splice(picked.length === 1 ? at : layerUnits(layers).find(([a, b]) => at >= a && at < b)![0], 0, ...copies)
-    set({ doc: tidyGroups({ ...s.doc, layers, groups }), sel: copies.map(c => c.id), editing: null })
+    set({ doc: tidyGroups({ ...s.doc, layers, groups, groupFx }), sel: copies.map(c => c.id), editing: null })
     get().commit()
   },
   moveLayer: (id, dir) => {
@@ -303,6 +313,12 @@ export const useStore = create<State>((set, get) => ({
     get().commit()
   },
   renameGroup: (group, name) => set(s => ({ doc: { ...s.doc, groups: { ...s.doc.groups, [group]: name } } })),
+  setGroupFx: (group, fx) => set(s => {
+    const groupFx = { ...s.doc.groupFx }
+    if (fx && (fx.anim || fx.loop != null)) groupFx[group] = fx
+    else delete groupFx[group]
+    return { doc: { ...s.doc, groupFx } }
+  }),
 
   setBackground: bg => {
     const prev = get().bg

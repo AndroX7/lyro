@@ -1,11 +1,11 @@
 import { create } from 'zustand'
 import { useStore } from '../store'
-import type { CustomFont, Layer } from '../types'
+import type { CustomFont, GroupFx, Layer } from '../types'
 import { makeAsset } from './actions'
 import { canvasToBlob } from './files'
 import { ensureFonts, registerCustomFont } from './fonts'
 import { boundsOf, layerX, layerY } from './geometry'
-import { cloneLayer, layerAssetId, scaleLayer, uid } from './layers'
+import { cloneLayer, layerAssetId, normalizeGroupFx, scaleLayer, uid } from './layers'
 import { deleteRecord, getAllWithPrefix, getRecord, putRecord } from './persist'
 import type { StoredAsset } from './projectFile'
 import { drawScene } from './render'
@@ -30,6 +30,8 @@ interface TemplateRecord {
   y?: number
   canvasW?: number
   canvasH?: number
+  /** the template's own animation / loop */
+  fx?: GroupFx
   /** positions are relative to the bounding box */
   layers: Layer[]
   assets: StoredAsset[]
@@ -102,6 +104,7 @@ export async function saveTemplate(ids: string[], name?: string) {
     createdAt: Date.now(),
     w: b.w, h: b.h,
     x: b.x, y: b.y, canvasW: W, canvasH: H,
+    fx: wholeGroup ? doc.groupFx[group] : undefined,
     layers: picked.map(l => ({ ...l, x: layerX(l, W) - b.x, y: layerY(l, H) - b.y, group: null, locked: false })),
     assets: Object.values(assets).filter(a => usedAssets.has(a.id)).map(({ id, name, blob }) => ({ id, name, blob })),
     fonts: fonts.filter(f => families.has(f.family)),
@@ -153,8 +156,9 @@ export async function insertTemplate(id: string) {
     const placed = scaleLayer(l, k, l.x ?? 0, l.y ?? 0, 0, 0)
     return cloneLayer(placed, { x: (placed.x ?? 0) + ox, y: (placed.y ?? 0) + oy, group })
   })
-  useStore.getState().insertLayers(layers, { [group]: rec.name })
-  if (layers.some(l => l.anim)) useStore.getState().setAnimPreview(true)
+  const fx = normalizeGroupFx(rec.fx)
+  useStore.getState().insertLayers(layers, { [group]: rec.name }, fx ? { [group]: fx } : {})
+  if (fx || layers.some(l => l.anim)) useStore.getState().setAnimPreview(true)
   const where = !saved ? 'in the centre' : rec.canvasW === W && rec.canvasH === H ? `at its saved spot (${ox}, ${oy})` : 'at its saved spot, adjusted to this canvas size'
   toast(`Added "${rec.name}" ${where}.${k < 1 ? ' It was scaled down to fit.' : ''}`)
 }

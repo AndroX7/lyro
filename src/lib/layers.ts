@@ -1,4 +1,4 @@
-import type { LayerAnim as LayerAnimT } from '../types'
+import type { GroupFx as GroupFxT, LayerAnim as LayerAnimT } from '../types'
 import type { Align, AnimAfter, AnimEasing, AnimType, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
 
 export const DOTS = ['#ff6b3d', '#ffb547', '#4da3ff', '#3ddc97', '#c084fc', '#ff5d8f', '#5eead4']
@@ -79,6 +79,15 @@ export function normalizeAnim(raw: unknown): LayerAnimT | null {
     after: oneOf<AnimAfter>(r.after, ['stay', 'exit', 'loop'], 'stay'),
     hold: num(r.hold, 3, 0, 600),
   }
+}
+
+export function normalizeGroupFx(raw: unknown): GroupFxT | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const anim = normalizeAnim(r.anim)
+  const loop = typeof r.loop === 'number' && Number.isFinite(r.loop) ? Math.min(600, Math.max(0, r.loop)) : null
+  if (anim?.after === 'loop') anim.after = 'stay'
+  return anim || loop != null ? { anim, loop } : null
 }
 
 /** Coerce untrusted/older layer data into a valid Layer, filling defaults. Layers without `kind` are text (v1). */
@@ -183,5 +192,7 @@ export function tidyGroups(doc: Doc): Doc {
   const groups: Record<string, string> = {}
   for (const [g, n] of count) if (n > 0) groups[g] = doc.groups[g] ?? 'Group'
   const layers = doc.layers.map(l => (l.group && !groups[l.group] ? { ...l, group: null } : l))
-  return { ...doc, layers, groups }
+  const groupFx: Doc['groupFx'] = {}
+  for (const g of Object.keys(groups)) if (doc.groupFx?.[g]) groupFx[g] = doc.groupFx[g]
+  return { ...doc, layers, groups, groupFx }
 }
