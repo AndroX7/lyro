@@ -1,0 +1,58 @@
+import { useEffect, useRef, useState } from 'react'
+import { useStore } from '../store'
+import { Icon } from './icons'
+import { pickAndAddImage, pickAndImportBackground, pickAndOpenProject, saveProject } from '../lib/actions'
+
+const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved on this device', error: 'Autosave failed' } as const
+
+export function TopBar() {
+  const name = useStore(s => s.doc.name)
+  const hasBg = useStore(s => !!s.bg)
+  const size = useStore(s => `${s.doc.width} × ${s.doc.height}`)
+  const canUndo = useStore(s => s.past.length > 0 || s.lastSnap !== JSON.stringify(s.doc))
+  const canRedo = useStore(s => s.future.length > 0)
+  const save = useStore(s => s.save)
+  const canReset = useStore(s => !!s.bg || s.doc.layers.length > 0)
+  const { setDocName, commit, undo, redo, setResultOpen, setResetOpen } = useStore.getState()
+  const [menu, setMenu] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!menu) return
+    const close = (e: PointerEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(false) }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [menu])
+
+  const run = (fn: () => unknown) => () => { setMenu(false); fn() }
+
+  return (
+    <header className="topbar">
+      <div className="brand"><div className="brand-mark">L</div>Lyro</div>
+      <div className="vsep" />
+      <input className="docname" value={name} aria-label="Project name" onChange={e => setDocName(e.target.value)} onBlur={commit}
+        onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+      <span className="chip">{hasBg ? size : 'No image'}</span>
+      {save !== 'idle' && <span className={'savestate ' + save}><i />{SAVE_LABEL[save]}</span>}
+      <div className="spacer" />
+      <button className="btn icon ghost" disabled={!canUndo} onClick={undo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon.undo /></button>
+      <button className="btn icon ghost" disabled={!canRedo} onClick={redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon.redo /></button>
+      <button className="btn ghost" disabled={!canReset} onClick={() => setResetOpen(true)} title="Reset the project"><Icon.reset />Reset</button>
+      <div className="vsep hide-sm" />
+      <div className="menu-wrap" ref={menuRef}>
+        <button className="btn" onClick={() => setMenu(m => !m)} aria-expanded={menu} aria-haspopup="menu"><Icon.file />File<Icon.chevron /></button>
+        {menu && (
+          <div className="menu" role="menu">
+            <button role="menuitem" disabled={!canReset} onClick={run(() => setResetOpen(true))}><Icon.file />New / reset project…</button>
+            <button role="menuitem" onClick={run(pickAndOpenProject)}><Icon.folder />Open project…<span className="hint">Ctrl O</span></button>
+            <button role="menuitem" onClick={run(saveProject)}><Icon.save />Save project<span className="hint">Ctrl S</span></button>
+            <div className="menu-sep" />
+            <button role="menuitem" onClick={run(pickAndImportBackground)}><Icon.image />{hasBg ? 'Replace background…' : 'Import overlay image…'}</button>
+            {hasBg && <button role="menuitem" onClick={run(pickAndAddImage)}><Icon.plus />Add image element…<span className="hint">Ctrl V</span></button>}
+          </div>
+        )}
+      </div>
+      <button className="btn primary" disabled={!hasBg} onClick={() => setResultOpen(true)} title="View result (Ctrl+E)"><Icon.eye />View result</button>
+    </header>
+  )
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    { "source": "/obs/:id/media", "destination": "/api/obs-media?id=:id" },
+    { "source": "/obs/:id", "destination": "/obs.html" }
+  ]
+}

@@ -1,0 +1,256 @@
+import { useStore, selectedLayer } from '../store'
+import type { Align, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
+import { Icon } from './icons'
+import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
+import { isAuto, layerX, layerY } from '../lib/geometry'
+import { pickAndAddFont, replaceLayerImage, resetImageSize } from '../lib/actions'
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
+
+function Toggle({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
+  return <button className={'toggle' + (on ? ' on' : '')} onClick={onClick} role="switch" aria-checked={on} aria-label={label} />
+}
+
+function Swatch({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  return (
+    <label className="swatch">
+      <input type="color" value={value} aria-label={label} onChange={e => onChange(e.target.value)} onBlur={() => useStore.getState().commit()} />
+      <span className="hex">{value}</span>
+    </label>
+  )
+}
+
+function NumIn({ k, value, onChange, placeholder, step, min, max, label }: {
+  k: string; value: number | null; onChange: (v: number | null) => void; placeholder?: string; step?: number; min?: number; max?: number; label: string
+}) {
+  return (
+    <div className="numin">
+      <span className="k">{k}</span>
+      <input className="in" type="number" aria-label={label} step={step} min={min} max={max} placeholder={placeholder}
+        value={value ?? ''}
+        onChange={e => onChange(e.target.value === '' ? null : Number(e.target.value))}
+        onBlur={() => useStore.getState().commit()} />
+    </div>
+  )
+}
+
+function CanvasInfo() {
+  const doc = useStore(s => s.doc)
+  const bg = useStore(s => s.bg)
+  return (
+    <>
+      <div className="insp-head"><span className="title">Canvas</span></div>
+      <div className="no-sel">
+        <div className="kv"><span>Size</span><span className="mono">{bg ? `${doc.width} × ${doc.height}` : 'None'}</span></div>
+        <div className="kv"><span>Text layers</span><span className="mono">{doc.layers.length}</span></div>
+        <div className="kv"><span>Background</span><span className="ellipsis">{bg?.name ?? 'None'}</span></div>
+        <div className="tip"><Icon.text /><div><b>No coordinates needed.</b> Pick the Text tool (<kbd>T</kbd>) and drag a box over the spot on your overlay. The box height sets the font size.</div></div>
+        <div className="tip"><Icon.image /><div><b>Decorate the frame.</b> Drop a logo, badge or sticker onto the canvas (or use <b>Add image</b>, or paste with <kbd>Ctrl V</kbd>). It becomes a layer you can drag and resize.</div></div>
+        <div className="shortcuts">
+          <div className="eyebrow">Shortcuts</div>
+          <div>Select / move <kbd>V</kbd></div>
+          <div>Draw text box <kbd>T</kbd></div>
+          <div>Edit text in place <kbd>Enter</kbd></div>
+          <div>Nudge 1px / 10px <kbd>Arrows / Shift</kbd></div>
+          <div>Duplicate <kbd>Ctrl D</kbd></div>
+          <div>Delete <kbd>Del</kbd></div>
+          <div>Save project <kbd>Ctrl S</kbd></div>
+          <div>View result <kbd>Ctrl E</kbd></div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function InspectorHead({ l }: { l: Layer }) {
+  const { removeLayer, duplicateLayer } = useStore.getState()
+  return (
+    <div className="insp-head">
+      <span className="dot" style={{ background: l.dot }} />
+      <span className="title">{l.name}</span>
+      <button className="btn icon ghost" onClick={() => duplicateLayer(l.id)} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
+      <button className="btn icon ghost danger" onClick={() => removeLayer(l.id)} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
+    </div>
+  )
+}
+
+const usePatch = (id: string) => {
+  const { setLayer, commit } = useStore.getState()
+  return {
+    set: (patch: LayerPatch) => setLayer(id, patch),
+    setNow: (patch: LayerPatch) => { setLayer(id, patch); commit() },
+  }
+}
+
+function PositionSection({ l, children }: { l: Layer; children?: React.ReactNode }) {
+  const W = useStore(s => s.doc.width), H = useStore(s => s.doc.height)
+  const { set, setNow } = usePatch(l.id)
+  const what = l.kind === 'image' ? 'image' : 'text'
+  return (
+    <div className="sec">
+      <div className="sec-h">
+        <span className="eyebrow">Position<span className="opt">optional</span></span>
+        {isAuto(l) ? <span className="pill auto">Auto</span> : <span className="pill manual">Placed</span>}
+      </div>
+      <div className="field grid2">
+        <div><div className="lbl">X</div><NumIn k="X" label="X" value={l.x} placeholder={`auto ${layerX(l, W)}`} onChange={v => set({ x: v == null ? null : Math.round(v) })} /></div>
+        <div><div className="lbl">Y</div><NumIn k="Y" label="Y" value={l.y} placeholder={`auto ${layerY(l, H)}`} onChange={v => set({ y: v == null ? null : Math.round(v) })} /></div>
+      </div>
+      {children}
+      <div className="mini-btns">
+        <button className="btn" onClick={() => setNow({ x: null })} title="Clear X: centre horizontally">Centre H</button>
+        <button className="btn" onClick={() => setNow({ y: null })} title="Clear Y: centre vertically">Centre V</button>
+        <button className={'btn' + (l.locked ? ' primary' : '')} onClick={() => setNow({ locked: !l.locked })}>{l.locked ? <><Icon.lock />Locked</> : <><Icon.unlock />Lock</>}</button>
+      </div>
+      <div className="tip"><Icon.text /><div>Drag the {what} on the canvas and these fields fill in for you. Leave X or Y empty to keep it centred on that axis.</div></div>
+    </div>
+  )
+}
+
+function ImageInspector({ l }: { l: ImageLayer }) {
+  const asset = useStore(s => s.assets[l.assetId])
+  const { set, setNow } = usePatch(l.id)
+  const commit = useStore.getState().commit
+  const setW = (w: number) => set(l.lockAspect ? { w, h: Math.max(1, Math.round(w * l.h / l.w)) } : { w })
+  const setH = (h: number) => set(l.lockAspect ? { h, w: Math.max(1, Math.round(h * l.w / l.h)) } : { h })
+  return (
+    <>
+      <InspectorHead l={l} />
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Image</span></div>
+        <div className="img-preview">
+          <div className="thumb">{asset ? <img src={asset.url} alt="" /> : <Icon.warn />}</div>
+          <div className="meta">
+            <b>{asset?.name ?? 'Missing image'}</b>
+            {asset ? `${asset.img.naturalWidth} × ${asset.img.naturalHeight} original` : 'Pick the file again to restore it.'}
+          </div>
+        </div>
+        <div className="mini-btns">
+          <button className="btn" onClick={() => replaceLayerImage(l.id)}><Icon.image />Replace image…</button>
+          <button className="btn" disabled={!asset} onClick={() => resetImageSize(l.id)} title="Reset to the image's original pixel size">Original size</button>
+        </div>
+      </div>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Appearance</span></div>
+        <div className="field">
+          <div className="lbl">Opacity</div>
+          <div className="range-row">
+            <input type="range" min={0} max={100} value={Math.round(l.opacity * 100)} aria-label="Opacity" onChange={e => set({ opacity: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} />
+            <input className="in" type="number" min={0} max={100} value={Math.round(l.opacity * 100)} aria-label="Opacity percent"
+              onChange={e => set({ opacity: clamp(Number(e.target.value) || 0, 0, 100) / 100 })} onBlur={commit} />
+          </div>
+        </div>
+      </div>
+      <PositionSection l={l}>
+        <div className="field grid2">
+          <div><div className="lbl">Width</div><NumIn k="W" label="Width" min={1} value={l.w} onChange={v => v != null && v >= 1 && setW(Math.round(v))} /></div>
+          <div><div className="lbl">Height</div><NumIn k="H" label="Height" min={1} value={l.h} onChange={v => v != null && v >= 1 && setH(Math.round(v))} /></div>
+        </div>
+        <div className="aspect-row"><span>Keep proportions</span><Toggle label="Keep proportions" on={l.lockAspect} onClick={() => setNow({ lockAspect: !l.lockAspect })} /></div>
+        <p className="help sub">Hold <kbd>Shift</kbd> while resizing to do the opposite.</p>
+      </PositionSection>
+    </>
+  )
+}
+
+function TextInspector({ l }: { l: TextLayer }) {
+  const fonts = useStore(s => s.fonts)
+  const commit = useStore.getState().commit
+  const { set, setNow } = usePatch(l.id)
+  const weights = weightsFor(l.font, fonts)
+  const fontMissing = !isFontAvailable(l.font, fonts)
+  const aligns: [Align, () => React.ReactElement][] = [['left', Icon.alignLeft], ['center', Icon.alignCenter], ['right', Icon.alignRight]]
+
+  return (
+    <>
+      <InspectorHead l={l} />
+
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Text</span></div>
+        <textarea className="in" spellCheck={false} value={l.text} aria-label="Text" onChange={e => set({ text: e.target.value })} onBlur={commit} />
+      </div>
+
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Typography</span></div>
+        <div className="field grid2">
+          <div>
+            <div className="lbl">Font</div>
+            <select className="sel-in" value={l.font} aria-label="Font" onChange={e => {
+              if (e.target.value === '__upload') { pickAndAddFont(); return }
+              const font = e.target.value
+              const ws = weightsFor(font, fonts)
+              setNow({ font, weight: ws.includes(l.weight) ? l.weight : ws[Math.min(2, ws.length - 1)] })
+            }}>
+              {BUILTIN_FONTS.map(f => <option key={f.family}>{f.family}</option>)}
+              {fonts.length > 0 && <optgroup label="Your fonts">{fonts.map(f => <option key={f.family}>{f.family}</option>)}</optgroup>}
+              {fontMissing && <option value={l.font}>{l.font} (missing)</option>}
+              <option value="__upload">Upload font…</option>
+            </select>
+          </div>
+          <div>
+            <div className="lbl">Weight</div>
+            <select className="sel-in" value={l.weight} aria-label="Weight" onChange={e => setNow({ weight: Number(e.target.value) })}>
+              {(weights.includes(l.weight) ? weights : [...weights, l.weight]).map(w => <option key={w} value={w}>{WEIGHT_NAMES[w] ?? w}</option>)}
+            </select>
+          </div>
+        </div>
+        {fontMissing && <div className="warn"><Icon.warn />"{l.font}" isn't installed. A fallback font is shown. Upload the font file to fix this.</div>}
+        <div className="field">
+          <div className="lbl">Size</div>
+          <div className="range-row">
+            <input type="range" min={8} max={400} value={Math.min(400, l.size)} aria-label="Size" onChange={e => set({ size: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} />
+            <input className="in" type="number" min={4} max={2000} value={l.size} aria-label="Size in pixels"
+              onChange={e => e.target.value && set({ size: clamp(Number(e.target.value), 4, 2000) })} onBlur={commit} />
+          </div>
+        </div>
+        <div className="field">
+          <div className="lbl">Align within box</div>
+          <div className="seg">
+            {aligns.map(([a, Ico]) => (
+              <button key={a} className={l.align === a ? 'on' : ''} onClick={() => setNow({ align: a })} title={`Align ${a}`} aria-label={`Align ${a}`} aria-pressed={l.align === a}><Ico /></button>
+            ))}
+          </div>
+        </div>
+        <div className="field grid2">
+          <div><div className="lbl">Letter spacing</div><NumIn k="↔" label="Letter spacing" step={0.5} value={l.track} onChange={v => set({ track: v ?? 0 })} /></div>
+          <div><div className="lbl">Line height</div><NumIn k="↕" label="Line height" step={0.05} min={0.5} max={3} value={l.lh} onChange={v => v != null && set({ lh: clamp(v, 0.5, 3) })} /></div>
+        </div>
+      </div>
+
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Fill & effects</span></div>
+        <div className="field">
+          <div className="seg">
+            <button className={l.fill === 'solid' ? 'on' : ''} onClick={() => setNow({ fill: 'solid' })}>Solid</button>
+            <button className={l.fill === 'gradient' ? 'on' : ''} onClick={() => setNow({ fill: 'gradient' })}>Gradient</button>
+          </div>
+        </div>
+        <div className={'field' + (l.fill === 'gradient' ? ' grid2' : '')}>
+          <Swatch label={l.fill === 'gradient' ? 'Top colour' : 'Colour'} value={l.c1} onChange={c1 => set({ c1 })} />
+          {l.fill === 'gradient' && <Swatch label="Bottom colour" value={l.c2} onChange={c2 => set({ c2 })} />}
+        </div>
+        <div className="field">
+          <div className="lbl fx"><span>Glow</span><Toggle label="Glow" on={l.glow} onClick={() => setNow({ glow: !l.glow })} /></div>
+          {l.glow && <div className="grid2 subfx"><Swatch label="Glow colour" value={l.glowC} onChange={glowC => set({ glowC })} /><NumIn k="B" label="Glow blur" min={0} max={200} value={l.glowB} onChange={v => set({ glowB: clamp(v ?? 0, 0, 200) })} /></div>}
+        </div>
+        <div className="field">
+          <div className="lbl fx"><span>Outline</span><Toggle label="Outline" on={l.stroke} onClick={() => setNow({ stroke: !l.stroke })} /></div>
+          {l.stroke && <div className="grid2 subfx"><Swatch label="Outline colour" value={l.strokeC} onChange={strokeC => set({ strokeC })} /><NumIn k="W" label="Outline width" min={1} max={60} value={l.strokeW} onChange={v => set({ strokeW: clamp(v ?? 0, 0, 60) })} /></div>}
+        </div>
+      </div>
+
+      <PositionSection l={l}>
+        <div className="field"><div className="lbl">Box width</div><NumIn k="W" label="Width" min={10} value={l.w} onChange={v => v != null && set({ w: Math.max(10, Math.round(v)) })} /></div>
+      </PositionSection>
+    </>
+  )
+}
+
+export function Inspector() {
+  const l = useStore(selectedLayer)
+  return (
+    <aside className="side right">
+      <div className="scroll">{!l ? <CanvasInfo /> : l.kind === 'image' ? <ImageInspector key={l.id} l={l} /> : <TextInspector key={l.id} l={l} />}</div>
+    </aside>
+  )
+}

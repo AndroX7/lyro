@@ -1,0 +1,296 @@
+import { emptyDoc, useStore } from '../store'
+import type { Asset, CustomFont, ExportFormat, ResetMode } from '../types'
+import { BACKGROUND_ACCEPT, BACKGROUND_TYPES, STATIC_TYPES, createFrameReader, isAnimated, loadBackground, sniffType, type Background } from './background'
+import { newTextLayer, uid } from './layers'
+import { canvasToBlob, downloadBlob, loadImage, pickFile, slug } from './files'
+import { ensureFonts, fontFamilyFromFile, registerCustomFont } from './fonts'
+import { drawScene } from './render'
+import { PROJECT_EXT, ProjectError, normalizeDoc, packProject, unpackProject, type StoredAsset } from './projectFile'
+import { clearAutosave, readAutosave, writeAutosave } from './persist'
+import { SAMPLE_LAYERS, sampleOverlay } from './sample'
+
+const MAX_SIDE = 16384
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+export const IMAGE_ACCEPT = IMAGE_TYPES.join(',')
+export const PROJECT_ACCEPT = `${PROJECT_EXT},.zip,.json,application/json,application/zip`
+export const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2'
+
+const toast = (m: string) => useStore.getState().showToast(m)
+const errMsg = (e: unknown, fallback: string) => (e instanceof ProjectError || e instanceof Error ? e.message : fallback)
+
+const makeBackground = (blob: Blob, name: string): Promise<Background> => loadBackground(blob, name)
+
+async function makeAsset(blob: Blob, name: string, id = uid('A')): Promise<Asset> {
+  const { img, url } = await loadImage(blob)
+  if (!img.naturalWidth || img.naturalWidth > MAX_SIDE || img.naturalHeight > MAX_SIDE) {
+    URL.revokeObjectURL(url)
+    throw new Error(`Image is too large (${img.naturalWidth}×${img.naturalHeight}). Max ${MAX_SIDE}px per side.`)
+  }
+  return { id, name, blob, url, img }
+}
+
+async function makeAssets(stored: StoredAsset[]): Promise<Record<string, Asset>> {
+  const out: Record<string, Asset> = {}
+  for (const a of stored) {
+    try { out[a.id] = await makeAsset(a.blob, a.name, a.id) } catch { toast(`Image "${a.name}" in this project could not be loaded.`) }
+  }
+  return out
+}
+
+const storedAssets = (assets: Record<string, Asset>): StoredAsset[] =>
+  Object.values(assets).map(({ id, name, blob }) => ({ id, name, blob }))
+
+/** Add an image on top of the overlay as a draggable element (logo, badge, frame piece…). */
+export async function addImageElement(file: Blob, name: string, at?: { x: number; y: number }) {
+  const type = sniffType(file, name)
+  if (!useStore.getState().bg || !STATIC_TYPES.includes(type)) {
+    // GIF / video can only be the (animated) overlay, never a decoration
+    if (useStore.getState().bg && BACKGROUND_TYPES.includes(type)) toast('GIF and video files are used as the overlay background.')
+    return importBackground(file, name)
+  }
+  try {
+    const asset = await makeAsset(file, name)
+    const s = useStore.getState()
+    s.addImageLayer(asset, at)
+    toast('Image added. Drag it into place, and use the corner to resize.')
+  } catch (e) {
+    toast(errMsg(e, 'That image could not be read.'))
+  }
+}
+
+export async function pickAndAddImage() {
+  const f = await pickFile(IMAGE_ACCEPT)
+  if (f) await addImageElement(f, f.name)
+}
+
+/** Swap the picture of an existing image layer, keeping its width and position. */
+export async function replaceLayerImage(layerId: string) {
+  const f = await pickFile(IMAGE_ACCEPT)
+  if (!f) return
+  try {
+    const asset = await makeAsset(f, f.name)
+    const s = useStore.getState()
+    const l = s.doc.layers.find(x => x.id === layerId)
+    if (!l || l.kind !== 'image') return
+    s.addAsset(asset)
+    s.setLayer(l.id, { assetId: asset.id, h: Math.max(1, Math.round(l.w * asset.img.naturalHeight / asset.img.naturalWidth)) })
+    s.commit()
+    toast('Image replaced.')
+  } catch (e) {
+    toast(errMsg(e, 'That image could not be read.'))
+  }
+}
+
+export function resetImageSize(layerId: string) {
+  const s = useStore.getState()
+  const l = s.doc.layers.find(x => x.id === layerId)
+  const a = l?.kind === 'image' ? s.assets[l.assetId] : undefined
+  if (!l || !a) return
+  s.setLayer(l.id, { w: a.img.naturalWidth, h: a.img.naturalHeight })
+  s.commit()
+}
+
+export async function importBackground(file: Blob, name: string) {
+  if (!BACKGROUND_TYPES.includes(sniffType(file, name))) return toast('Use a PNG, JPG, WebP, GIF or MP4 file.')
+  try {
+    const first = !useStore.getState().bg
+    const bg = await makeBackground(file, name)
+    useStore.getState().setBackground(bg)
+    const what = bg.kind === 'image' ? '' : bg.kind === 'video' ? ` video (${bg.duration.toFixed(1)}s)` : ` animation (${bg.duration.toFixed(1)}s)`
+    toast(first ? `Imported ${bg.width}×${bg.height}${what}. Press T and drag to place text.` : 'Background replaced. Your layers are kept.')
+  } catch (e) {
+    toast(errMsg(e, 'That image could not be read.'))
+  }
+}
+
+/** Route any dropped/picked file to the right importer. Images become elements unless `asBackground`. */
+export async function openAnyFile(file: File, opts: { asBackground?: boolean; at?: { x: number; y: number } } = {}) {
+  if (BACKGROUND_TYPES.includes(sniffType(file))) {
+    return opts.asBackground || !useStore.getState().bg ? importBackground(file, file.name) : addImageElement(file, file.name, opts.at)
+  }
+  if (/\.(ttf|otf|woff2?)$/i.test(file.name)) return addCustomFont(file)
+  return openProject(file)
+}
+
+export async function openProject(file: Blob) {
+  try {
+    const p = await unpackProject(file)
+    const s = useStore.getState()
+    if (p.layoutOnly) {
+      // Layout-only template: keep the current image, apply the text layers.
+      const doc = s.bg ? { ...p.doc, width: s.doc.width, height: s.doc.height } : p.doc
+      // keep the image elements already in this project
+      useStore.setState({ doc: { ...doc, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind === 'image')] }, sel: null, editing: null })
+      s.commit()
+      return toast(`Loaded ${doc.layers.length} text layers from the template.`)
+    }
+    for (const f of p.fonts) await registerCustomFont(f).catch(() => toast(`Font "${f.family}" in this project could not be loaded.`))
+    const bg = p.background ? await makeBackground(p.background.blob, p.background.name) : null
+    s.replaceProject(p.doc, bg, p.fonts, await makeAssets(p.assets))
+    toast(`Opened "${p.doc.name}".`)
+  } catch (e) {
+    toast(errMsg(e, 'This file could not be opened.'))
+  }
+}
+
+export async function pickAndOpenProject() {
+  const f = await pickFile(PROJECT_ACCEPT)
+  if (f) await openProject(f)
+}
+
+export async function pickAndImportBackground() {
+  const f = await pickFile(BACKGROUND_ACCEPT)
+  if (f) await importBackground(f, f.name)
+}
+
+export async function saveProject() {
+  const { doc, bg, fonts, assets } = useStore.getState()
+  try {
+    const blob = await packProject(doc, bg && { blob: bg.blob, name: bg.name }, fonts, storedAssets(assets))
+    downloadBlob(blob, slug(doc.name, 'overlay') + PROJECT_EXT)
+    toast('Project saved with its images, layout and fonts.')
+  } catch (e) {
+    toast(errMsg(e, 'Could not save the project.'))
+  }
+}
+
+/**
+ * keep-overlay: removes all text + image layers, keeps the background (undoable).
+ * blank: back to an empty canvas, the overlay is removed too (not undoable).
+ * Uploaded fonts stay available in both cases.
+ */
+export async function resetProject(mode: ResetMode) {
+  const s = useStore.getState()
+  s.setResetOpen(false)
+  if (mode === 'keep-overlay') {
+    const n = s.doc.layers.length
+    s.clearLayers()
+    return toast(`Removed ${n} layer${n === 1 ? '' : 's'}. The overlay is kept. Ctrl+Z to undo.`)
+  }
+  s.replaceProject({ ...emptyDoc(), name: s.doc.name === 'Sample scoreboard' ? emptyDoc().name : s.doc.name }, null, s.fonts, {})
+  await clearAutosave().catch(() => {})
+  toast('Canvas cleared. Import an overlay to start again.')
+}
+
+export async function addCustomFont(file: File) {
+  try {
+    const data = await file.arrayBuffer()
+    const font: CustomFont = { family: fontFamilyFromFile(file.name), fileName: file.name, data }
+    await registerCustomFont(font)
+    const s = useStore.getState()
+    s.setFonts([...s.fonts.filter(f => f.family !== font.family), font])
+    const sel = s.doc.layers.find(l => l.id === s.sel)
+    if (sel?.kind === 'text') { s.setLayer(sel.id, { font: font.family, weight: 400 }); s.commit() }
+    toast(`Font "${font.family}" added.`)
+  } catch {
+    toast('That font file could not be read.')
+  }
+}
+
+export async function pickAndAddFont() {
+  const f = await pickFile(FONT_ACCEPT)
+  if (f) await addCustomFont(f)
+}
+
+export async function loadSample() {
+  try {
+    const blob = await sampleOverlay()
+    const bg = await makeBackground(blob, 'sample-scoreboard.png')
+    const layers = SAMPLE_LAYERS.map((p, i) => newTextLayer(p, i))
+    useStore.getState().replaceProject({ name: 'Sample scoreboard', width: 1920, height: 1080, layers }, bg, useStore.getState().fonts, {})
+    toast('Sample loaded. Try dragging the text around.')
+  } catch (e) {
+    toast(errMsg(e, 'Could not load the sample.'))
+  }
+}
+
+/* ---------- export ---------- */
+
+export const FORMAT_INFO: Record<ExportFormat, { label: string; ext: string; mime: string; note: string }> = {
+  png: { label: 'PNG', ext: 'png', mime: 'image/png', note: 'Full colour with smooth transparency. Best quality for OBS.' },
+  gif: { label: 'GIF', ext: 'gif', mime: 'image/gif', note: 'Animated GIF that loops. Max 256 colours and no soft transparency, and files get big at full size.' },
+  mp4: { label: 'MP4', ext: 'mp4', mime: 'video/mp4', note: 'H.264 video with smooth colours and small files. MP4 has no transparency, so empty areas get the fill colour.' },
+}
+
+/** Formats offered for the current overlay: still images export PNG, animated overlays export GIF or MP4. */
+export const formatsFor = (bg: Background | null): ExportFormat[] => (isAnimated(bg) ? ['mp4', 'gif'] : ['png'])
+
+/** Render the still composite at native resolution with the shared renderer. */
+export async function renderComposite(canvas: HTMLCanvasElement) {
+  const { doc, bg, assets, playhead } = useStore.getState()
+  canvas.width = doc.width
+  canvas.height = doc.height
+  await ensureFonts(doc.layers)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas is not available.')
+  // For animated overlays this is a poster frame at the current playhead.
+  const reader = bg ? createFrameReader(bg) : null
+  try {
+    drawScene(ctx, doc, reader ? await reader.get(playhead) : null, assets)
+  } finally {
+    reader?.dispose()
+  }
+}
+
+export function outputName(fmt: ExportFormat) {
+  return `${slug(useStore.getState().doc.name, 'overlay')}.${FORMAT_INFO[fmt].ext}`
+}
+
+export async function downloadResult(canvas: HTMLCanvasElement) {
+  try {
+    downloadBlob(await canvasToBlob(canvas, 'image/png'), outputName('png'))
+    toast('Image downloaded.')
+  } catch (e) {
+    toast(errMsg(e, 'Could not export the image.'))
+  }
+}
+
+export async function copyResult(canvas: HTMLCanvasElement) {
+  try {
+    const blob = await canvasToBlob(canvas, 'image/png')
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    toast('Copied to clipboard.')
+  } catch {
+    toast('Clipboard access was blocked. Use Download instead.')
+  }
+}
+
+/* ---------- autosave ---------- */
+
+export async function restoreAutosave() {
+  try {
+    const data = await readAutosave()
+    if (data?.doc) {
+      for (const f of data.fonts ?? []) await registerCustomFont(f).catch(() => {})
+      const bg = data.background ? await makeBackground(data.background.blob, data.background.name).catch(() => null) : null
+      // normalize: autosaves from v1 have layers without `kind`
+      const doc = normalizeDoc(data.doc)
+      useStore.getState().replaceProject(doc, bg, data.fonts ?? [], await makeAssets(data.assets ?? []))
+    }
+  } catch {
+    toast('Could not restore your last session.')
+  } finally {
+    useStore.setState({ hydrated: true })
+  }
+}
+
+export function startAutosave() {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const flush = async () => {
+    const { doc, bg, fonts, assets } = useStore.getState()
+    useStore.setState({ save: 'saving' })
+    try {
+      // only keep images still referenced by a layer
+      const used = new Set(doc.layers.map(l => (l.kind === 'image' ? l.assetId : '')))
+      await writeAutosave({ version: 1, doc, background: bg && { blob: bg.blob, name: bg.name }, fonts, assets: storedAssets(assets).filter(a => used.has(a.id)), savedAt: Date.now() })
+      useStore.setState({ save: 'saved' })
+    } catch {
+      useStore.setState({ save: 'error' })
+    }
+  }
+  return useStore.subscribe((s, prev) => {
+    if (!s.hydrated || (s.doc === prev.doc && s.bg === prev.bg && s.fonts === prev.fonts && s.assets === prev.assets)) return
+    clearTimeout(timer)
+    timer = setTimeout(flush, 700)
+  })
+}
