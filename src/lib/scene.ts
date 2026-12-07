@@ -14,7 +14,7 @@ export interface Scene {
   v: 1
   doc: Doc
   bg: SceneFile | null
-  /** keyed by assetId, as referenced by image layers */
+  /** keyed by assetId, as referenced by image layers and frames */
   assets: Record<string, SceneFile>
   fonts: (SceneFile & { family: string })[]
 }

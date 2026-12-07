@@ -1,4 +1,4 @@
-import type { Asset, Doc, ImageLayer, TextLayer } from '../types'
+import type { Asset, Doc, FrameLayer, FrameShape, ImageLayer, TextLayer } from '../types'
 import { layerHeight, layerLines, layerX, layerY } from './geometry'
 
 /**
@@ -84,11 +84,59 @@ export function drawImageLayer(ctx: CanvasRenderingContext2D, l: ImageLayer, W: 
   ctx.restore()
 }
 
+/** Trace a frame shape filling the box (x, y, w, h). */
+export function traceShape(ctx: CanvasRenderingContext2D, shape: FrameShape, x: number, y: number, w: number, h: number, radius: number) {
+  ctx.beginPath()
+  if (shape === 'circle') ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2)
+  else if (shape === 'rounded') ctx.roundRect(x, y, w, h, Math.max(0, Math.min(radius, w / 2, h / 2)))
+  else if (shape === 'rect') ctx.rect(x, y, w, h)
+  else {
+    const pts = shape === 'hexagon'
+      ? [[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]]
+      : [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]
+    pts.forEach(([px, py], i) => (i ? ctx.lineTo(x + px * w, y + py * h) : ctx.moveTo(x + px * w, y + py * h)))
+    ctx.closePath()
+  }
+}
+
+/** Where the frame's image lands: scaled to cover the frame × zoom, shifted by pan. */
+export function frameImageRect(l: FrameLayer, x: number, y: number, iw: number, ih: number) {
+  const k = Math.max(l.w / iw, l.h / ih) * l.zoom
+  const dw = iw * k, dh = ih * k
+  return { x: x + (l.w - dw) * (1 - l.panX) / 2, y: y + (l.h - dh) * (1 - l.panY) / 2, w: dw, h: dh }
+}
+
+export function drawFrameLayer(ctx: CanvasRenderingContext2D, l: FrameLayer, W: number, H: number, asset: Asset | undefined, placeholder: boolean) {
+  if (l.opacity <= 0) return
+  const X = layerX(l, W), Y = layerY(l, H)
+  ctx.save()
+  ctx.globalAlpha = l.opacity
+  traceShape(ctx, l.shape, X, Y, l.w, l.h, l.radius)
+  ctx.clip()
+  if (asset) {
+    const r = frameImageRect(l, X, Y, asset.img.naturalWidth, asset.img.naturalHeight)
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(asset.img, r.x, r.y, r.w, r.h)
+  } else if (placeholder) {
+    ctx.fillStyle = 'rgba(150,156,168,.35)'
+    ctx.fill()
+  }
+  if (l.border && l.borderW > 0) {
+    // stroke is centred on the outline, the clip keeps the inner half: the border stays inside the frame
+    ctx.lineWidth = l.borderW * 2
+    ctx.strokeStyle = l.borderC
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
 export interface SceneOptions {
   /** layer to leave out (e.g. while it is being edited inline) */
   skipId?: string | null
   /** solid colour painted under everything (for formats without alpha) */
   matte?: string
+  /** editor only: show empty frames as a grey shape */
+  placeholders?: boolean
 }
 
 export function drawScene(
@@ -106,6 +154,7 @@ export function drawScene(
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue
     if (l.kind === 'image') drawImageLayer(ctx, l, W, H, assets[l.assetId])
+    else if (l.kind === 'frame') drawFrameLayer(ctx, l, W, H, assets[l.assetId], !!opts.placeholders)
     else drawTextLayer(ctx, l, W, H)
   }
 }

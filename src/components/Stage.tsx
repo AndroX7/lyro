@@ -1,22 +1,30 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useStore } from '../store'
-import type { Layer, TextLayer } from '../types'
+import { groupMembers, useStore } from '../store'
+import type { FrameLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
-import { drawScene } from '../lib/render'
+import { drawScene, frameImageRect } from '../lib/render'
 import { ensureFonts } from '../lib/fonts'
-import { isAuto, layerHeight, layerX, layerY, snapMove } from '../lib/geometry'
-import { loadSample, openAnyFile, pickAndImportBackground } from '../lib/actions'
+import { boundsOf, isAuto, layerHeight, layerRect, layerX, layerY, snapMove, type Rect } from '../lib/geometry'
+import { scaleLayer } from '../lib/layers'
+import { loadSample, openAnyFile, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 
 type Handle = 'w' | 'e' | 's' | 'se'
+type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
 type Drag =
   | { kind: 'draw'; sx: number; sy: number }
-  | { kind: 'move' | `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
+  | Resize
+  /** move the selected layers; `orig` holds them with resolved positions */
+  | { kind: 'move'; orig: Layer[]; box: Rect; sx: number; sy: number; moved: boolean }
+  /** scale the selected layers together from the selection box corner */
+  | { kind: 'scale'; orig: Layer[]; box: Rect; sx: number; sy: number; moved: boolean }
+  /** move the image inside a frame */
+  | { kind: 'pan'; id: string; sx: number; sy: number; px: number; py: number; ovx: number; ovy: number; moved: boolean }
 
 type DropTarget = 'element' | 'background'
 
 /** Compute the patch for resizing a layer by handle `h` with pointer delta (dx, dy). */
-function resizePatch(l: Layer, d: Extract<Drag, { id: string }>, h: Handle, dx: number, dy: number, free: boolean) {
+function resizePatch(l: Layer, d: Resize, h: Handle, dx: number, dy: number, free: boolean) {
   const { ox, oy, ow, oh } = d
   if (l.kind === 'text') {
     if (h === 'e') return { w: Math.max(20, Math.round(ow + dx)), x: ox, y: oy }
@@ -42,7 +50,16 @@ function resizePatch(l: Layer, d: Extract<Drag, { id: string }>, h: Handle, dx: 
   return { w, h: hgt, x, y: oy }
 }
 
-interface Rect { x: number; y: number; w: number; h: number }
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
+const resolved = (l: Layer, W: number, H: number): Layer => ({ ...l, x: layerX(l, W), y: layerY(l, H) })
+
+/** CSS clip-path matching a frame shape, for the editor's placeholder label and hit area. */
+function frameClip(l: FrameLayer) {
+  if (l.shape === 'circle') return 'ellipse(50% 50% at 50% 50%)'
+  if (l.shape === 'hexagon') return 'polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%)'
+  if (l.shape === 'diamond') return 'polygon(50% 0, 100% 50%, 50% 100%, 0 50%)'
+  return undefined
+}
 
 function useElementSize(ref: React.RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -187,16 +204,34 @@ function EmptyState() {
   )
 }
 
+/** Box around a multi-selection or group, with a corner handle that scales everything in it. */
+function SelectionBox() {
+  const doc = useStore(s => s.doc)
+  const sel = useStore(s => s.sel)
+  const picked = doc.layers.filter(l => sel.includes(l.id) && l.visible)
+  if (!picked.length) return null
+  const b = boundsOf(picked, doc.width, doc.height)
+  const g = picked[0].group
+  const whole = !!g && picked.length === doc.layers.filter(l => l.group === g).length && picked.every(l => l.group === g)
+  return (
+    <div className="selbox" style={{ left: b.x, top: b.y, width: b.w, height: b.h, zIndex: doc.layers.length + 1 }}>
+      <span className="badge">{whole ? doc.groups[g!] : `${picked.length} layers`}<span className="dim"> · {Math.round(b.w)}×{Math.round(b.h)}</span></span>
+      {!picked.some(l => l.locked) && <i className="handle h-se" data-handle="box" />}
+    </div>
+  )
+}
+
 export function Stage() {
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
   const assets = useStore(s => s.assets)
   const sel = useStore(s => s.sel)
+  const multi = sel.length > 1
   const tool = useStore(s => s.tool)
   const zoom = useStore(s => s.zoom)
   const checker = useStore(s => s.checker)
   const editing = useStore(s => s.editing)
-  const { select, setTool, setZoom, toggleChecker, setLayer, commit, addTextLayer, setEditing, showToast } = useStore.getState()
+  const { select, toggleSelect, setTool, setZoom, toggleChecker, setLayer, putLayers, commit, addTextLayer, setEditing, showToast } = useStore.getState()
 
   const viewportRef = useRef<HTMLDivElement>(null)
   const boardRef = useRef<HTMLDivElement>(null)
@@ -205,6 +240,8 @@ export function Stage() {
   const [guides, setGuides] = useState<{ gx: number | null; gy: number | null }>({ gx: null, gy: null })
   const [draft, setDraft] = useState<Rect | null>(null)
   const [dragOver, setDragOver] = useState<DropTarget | null>(null)
+  /** frame under the pointer while dragging a file in */
+  const [dropFrame, setDropFrame] = useState<string | null>(null)
   const [fontTick, setFontTick] = useState(0)
   const vp = useElementSize(viewportRef)
 
@@ -231,7 +268,9 @@ export function Stage() {
     if (c.width !== s.doc.width) c.width = s.doc.width
     if (c.height !== s.doc.height) c.height = s.doc.height
     const ctx = c.getContext('2d')
-    if (ctx) drawScene(ctx, s.doc, frameRef.current, s.assets, { skipId: s.editing })
+    // only text is hidden while edited (the textarea shows it); a frame being repositioned stays visible
+    const skipId = s.doc.layers.some(l => l.id === s.editing && l.kind === 'text') ? s.editing : null
+    if (ctx) drawScene(ctx, s.doc, frameRef.current, s.assets, { skipId, placeholders: true })
   }, [])
   useEffect(redraw, [redraw, doc, assets, editing, fontTick])
   usePlayback(bg, frameRef, redraw)
@@ -241,26 +280,56 @@ export function Stage() {
     return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale }
   }
 
+  const editingText = editing ? doc.layers.some(l => l.id === editing && l.kind === 'text') : false
+
+  const startDrag = (e: React.PointerEvent, d: Drag) => {
+    dragRef.current = d
+    boardRef.current!.setPointerCapture(e.pointerId)
+    e.preventDefault()
+  }
+
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 || editing) return
+    if (e.button !== 0 || editingText) return
     const p = toBoard(e)
     const target = e.target as HTMLElement
     const layerEl = target.closest<HTMLElement>('[data-layer]')
-    if (tool === 'text') {
-      dragRef.current = { kind: 'draw', sx: p.x, sy: p.y }
-      setDraft({ x: p.x, y: p.y, w: 0, h: 0 })
-    } else if (layerEl) {
-      const l = doc.layers.find(x => x.id === layerEl.dataset.layer)!
-      select(l.id)
-      if (l.locked) { showToast('This layer is locked. Unlock it to move.'); return }
-      const h = target.dataset.handle as Handle | undefined
-      dragRef.current = { kind: h ? `resize-${h}` : 'move', id: l.id, sx: p.x, sy: p.y, ox: layerX(l, W), oy: layerY(l, H), ow: l.w, oh: layerHeight(l), osize: l.kind === 'text' ? l.size : 0, moved: false }
-    } else {
-      select(null)
-      return
+    const s = useStore.getState()
+
+    if (target.dataset.handle === 'box') {
+      const picked = s.doc.layers.filter(l => s.sel.includes(l.id))
+      if (picked.some(l => l.locked)) { showToast('Some of these layers are locked. Unlock them to resize.'); return }
+      return startDrag(e, { kind: 'scale', orig: picked.map(l => resolved(l, W, H)), box: boundsOf(picked, W, H), sx: p.x, sy: p.y, moved: false })
     }
-    boardRef.current!.setPointerCapture(e.pointerId)
-    e.preventDefault()
+    if (tool === 'text') {
+      setDraft({ x: p.x, y: p.y, w: 0, h: 0 })
+      return startDrag(e, { kind: 'draw', sx: p.x, sy: p.y })
+    }
+    if (!layerEl) { select(null); return }
+
+    const l = s.doc.layers.find(x => x.id === layerEl.dataset.layer)!
+    // repositioning the image inside a frame (after a double-click)
+    if (s.editing === l.id && l.kind === 'frame' && s.assets[l.assetId]) {
+      const a = s.assets[l.assetId]
+      const r = frameImageRect(l, 0, 0, a.img.naturalWidth, a.img.naturalHeight)
+      return startDrag(e, { kind: 'pan', id: l.id, sx: p.x, sy: p.y, px: l.panX, py: l.panY, ovx: r.w - l.w, ovy: r.h - l.h, moved: false })
+    }
+
+    // A click picks the whole group, unless we are already inside it (a member was double-clicked).
+    const current = s.sel.length === 1 ? s.doc.layers.find(x => x.id === s.sel[0]) : undefined
+    const inside = !!l.group && current?.group === l.group
+    const unit = l.group && !inside ? groupMembers(s.doc, l.group) : [l.id]
+    if (e.shiftKey) { toggleSelect(unit); return }
+    const ids = unit.every(id => s.sel.includes(id)) ? s.sel : unit
+    select(ids)
+
+    const h = target.dataset.handle as Handle | undefined
+    if (h && ids.length === 1) {
+      if (l.locked) { showToast('This layer is locked. Unlock it to resize.'); return }
+      return startDrag(e, { kind: `resize-${h}`, id: l.id, sx: p.x, sy: p.y, ox: layerX(l, W), oy: layerY(l, H), ow: l.w, oh: layerHeight(l), osize: l.kind === 'text' ? l.size : 0, moved: false })
+    }
+    const moving = s.doc.layers.filter(x => ids.includes(x.id) && !x.locked)
+    if (!moving.length) { showToast(ids.length > 1 ? 'These layers are locked. Unlock them to move.' : 'This layer is locked. Unlock it to move.'); return }
+    startDrag(e, { kind: 'move', orig: moving.map(x => resolved(x, W, H)), box: boundsOf(moving, W, H), sx: p.x, sy: p.y, moved: false })
   }
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -274,14 +343,22 @@ export function Stage() {
     }
     if (Math.abs(dx) + Math.abs(dy) > inv) d.moved = true
     if (!d.moved) return
-    const l = useStore.getState().doc.layers.find(x => x.id === d.id)
-    if (!l) return
     if (d.kind === 'move') {
-      const s = snapMove(l, d.ox + dx, d.oy + dy, useStore.getState().doc, 6 * inv)
-      setGuides({ gx: s.gx, gy: s.gy })
-      setLayer(l.id, { x: s.x, y: s.y })
+      const snapped = snapMove({ ...d.box, x: d.box.x + dx, y: d.box.y + dy }, new Set(d.orig.map(l => l.id)), useStore.getState().doc, 6 * inv)
+      setGuides({ gx: snapped.gx, gy: snapped.gy })
+      const mx = snapped.x - d.box.x, my = snapped.y - d.box.y
+      putLayers(d.orig.map(l => ({ ...l, x: l.x! + mx, y: l.y! + my })))
+    } else if (d.kind === 'scale') {
+      const k = Math.max(0.05, Math.max((d.box.w + dx) / d.box.w, (d.box.h + dy) / d.box.h))
+      putLayers(d.orig.map(l => scaleLayer(l, k, l.x!, l.y!, d.box.x, d.box.y)))
+    } else if (d.kind === 'pan') {
+      setLayer(d.id, {
+        panX: d.ovx > 0 ? clamp(d.px + (2 * dx) / d.ovx, -1, 1) : 0,
+        panY: d.ovy > 0 ? clamp(d.py + (2 * dy) / d.ovy, -1, 1) : 0,
+      })
     } else {
-      setLayer(l.id, resizePatch(l, d, d.kind.slice(7) as Handle, dx, dy, e.shiftKey))
+      const l = useStore.getState().doc.layers.find(x => x.id === d.id)
+      if (l) setLayer(l.id, resizePatch(l, d, d.kind.slice(7) as Handle, dx, dy, e.shiftKey))
     }
   }
 
@@ -306,9 +383,31 @@ export function Stage() {
   }
 
   const onDoubleClick = (e: React.MouseEvent) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-layer]')
+    // pointer capture retargets the dblclick to the board, so look up what is under the pointer
+    const el = document.elementsFromPoint(e.clientX, e.clientY).find((x): x is HTMLElement => x instanceof HTMLElement && !!x.dataset.layer)
     const l = el && doc.layers.find(x => x.id === el.dataset.layer)
-    if (l && l.kind === 'text' && !l.locked && tool === 'select') setEditing(l.id)
+    if (!l || tool !== 'select') return
+    // first double-click steps into a group and picks that one layer
+    if (l.group && !(sel.length === 1 && sel[0] === l.id)) { select(l.id); return }
+    if (l.kind === 'frame') {
+      if (!assets[l.assetId]) pickAndFillFrame(l.id)
+      else setEditing(editing === l.id ? null : l.id)
+      return
+    }
+    if (l.kind === 'text' && !l.locked) setEditing(l.id)
+  }
+
+  /** top-most visible frame under a client point */
+  const frameAt = (e: { clientX: number; clientY: number }) => {
+    const board = boardRef.current?.getBoundingClientRect()
+    if (!board || e.clientX < board.left || e.clientX > board.right || e.clientY < board.top || e.clientY > board.bottom) return null
+    const p = toBoard(e)
+    const f = doc.layers.find(l => {
+      if (l.kind !== 'frame' || !l.visible) return false
+      const r = layerRect(l, W, H)
+      return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h
+    })
+    return f?.id ?? null
   }
 
   // With a background loaded, the drop area splits: drop on the left to add an
@@ -326,7 +425,8 @@ export function Stage() {
     if (!f) return
     const board = boardRef.current?.getBoundingClientRect()
     const at = board && e.clientX >= board.left && e.clientX <= board.right && e.clientY >= board.top && e.clientY <= board.bottom ? toBoard(e) : undefined
-    openAnyFile(f, { asBackground: target === 'background', at })
+    setDropFrame(null)
+    openAnyFile(f, { asBackground: target === 'background', at, frame: target === 'element' ? frameAt(e) ?? undefined : undefined })
   }
 
   const editingLayer = editing ? doc.layers.find((l): l is TextLayer => l.id === editing && l.kind === 'text') : null
@@ -334,8 +434,14 @@ export function Stage() {
   return (
     <main
       className={'stage' + (dragOver ? ' dragover' : '')}
-      onDragOver={e => { e.preventDefault(); const t = dropTargetAt(e); if (t !== dragOver) setDragOver(t) }}
-      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragOver(null) }}
+      onDragOver={e => {
+        e.preventDefault()
+        const t = dropTargetAt(e)
+        if (t !== dragOver) setDragOver(t)
+        const f = t === 'element' ? frameAt(e) : null
+        if (f !== dropFrame) setDropFrame(f)
+      }}
+      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { setDragOver(null); setDropFrame(null) } }}
       onDrop={onDrop}
     >
       {bg && (
@@ -367,31 +473,42 @@ export function Stage() {
               <canvas ref={canvasRef} className="scene" />
               {doc.layers.map((l, i) => {
                 if (!l.visible) return null
-                const isSel = l.id === sel
-                const missing = l.kind === 'image' && !assets[l.assetId]
+                const isSel = sel.includes(l.id)
+                const single = isSel && !multi
+                const asset = l.kind === 'text' ? undefined : assets[l.assetId]
+                const missing = l.kind !== 'text' && !!l.assetId && !asset
+                const panning = l.kind === 'frame' && l.id === editing && !!asset
+                const ghost = panning && asset ? frameImageRect(l as FrameLayer, 0, 0, asset.img.naturalWidth, asset.img.naturalHeight) : null
                 return (
                   <div
                     key={l.id}
                     data-layer={l.id}
-                    className={'layer' + (isSel ? ' sel' : '') + (l.locked ? ' locked' : '') + (l.id === editing ? ' editing' : '') + (missing ? ' missing' : '')}
+                    className={'layer' + (single ? ' sel' : isSel ? ' insel' : '') + (l.locked ? ' locked' : '') + (l.id === editing ? ' editing' : '') + (missing ? ' missing' : '')
+                      + (panning ? ' panning' : '') + (l.id === dropFrame ? ' drop-into' : '')}
                     style={{ left: layerX(l, W), top: layerY(l, H), width: l.w, height: layerHeight(l), zIndex: doc.layers.length - i }}
                   >
-                    {isSel && (
+                    {ghost && asset && <img className="frame-ghost" src={asset.url} alt="" style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
+                    {single && (
                       <span className={'badge' + (isAuto(l) ? ' auto' : '')}>
                         {l.locked && <Icon.lock />}{layerX(l, W)}, {layerY(l, H)}{isAuto(l) ? ' · auto' : ''}
-                        {l.kind === 'image' && <span className="dim"> · {l.w}×{l.h}</span>}
+                        {l.kind !== 'text' && <span className="dim"> · {l.w}×{l.h}</span>}
+                        {panning && <span className="dim"> · drag to move the image</span>}
                       </span>
                     )}
                     {missing && <span className="missing-label">Missing image</span>}
-                    {isSel && !l.locked && <>
+                    {l.kind === 'frame' && !l.assetId && (
+                      <span className="frame-hint" style={{ clipPath: frameClip(l) }}><span>{l.id === dropFrame ? 'Drop to fill' : 'Drop image'}</span></span>
+                    )}
+                    {single && !l.locked && !panning && <>
                       <i className="handle h-w" data-handle="w" />
                       <i className="handle h-e" data-handle="e" />
-                      {l.kind === 'image' && <i className="handle h-s" data-handle="s" />}
+                      {l.kind !== 'text' && <i className="handle h-s" data-handle="s" />}
                       <i className="handle h-se" data-handle="se" />
                     </>}
                   </div>
                 )
               })}
+              {multi && <SelectionBox />}
               {editingLayer && <InlineEditor key={editingLayer.id} l={editingLayer} W={W} H={H} />}
               {guides.gx != null && <div className="guide v" style={{ left: guides.gx }} />}
               {guides.gy != null && <div className="guide h" style={{ top: guides.gy }} />}
@@ -415,6 +532,7 @@ export function Stage() {
       <div className="hintbar" style={{ visibility: bg ? 'visible' : 'hidden' }}>
         <span><kbd>T</kbd> drag on the image to place text</span>
         <span className="hide-md">Double-click to edit text in place</span>
+        <span className="hide-md"><kbd>Shift</kbd> click to pick several · <kbd>Ctrl G</kbd> group</span>
         <span className="hide-md"><kbd>←↑↓→</kbd> nudge · <kbd>Shift</kbd> ×10</span>
       </div>
     </main>

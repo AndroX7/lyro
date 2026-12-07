@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { Layer, TextLayer } from '../types'
+import type { FrameLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
-import { pickAndAddImage } from '../lib/actions'
+import { addFrame, pickAndAddImage, pickAndFillFrame } from '../lib/actions'
+import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
 function ReplaceField({ l, selected, onNext }: { l: TextLayer; selected: boolean; onNext: (id: string) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -30,12 +31,34 @@ function ReplaceField({ l, selected, onNext }: { l: TextLayer; selected: boolean
   )
 }
 
+/** An image slot in the Replace list: one per frame. */
+function FrameField({ l, selected }: { l: FrameLayer; selected: boolean }) {
+  const url = useStore(s => s.assets[l.assetId]?.url)
+  const { select } = useStore.getState()
+  return (
+    <div className={'rfield ffield' + (selected ? ' sel' : '')} onClick={() => select(l.id)}>
+      <div className="rfield-top">
+        <span className="dot" style={{ background: l.dot }} />
+        <span className="rname">{l.name}</span>
+        <span className="rmeta">Frame</span>
+      </div>
+      <div className="ffield-body">
+        <span className={'fthumb ' + l.shape}>{url ? <img src={url} alt="" /> : <Icon.image />}</span>
+        <button className="btn" onClick={e => { e.stopPropagation(); pickAndFillFrame(l.id) }}>{url ? 'Change image…' : 'Choose image…'}</button>
+      </div>
+    </div>
+  )
+}
+
 function ReplaceList() {
   const all = useStore(s => s.doc.layers)
   const layers = all.filter((l): l is TextLayer => l.kind === 'text')
+  const frames = all.filter((l): l is FrameLayer => l.kind === 'frame')
   const sel = useStore(s => s.sel)
   const hasBg = useStore(s => !!s.bg)
+  const frameList = frames.map(l => <FrameField key={l.id} l={l} selected={sel.includes(l.id)} />)
   if (!layers.length) {
+    if (frames.length) return <>{frameList}</>
     return (
       <div className="empty-note"><b>No text yet</b>
         {all.length ? 'Only image layers so far. Add text to get live fields here.' : hasBg ? <>Press <kbd>T</kbd> and drag a box on the image, or use <b className="inline">Add text</b>.</> : 'Import an overlay image to begin.'}
@@ -48,22 +71,30 @@ function ReplaceList() {
     if (n) document.getElementById('rf-' + n.id)?.focus()
     else (document.activeElement as HTMLElement | null)?.blur()
   }
-  return <>{layers.map(l => <ReplaceField key={l.id} l={l} selected={l.id === sel} onNext={next} />)}</>
+  return <>{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} onNext={next} />)}{frameList}</>
 }
 
 function LayerKind({ l }: { l: Layer }) {
-  const url = useStore(s => (l.kind === 'image' ? s.assets[l.assetId]?.url : undefined))
+  const url = useStore(s => (l.kind === 'text' ? undefined : s.assets[l.assetId]?.url))
   if (l.kind === 'text') return <span className="kind" title="Text"><Icon.text /></span>
-  return <span className="kind" title="Image">{url ? <img src={url} alt="" /> : <Icon.warn />}</span>
+  if (l.kind === 'frame' && !l.assetId) return <span className="kind" title="Frame"><Icon.frame /></span>
+  return <span className={'kind' + (l.kind === 'frame' ? ' round' : '')} title={l.kind === 'frame' ? 'Frame' : 'Image'}>{url ? <img src={url} alt="" /> : <Icon.warn />}</span>
 }
 
-function LayerRow({ l, i, count, selected }: { l: Layer; i: number; count: number; selected: boolean }) {
-  const { select, setLayer, commit, moveLayer } = useStore.getState()
+/** Ctrl/Cmd/Shift-click adds to the selection, a plain click picks just this. */
+const pick = (e: React.MouseEvent, ids: string[]) => {
+  const { select, toggleSelect } = useStore.getState()
+  if (e.shiftKey || e.metaKey || e.ctrlKey) toggleSelect(ids)
+  else select(ids)
+}
+
+function LayerRow({ l, canUp, canDown, selected }: { l: Layer; canUp: boolean; canDown: boolean; selected: boolean }) {
+  const { setLayer, commit, moveLayer } = useStore.getState()
   const [renaming, setRenaming] = useState(false)
   const toggle = (k: 'visible' | 'locked') => (e: React.MouseEvent) => { e.stopPropagation(); setLayer(l.id, { [k]: !l[k] }); commit() }
   const move = (d: -1 | 1) => (e: React.MouseEvent) => { e.stopPropagation(); moveLayer(l.id, d) }
   return (
-    <div className={'lrow' + (selected ? ' sel' : '') + (l.visible ? '' : ' hidden')} onClick={() => select(l.id)}>
+    <div className={'lrow' + (selected ? ' sel' : '') + (l.visible ? '' : ' hidden') + (l.group ? ' child' : '')} onClick={e => pick(e, [l.id])}>
       <span className="dot" style={{ background: l.dot }} />
       <LayerKind l={l} />
       <span className="lname" onDoubleClick={() => setRenaming(true)}>
@@ -73,10 +104,40 @@ function LayerRow({ l, i, count, selected }: { l: Layer; i: number; count: numbe
             onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setRenaming(false) }} />
         ) : l.name}
       </span>
-      <button className="lbtn" disabled={i === 0} onClick={move(-1)} title="Move up" aria-label="Move up"><Icon.up /></button>
-      <button className="lbtn" disabled={i === count - 1} onClick={move(1)} title="Move down" aria-label="Move down"><Icon.down /></button>
+      <button className="lbtn" disabled={!canUp} onClick={move(-1)} title="Move up" aria-label="Move up"><Icon.up /></button>
+      <button className="lbtn" disabled={!canDown} onClick={move(1)} title="Move down" aria-label="Move down"><Icon.down /></button>
       <button className={'lbtn' + (l.visible ? '' : ' active')} onClick={toggle('visible')} title={l.visible ? 'Hide' : 'Show'} aria-label={l.visible ? 'Hide' : 'Show'}>{l.visible ? <Icon.eye /> : <Icon.eyeOff />}</button>
       <button className={'lbtn' + (l.locked ? ' active' : '')} onClick={toggle('locked')} title={l.locked ? 'Unlock' : 'Lock position'} aria-label={l.locked ? 'Unlock' : 'Lock'}>{l.locked ? <Icon.lock /> : <Icon.unlock />}</button>
+    </div>
+  )
+}
+
+function GroupRow({ group, members, first, last, open, onToggle }: { group: string; members: Layer[]; first: boolean; last: boolean; open: boolean; onToggle: () => void }) {
+  const name = useStore(s => s.doc.groups[group] ?? 'Group')
+  const sel = useStore(s => s.sel)
+  const { putLayers, commit, moveGroup, renameGroup } = useStore.getState()
+  const [renaming, setRenaming] = useState(false)
+  const ids = members.map(l => l.id)
+  const selected = ids.every(id => sel.includes(id))
+  const visible = members.some(l => l.visible)
+  const locked = members.every(l => l.locked)
+  const setAll = (patch: Partial<Layer>) => (e: React.MouseEvent) => { e.stopPropagation(); putLayers(members.map(l => ({ ...l, ...patch } as Layer))); commit() }
+  const move = (d: -1 | 1) => (e: React.MouseEvent) => { e.stopPropagation(); moveGroup(group, d) }
+  return (
+    <div className={'lrow grow' + (selected ? ' sel' : '') + (visible ? '' : ' hidden')} onClick={e => pick(e, ids)}>
+      <button className={'lbtn caret' + (open ? ' open' : '')} onClick={e => { e.stopPropagation(); onToggle() }} aria-label={open ? 'Collapse group' : 'Expand group'} aria-expanded={open}><Icon.chevron /></button>
+      <span className="kind" title="Group"><Icon.group /></span>
+      <span className="lname" onDoubleClick={() => setRenaming(true)}>
+        {renaming ? (
+          <input autoFocus defaultValue={name} onFocus={e => e.target.select()}
+            onBlur={e => { renameGroup(group, e.target.value.trim() || name); commit(); setRenaming(false) }}
+            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setRenaming(false) }} />
+        ) : <>{name} <span className="lcount">{members.length}</span></>}
+      </span>
+      <button className="lbtn" disabled={first} onClick={move(-1)} title="Move group up" aria-label="Move group up"><Icon.up /></button>
+      <button className="lbtn" disabled={last} onClick={move(1)} title="Move group down" aria-label="Move group down"><Icon.down /></button>
+      <button className={'lbtn' + (visible ? '' : ' active')} onClick={setAll({ visible: !visible })} title={visible ? 'Hide group' : 'Show group'} aria-label={visible ? 'Hide group' : 'Show group'}>{visible ? <Icon.eye /> : <Icon.eyeOff />}</button>
+      <button className={'lbtn' + (locked ? ' active' : '')} onClick={setAll({ locked: !locked })} title={locked ? 'Unlock group' : 'Lock group'} aria-label={locked ? 'Unlock group' : 'Lock group'}>{locked ? <Icon.lock /> : <Icon.unlock />}</button>
     </div>
   )
 }
@@ -84,34 +145,107 @@ function LayerRow({ l, i, count, selected }: { l: Layer; i: number; count: numbe
 function LayerList() {
   const layers = useStore(s => s.doc.layers)
   const sel = useStore(s => s.sel)
-  if (!layers.length) return <div className="empty-note"><b>No layers</b>Text layers you add show up here.</div>
-  return <>{layers.map((l, i) => <LayerRow key={l.id} l={l} i={i} count={layers.length} selected={l.id === sel} />)}</>
+  const [closed, setClosed] = useState<Set<string>>(new Set())
+  if (!layers.length) return <div className="empty-note"><b>No layers</b>Text, images and frames you add show up here.</div>
+  const rows: React.ReactNode[] = []
+  // walk the list unit by unit: a group (header + members) or a single layer
+  const units: Layer[][] = []
+  for (const l of layers) {
+    const prev = units.at(-1)
+    if (l.group && prev?.[0].group === l.group) prev.push(l)
+    else units.push([l])
+  }
+  units.forEach((u, ui) => {
+    const g = u[0].group
+    const first = ui === 0, last = ui === units.length - 1
+    if (!g) { rows.push(<LayerRow key={u[0].id} l={u[0]} canUp={!first} canDown={!last} selected={sel.includes(u[0].id)} />); return }
+    const open = !closed.has(g)
+    rows.push(<GroupRow key={g} group={g} members={u} first={first} last={last} open={open}
+      onToggle={() => setClosed(c => { const n = new Set(c); if (n.has(g)) n.delete(g); else n.add(g); return n })} />)
+    if (open) u.forEach((l, i) => rows.push(<LayerRow key={l.id} l={l} canUp={i > 0} canDown={i < u.length - 1} selected={sel.includes(l.id)} />))
+  })
+  return <>{rows}</>
 }
 
+function TemplateCard({ t }: { t: TemplateItem }) {
+  const [renaming, setRenaming] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+  useEffect(() => {
+    if (!confirm) return
+    const id = setTimeout(() => setConfirm(false), 3000)
+    return () => clearTimeout(id)
+  }, [confirm])
+  return (
+    <div className="tcard">
+      <button className="tthumb" onClick={() => insertTemplate(t.id)} title="Add to the canvas">
+        <img src={t.thumbUrl} alt="" />
+      </button>
+      <div className="tmeta">
+        {renaming ? (
+          <input className="in" autoFocus defaultValue={t.name} onFocus={e => e.target.select()} aria-label="Template name"
+            onBlur={e => { void renameTemplate(t.id, e.target.value); setRenaming(false) }}
+            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setRenaming(false) }} />
+        ) : <b onDoubleClick={() => setRenaming(true)} title="Double-click to rename">{t.name}</b>}
+        <span>{t.count} layer{t.count > 1 ? 's' : ''} · {Math.round(t.w)}×{Math.round(t.h)}</span>
+      </div>
+      <button className={'lbtn tdel' + (confirm ? ' armed' : '')} onClick={() => (confirm ? void deleteTemplate(t.id) : setConfirm(true))}
+        title={confirm ? 'Click again to delete' : 'Delete template'} aria-label={confirm ? 'Confirm delete' : 'Delete template'}>
+        {confirm ? 'Delete?' : <Icon.trash />}
+      </button>
+    </div>
+  )
+}
+
+function TemplateList() {
+  const { items, loaded } = useTemplates()
+  const sel = useStore(s => s.sel)
+  useEffect(() => { void loadTemplates() }, [])
+  return (
+    <>
+      <button className="btn wide" disabled={!sel.length} onClick={() => saveTemplate(sel)} title="Saves the selected layers with their images and fonts">
+        <Icon.template />Save selection as template
+      </button>
+      {!loaded ? <p className="help">Loading…</p> : !items.length ? (
+        <div className="empty-note"><b>No templates yet</b>Select some layers (or a group) and save them. Templates keep their frames, images and fonts, and are stored on this device.</div>
+      ) : <div className="tgrid">{items.map(t => <TemplateCard key={t.id} t={t} />)}</div>}
+    </>
+  )
+}
+
+type Tab = 'replace' | 'layers' | 'templates'
+const TABS: [Tab, string][] = [['replace', 'Replace'], ['layers', 'Layers'], ['templates', 'Templates']]
+
 export function LeftPanel() {
-  const [tab, setTab] = useState<'replace' | 'layers'>('replace')
-  const count = useStore(s => s.doc.layers.filter(l => l.kind === 'text').length)
+  const [tab, setTab] = useState<Tab>('replace')
+  const count = useStore(s => s.doc.layers.filter(l => l.kind !== 'image').length)
   const hasBg = useStore(s => !!s.bg)
   const tool = useStore(s => s.tool)
   const { addTextLayer, setTool, showToast } = useStore.getState()
   return (
     <aside className="side left">
       <div className="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'replace'} className={'tab' + (tab === 'replace' ? ' on' : '')} onClick={() => setTab('replace')}>Replace</button>
-        <button role="tab" aria-selected={tab === 'layers'} className={'tab' + (tab === 'layers' ? ' on' : '')} onClick={() => setTab('layers')}>Layers</button>
+        {TABS.map(([t, label]) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}>{label}</button>
+        ))}
       </div>
       <div className="scroll">
         {tab === 'replace' ? (
           <div className="pane">
-            <div className="pane-head"><span className="eyebrow">Live text</span>{count > 0 && <span className="rmeta">{count} fields</span>}</div>
-            <p className="help">Type new values here. The layout stays where you placed it.</p>
+            <div className="pane-head"><span className="eyebrow">Live fields</span>{count > 0 && <span className="rmeta">{count} fields</span>}</div>
+            <p className="help">Type new text or swap frame images here. The layout stays where you placed it.</p>
             <ReplaceList />
+          </div>
+        ) : tab === 'layers' ? (
+          <div className="pane">
+            <div className="pane-head"><span className="eyebrow">Layers</span><span className="rmeta">Top layer first</span></div>
+            <p className="help">Double-click a name to rename it. <kbd>Shift</kbd> click to pick several, then <kbd>Ctrl G</kbd> to group.</p>
+            <LayerList />
           </div>
         ) : (
           <div className="pane">
-            <div className="pane-head"><span className="eyebrow">Layers</span><span className="rmeta">Top layer first</span></div>
-            <p className="help">Double-click a name to rename it.</p>
-            <LayerList />
+            <div className="pane-head"><span className="eyebrow">Templates</span><span className="rmeta">On this device</span></div>
+            <p className="help">Click a template to add it to the canvas.</p>
+            <TemplateList />
           </div>
         )}
       </div>
@@ -124,8 +258,11 @@ export function LeftPanel() {
           onClick={() => setTool(tool === 'text' ? 'select' : 'text')}>
           <Icon.text />Draw box <kbd>T</kbd>
         </button>
-        <button className="btn wide" disabled={!hasBg} title="Add a logo, badge or decoration on top of the overlay (or drop / paste an image)" onClick={pickAndAddImage}>
-          <Icon.image />Add image element
+        <button className="btn" disabled={!hasBg} title="Add a logo, badge or decoration on top of the overlay (or drop / paste an image)" onClick={pickAndAddImage}>
+          <Icon.image />Add image
+        </button>
+        <button className="btn" disabled={!hasBg} title="A shaped slot: drop a photo on it and it fits the shape" onClick={addFrame}>
+          <Icon.frame />Add frame
         </button>
       </div>
     </aside>

@@ -43,3 +43,12 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 export const readAutosave = () => tx<AutosaveData | undefined>('readonly', s => s.get(KEY))
 export const writeAutosave = (d: AutosaveData) => tx('readwrite', s => s.put(d, KEY))
 export const clearAutosave = () => tx('readwrite', s => s.delete(KEY))
+
+/* ---------- prefixed records (templates…) in the same store ---------- */
+
+const range = (prefix: string) => IDBKeyRange.bound(prefix, prefix + '￿')
+
+export const getAllWithPrefix = <T>(prefix: string) => tx<T[]>('readonly', s => s.getAll(range(prefix)))
+export const getRecord = <T>(key: string) => tx<T | undefined>('readonly', s => s.get(key))
+export const putRecord = (key: string, value: unknown) => tx('readwrite', s => s.put(value, key))
+export const deleteRecord = (key: string) => tx('readwrite', s => s.delete(key))

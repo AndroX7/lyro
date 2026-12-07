@@ -1,9 +1,11 @@
-import { useStore, selectedLayer } from '../store'
-import type { Align, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
+import { useStore, selectedGroup, selectedLayer } from '../store'
+import type { Align, FrameLayer, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
 import { Icon } from './icons'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
-import { isAuto, layerX, layerY } from '../lib/geometry'
-import { pickAndAddFont, replaceLayerImage, resetImageSize } from '../lib/actions'
+import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
+import { FRAME_SHAPES } from '../lib/layers'
+import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, resetImageSize } from '../lib/actions'
+import { saveTemplate } from '../lib/templates'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -42,10 +44,11 @@ function CanvasInfo() {
       <div className="insp-head"><span className="title">Canvas</span></div>
       <div className="no-sel">
         <div className="kv"><span>Size</span><span className="mono">{bg ? `${doc.width} × ${doc.height}` : 'None'}</span></div>
-        <div className="kv"><span>Text layers</span><span className="mono">{doc.layers.length}</span></div>
+        <div className="kv"><span>Layers</span><span className="mono">{doc.layers.length}</span></div>
         <div className="kv"><span>Background</span><span className="ellipsis">{bg?.name ?? 'None'}</span></div>
         <div className="tip"><Icon.text /><div><b>No coordinates needed.</b> Pick the Text tool (<kbd>T</kbd>) and drag a box over the spot on your overlay. The box height sets the font size.</div></div>
         <div className="tip"><Icon.image /><div><b>Decorate the frame.</b> Drop a logo, badge or sticker onto the canvas (or use <b>Add image</b>, or paste with <kbd>Ctrl V</kbd>). It becomes a layer you can drag and resize.</div></div>
+        <div className="tip"><Icon.frame /><div><b>Templates.</b> Add a <b>Frame</b> and drop a photo on it: it fits the shape by itself. Select a few layers (<kbd>Shift</kbd> click), group them with <kbd>Ctrl G</kbd> and save the group as a template.</div></div>
         <div className="shortcuts">
           <div className="eyebrow">Shortcuts</div>
           <div>Select / move <kbd>V</kbd></div>
@@ -53,6 +56,9 @@ function CanvasInfo() {
           <div>Edit text in place <kbd>Enter</kbd></div>
           <div>Nudge 1px / 10px <kbd>Arrows / Shift</kbd></div>
           <div>Duplicate <kbd>Ctrl D</kbd></div>
+          <div>Select several <kbd>Shift click</kbd></div>
+          <div>Select all <kbd>Ctrl A</kbd></div>
+          <div>Group / ungroup <kbd>Ctrl G / Ctrl Shift G</kbd></div>
           <div>Delete <kbd>Del</kbd></div>
           <div>Save project <kbd>Ctrl S</kbd></div>
           <div>View result <kbd>Ctrl E</kbd></div>
@@ -63,13 +69,14 @@ function CanvasInfo() {
 }
 
 function InspectorHead({ l }: { l: Layer }) {
-  const { removeLayer, duplicateLayer } = useStore.getState()
+  const { removeLayers, duplicateLayers } = useStore.getState()
   return (
     <div className="insp-head">
       <span className="dot" style={{ background: l.dot }} />
       <span className="title">{l.name}</span>
-      <button className="btn icon ghost" onClick={() => duplicateLayer(l.id)} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
-      <button className="btn icon ghost danger" onClick={() => removeLayer(l.id)} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
+      <button className="btn icon ghost" onClick={() => saveTemplate([l.id])} title="Save as template" aria-label="Save as template"><Icon.template /></button>
+      <button className="btn icon ghost" onClick={() => duplicateLayers([l.id])} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
+      <button className="btn icon ghost danger" onClick={() => removeLayers([l.id])} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
     </div>
   )
 }
@@ -85,7 +92,7 @@ const usePatch = (id: string) => {
 function PositionSection({ l, children }: { l: Layer; children?: React.ReactNode }) {
   const W = useStore(s => s.doc.width), H = useStore(s => s.doc.height)
   const { set, setNow } = usePatch(l.id)
-  const what = l.kind === 'image' ? 'image' : 'text'
+  const what = l.kind === 'text' ? 'text' : l.kind
   return (
     <div className="sec">
       <div className="sec-h">
@@ -149,6 +156,141 @@ function ImageInspector({ l }: { l: ImageLayer }) {
         <div className="aspect-row"><span>Keep proportions</span><Toggle label="Keep proportions" on={l.lockAspect} onClick={() => setNow({ lockAspect: !l.lockAspect })} /></div>
         <p className="help sub">Hold <kbd>Shift</kbd> while resizing to do the opposite.</p>
       </PositionSection>
+    </>
+  )
+}
+
+const SHAPE_LABEL: Record<FrameShape, string> = { circle: 'Circle', rounded: 'Rounded', rect: 'Square', hexagon: 'Hexagon', diamond: 'Diamond' }
+
+function FrameInspector({ l }: { l: FrameLayer }) {
+  const asset = useStore(s => s.assets[l.assetId])
+  const editing = useStore(s => s.editing === l.id)
+  const { set, setNow } = usePatch(l.id)
+  const { commit, setEditing } = useStore.getState()
+  const setW = (w: number) => set(l.lockAspect ? { w, h: Math.max(1, Math.round(w * l.h / l.w)) } : { w })
+  const setH = (h: number) => set(l.lockAspect ? { h, w: Math.max(1, Math.round(h * l.w / l.h)) } : { h })
+  return (
+    <>
+      <InspectorHead l={l} />
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Image in frame</span></div>
+        <div className="img-preview">
+          <div className="thumb">{asset ? <img src={asset.url} alt="" /> : <Icon.image />}</div>
+          <div className="meta">
+            <b>{asset?.name ?? (l.assetId ? 'Missing image' : 'Empty frame')}</b>
+            {asset ? 'Fills the frame. Double-click the frame to move the image inside.' : 'Drop an image on the frame, paste one, or pick a file.'}
+          </div>
+        </div>
+        <div className="mini-btns">
+          <button className="btn" onClick={() => pickAndFillFrame(l.id)}><Icon.image />{asset ? 'Replace…' : 'Choose image…'}</button>
+          {asset && <button className="btn" onClick={() => setNow({ assetId: '' })} title="Empty the frame">Remove</button>}
+        </div>
+        {asset && <>
+          <div className="field">
+            <div className="lbl">Zoom</div>
+            <div className="range-row">
+              <input type="range" min={100} max={400} value={Math.round(l.zoom * 100)} aria-label="Zoom" onChange={e => set({ zoom: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} />
+              <input className="in" type="number" min={100} max={1000} value={Math.round(l.zoom * 100)} aria-label="Zoom percent"
+                onChange={e => set({ zoom: clamp(Number(e.target.value) || 100, 100, 1000) / 100 })} onBlur={commit} />
+            </div>
+          </div>
+          <div className="mini-btns">
+            <button className={'btn' + (editing ? ' primary' : '')} onClick={() => setEditing(editing ? null : l.id)}>{editing ? 'Done moving' : 'Move image'}</button>
+            <button className="btn" onClick={() => setNow({ zoom: 1, panX: 0, panY: 0 })} title="Centre the image and fit it again">Reset fit</button>
+          </div>
+        </>}
+      </div>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Shape</span></div>
+        <div className="seg shapes">
+          {FRAME_SHAPES.map(sh => (
+            <button key={sh} className={l.shape === sh ? 'on' : ''} onClick={() => setNow(sh === 'circle' && l.shape !== 'circle' && l.lockAspect ? { shape: sh, h: l.w } : { shape: sh })} title={SHAPE_LABEL[sh]} aria-label={SHAPE_LABEL[sh]} aria-pressed={l.shape === sh}>
+              <i className={'shape-ico ' + sh} />
+            </button>
+          ))}
+        </div>
+        {l.shape === 'rounded' && (
+          <div className="field">
+            <div className="lbl">Corner radius</div>
+            <NumIn k="R" label="Corner radius" min={0} value={l.radius} onChange={v => set({ radius: clamp(Math.round(v ?? 0), 0, 100000) })} />
+          </div>
+        )}
+        <div className="field">
+          <div className="lbl fx"><span>Border</span><Toggle label="Border" on={l.border} onClick={() => setNow({ border: !l.border })} /></div>
+          {l.border && <div className="grid2 subfx"><Swatch label="Border colour" value={l.borderC} onChange={borderC => set({ borderC })} /><NumIn k="W" label="Border width" min={1} max={500} value={l.borderW} onChange={v => set({ borderW: clamp(v ?? 0, 0, 500) })} /></div>}
+        </div>
+        <div className="field">
+          <div className="lbl">Opacity</div>
+          <div className="range-row">
+            <input type="range" min={0} max={100} value={Math.round(l.opacity * 100)} aria-label="Opacity" onChange={e => set({ opacity: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} />
+            <input className="in" type="number" min={0} max={100} value={Math.round(l.opacity * 100)} aria-label="Opacity percent"
+              onChange={e => set({ opacity: clamp(Number(e.target.value) || 0, 0, 100) / 100 })} onBlur={commit} />
+          </div>
+        </div>
+      </div>
+      <PositionSection l={l}>
+        <div className="field grid2">
+          <div><div className="lbl">Width</div><NumIn k="W" label="Width" min={1} value={l.w} onChange={v => v != null && v >= 1 && setW(Math.round(v))} /></div>
+          <div><div className="lbl">Height</div><NumIn k="H" label="Height" min={1} value={l.h} onChange={v => v != null && v >= 1 && setH(Math.round(v))} /></div>
+        </div>
+        <div className="aspect-row"><span>Keep proportions</span><Toggle label="Keep proportions" on={l.lockAspect} onClick={() => setNow({ lockAspect: !l.lockAspect })} /></div>
+      </PositionSection>
+    </>
+  )
+}
+
+/** Several layers selected, or a whole group. */
+function SelectionInspector({ ids, group }: { ids: string[]; group: string | null }) {
+  const doc = useStore(s => s.doc)
+  const { groupLayers, ungroup, renameGroup, duplicateLayers, removeLayers, putLayers, setLayer, commit } = useStore.getState()
+  const picked = doc.layers.filter(l => ids.includes(l.id))
+  const b = boundsOf(picked, doc.width, doc.height)
+  const locked = picked.every(l => l.locked)
+  const moveTo = (x: number | null, y: number | null) => {
+    const dx = x == null ? 0 : x - b.x, dy = y == null ? 0 : y - b.y
+    putLayers(picked.map(l => ({ ...l, x: layerX(l, doc.width) + dx, y: layerY(l, doc.height) + dy })))
+  }
+  const kinds = { text: 0, image: 0, frame: 0 }
+  for (const l of picked) kinds[l.kind]++
+  const summary = (Object.entries(kinds) as [keyof typeof kinds, number][]).filter(([, n]) => n).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`).join(' · ')
+  return (
+    <>
+      <div className="insp-head">
+        <span className="title">{group ? doc.groups[group] : `${picked.length} layers`}</span>
+        <button className="btn icon ghost" onClick={() => duplicateLayers(ids)} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
+        <button className="btn icon ghost danger" onClick={() => removeLayers(ids)} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
+      </div>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">{group ? 'Group' : 'Selection'}</span><span className="rmeta">{summary}</span></div>
+        {group && (
+          <div className="field">
+            <div className="lbl">Name</div>
+            <input className="in" value={doc.groups[group]} aria-label="Group name" onChange={e => renameGroup(group, e.target.value)}
+              onBlur={e => { if (!e.target.value.trim()) renameGroup(group, 'Group'); commit() }} />
+          </div>
+        )}
+        <div className="mini-btns">
+          {group
+            ? <button className="btn" onClick={() => ungroup(group)} title="Ctrl+Shift+G">Ungroup</button>
+            : <button className="btn primary" onClick={() => groupLayers(ids)} title="Ctrl+G">Group</button>}
+          <button className="btn" onClick={() => saveTemplate(ids)}><Icon.template />Save as template</button>
+        </div>
+        <p className="help sub">{group
+          ? 'Click any of its layers to pick the whole group, double-click to pick just one. Drag the corner to scale everything together.'
+          : 'Grouped layers move, scale and get saved together.'}</p>
+      </div>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Position</span><span className="rmeta">{Math.round(b.w)} × {Math.round(b.h)}</span></div>
+        <div className="field grid2">
+          <div><div className="lbl">X</div><NumIn k="X" label="X" value={Math.round(b.x)} onChange={v => v != null && moveTo(Math.round(v), null)} /></div>
+          <div><div className="lbl">Y</div><NumIn k="Y" label="Y" value={Math.round(b.y)} onChange={v => v != null && moveTo(null, Math.round(v))} /></div>
+        </div>
+        <div className="mini-btns">
+          <button className="btn" onClick={() => { moveTo(Math.round((doc.width - b.w) / 2), null); commit() }}>Centre H</button>
+          <button className="btn" onClick={() => { moveTo(null, Math.round((doc.height - b.h) / 2)); commit() }}>Centre V</button>
+          <button className={'btn' + (locked ? ' primary' : '')} onClick={() => { for (const l of picked) setLayer(l.id, { locked: !locked }); commit() }}>{locked ? <><Icon.lock />Locked</> : <><Icon.unlock />Lock</>}</button>
+        </div>
+      </div>
     </>
   )
 }
@@ -248,9 +390,17 @@ function TextInspector({ l }: { l: TextLayer }) {
 
 export function Inspector() {
   const l = useStore(selectedLayer)
+  const sel = useStore(s => s.sel)
+  const group = useStore(selectedGroup)
+  let body
+  if (sel.length > 1) body = <SelectionInspector ids={sel} group={group} />
+  else if (!l) body = <CanvasInfo />
+  else if (l.kind === 'image') body = <ImageInspector key={l.id} l={l} />
+  else if (l.kind === 'frame') body = <FrameInspector key={l.id} l={l} />
+  else body = <TextInspector key={l.id} l={l} />
   return (
     <aside className="side right">
-      <div className="scroll">{!l ? <CanvasInfo /> : l.kind === 'image' ? <ImageInspector key={l.id} l={l} /> : <TextInspector key={l.id} l={l} />}</div>
+      <div className="scroll">{body}</div>
     </aside>
   )
 }

@@ -1,12 +1,12 @@
 import { create } from 'zustand'
-import type { Asset, Background, CustomFont, Doc, ExportFormat, ImageLayer, Layer, LayerPatch, TextLayer, Tool } from './types'
-import { cloneLayer, newImageLayer, newTextLayer } from './lib/layers'
+import type { Asset, Background, CustomFont, Doc, ExportFormat, FrameLayer, ImageLayer, Layer, LayerPatch, TextLayer, Tool } from './types'
+import { cloneLayer, layerUnits, newFrameLayer, newImageLayer, newTextLayer, tidyGroups, uid } from './lib/layers'
 import { layerX, layerY } from './lib/geometry'
 import { disposeBackground, isAnimated } from './lib/background'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
-export const emptyDoc = (): Doc => ({ name: 'Untitled overlay', width: 1920, height: 1080, layers: [] })
+export const emptyDoc = (): Doc => ({ name: 'Untitled overlay', width: 1920, height: 1080, layers: [], groups: {} })
 
 interface State {
   doc: Doc
@@ -14,7 +14,9 @@ interface State {
   /** image binaries for image layers, keyed by assetId (not part of undo history) */
   assets: Record<string, Asset>
   fonts: CustomFont[]
-  sel: string | null
+  /** selected layer ids (a selected group = all of its members) */
+  sel: string[]
+  /** text layer being typed in, or frame whose image is being repositioned */
   editing: string | null
   tool: Tool
   zoom: number | null
@@ -36,13 +38,17 @@ interface State {
   lastSnap: string
 
   setLayer: (id: string, patch: LayerPatch) => void
+  /** replace layers by id (no commit) */
+  putLayers: (layers: Layer[]) => void
   setDocName: (name: string) => void
   commit: () => void
   undo: () => void
   redo: () => void
   resetHistory: () => void
 
-  select: (id: string | null) => void
+  select: (ids: string | string[] | null) => void
+  /** add the ids to the selection, or remove them if they are all selected already */
+  toggleSelect: (ids: string[]) => void
   setEditing: (id: string | null) => void
   setTool: (t: Tool) => void
   setZoom: (z: number | null) => void
@@ -59,11 +65,20 @@ interface State {
   addTextLayer: (patch?: Partial<TextLayer>) => TextLayer
   /** `center`: drop point the image should be centred on */
   addImageLayer: (asset: Asset, center?: { x: number; y: number }) => ImageLayer
+  addFrameLayer: (patch?: Partial<FrameLayer>) => FrameLayer
+  /** put layers (and their groups) on top of the stack and select them */
+  insertLayers: (layers: Layer[], groups: Record<string, string>) => void
   addAsset: (asset: Asset) => void
-  removeLayer: (id: string) => void
-  duplicateLayer: (id: string) => void
+  removeLayers: (ids: string[]) => void
+  duplicateLayers: (ids: string[]) => void
+  /** move a layer up/down; inside a group it stays inside, otherwise it jumps over whole groups */
   moveLayer: (id: string, dir: -1 | 1) => void
-  nudge: (id: string, dx: number, dy: number) => void
+  moveGroup: (group: string, dir: -1 | 1) => void
+  nudge: (ids: string[], dx: number, dy: number) => void
+  /** group the layers (they are moved next to each other, at the top-most one's place); returns the group id */
+  groupLayers: (ids: string[], name?: string) => string | null
+  ungroup: (group: string) => void
+  renameGroup: (group: string, name: string) => void
 
   setBackground: (bg: Background | null) => void
   setFonts: (fonts: CustomFont[]) => void
@@ -73,13 +88,25 @@ interface State {
 
 const snap = (d: Doc) => JSON.stringify(d)
 const mapLayers = (doc: Doc, fn: (l: Layer) => Layer): Doc => ({ ...doc, layers: doc.layers.map(fn) })
+const keepSel = (doc: Doc, sel: string[]) => sel.filter(id => doc.layers.some(l => l.id === id))
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every(id => b.includes(id))
+
+/** Swap the unit holding index `i` with the neighbouring unit in direction `dir`. */
+function swapUnit(layers: Layer[], i: number, dir: -1 | 1): Layer[] {
+  const units = layerUnits(layers)
+  const u = units.findIndex(([a, b]) => i >= a && i < b)
+  const v = u + dir
+  if (u < 0 || v < 0 || v >= units.length) return layers
+  const [first, second] = dir < 0 ? [units[u], units[v]] : [units[v], units[u]]
+  return [...layers.slice(0, Math.min(first[0], second[0])), ...layers.slice(first[0], first[1]), ...layers.slice(second[0], second[1]), ...layers.slice(Math.max(first[1], second[1]))]
+}
 
 export const useStore = create<State>((set, get) => ({
   doc: emptyDoc(),
   bg: null,
   assets: {},
   fonts: [],
-  sel: null,
+  sel: [],
   editing: null,
   tool: 'select',
   zoom: null,
@@ -98,6 +125,10 @@ export const useStore = create<State>((set, get) => ({
   lastSnap: snap(emptyDoc()),
 
   setLayer: (id, patch) => set(s => ({ doc: mapLayers(s.doc, l => (l.id === id ? ({ ...l, ...patch } as Layer) : l)) })),
+  putLayers: layers => {
+    const byId = new Map(layers.map(l => [l.id, l]))
+    set(s => ({ doc: mapLayers(s.doc, l => byId.get(l.id) ?? l) }))
+  },
   setDocName: name => set(s => ({ doc: { ...s.doc, name } })),
 
   commit: () => {
@@ -114,7 +145,7 @@ export const useStore = create<State>((set, get) => ({
     const doc: Doc = JSON.parse(prev)
     set({
       doc, past: s.past.slice(0, -1), future: [s.lastSnap, ...s.future], lastSnap: prev, editing: null,
-      sel: doc.layers.some(l => l.id === s.sel) ? s.sel : null,
+      sel: keepSel(doc, s.sel),
     })
   },
   redo: () => {
@@ -124,12 +155,20 @@ export const useStore = create<State>((set, get) => ({
     const doc: Doc = JSON.parse(next)
     set({
       doc, past: [...s.past, s.lastSnap], future: s.future.slice(1), lastSnap: next, editing: null,
-      sel: doc.layers.some(l => l.id === s.sel) ? s.sel : null,
+      sel: keepSel(doc, s.sel),
     })
   },
   resetHistory: () => set(s => ({ past: [], future: [], lastSnap: snap(s.doc) })),
 
-  select: id => set(s => (s.sel === id ? s : { sel: id, editing: s.editing === id ? s.editing : null })),
+  select: ids => set(s => {
+    const sel = ids == null ? [] : typeof ids === 'string' ? [ids] : ids
+    if (sameIds(sel, s.sel)) return s
+    return { sel, editing: s.editing && sel.length === 1 && sel[0] === s.editing ? s.editing : null }
+  }),
+  toggleSelect: ids => set(s => ({
+    sel: ids.every(id => s.sel.includes(id)) ? s.sel.filter(id => !ids.includes(id)) : [...s.sel, ...ids.filter(id => !s.sel.includes(id))],
+    editing: null,
+  })),
   setEditing: id => set({ editing: id }),
   setTool: tool => set({ tool }),
   setZoom: zoom => set({ zoom }),
@@ -139,7 +178,7 @@ export const useStore = create<State>((set, get) => ({
   setPlaying: playing => set({ playing }),
   setResetOpen: resetOpen => set({ resetOpen, editing: null }),
   clearLayers: () => {
-    set(s => ({ doc: { ...s.doc, layers: [] }, sel: null, editing: null, tool: 'select' }))
+    set(s => ({ doc: { ...s.doc, layers: [], groups: {} }, sel: [], editing: null, tool: 'select' }))
     get().commit()
   },
   setExportFormat: exportFormat => set({ exportFormat }),
@@ -148,7 +187,7 @@ export const useStore = create<State>((set, get) => ({
   addTextLayer: patch => {
     const s = get()
     const l = newTextLayer(patch ?? {}, s.doc.layers.length)
-    set({ doc: { ...s.doc, layers: [l, ...s.doc.layers] }, sel: l.id })
+    set({ doc: { ...s.doc, layers: [l, ...s.doc.layers] }, sel: [l.id] })
     get().commit()
     return l
   },
@@ -164,40 +203,101 @@ export const useStore = create<State>((set, get) => ({
       assetId: asset.id,
     }, s.doc.layers.length)
     if (center) { l.x = Math.round(center.x - l.w / 2); l.y = Math.round(center.y - l.h / 2) }
-    set({ doc: { ...s.doc, layers: [l, ...s.doc.layers] }, sel: l.id, tool: 'select' })
+    set({ doc: { ...s.doc, layers: [l, ...s.doc.layers] }, sel: [l.id], tool: 'select' })
     get().commit()
     return l
   },
-  addAsset: asset => set(s => ({ assets: { ...s.assets, [asset.id]: asset } })),
-  removeLayer: id => {
-    set(s => ({ doc: { ...s.doc, layers: s.doc.layers.filter(l => l.id !== id) }, sel: s.sel === id ? null : s.sel, editing: null }))
+  addFrameLayer: patch => {
+    const s = get()
+    const side = Math.round(Math.min(s.doc.width, s.doc.height) / 3)
+    const l = newFrameLayer({ w: side, h: side, ...patch }, s.doc.layers.length)
+    set({ doc: { ...s.doc, layers: [l, ...s.doc.layers] }, sel: [l.id], tool: 'select' })
+    get().commit()
+    return l
+  },
+  insertLayers: (layers, groups) => {
+    set(s => ({ doc: tidyGroups({ ...s.doc, layers: [...layers, ...s.doc.layers], groups: { ...s.doc.groups, ...groups } }), sel: layers.map(l => l.id), editing: null, tool: 'select' }))
     get().commit()
   },
-  duplicateLayer: id => {
+  addAsset: asset => set(s => ({ assets: { ...s.assets, [asset.id]: asset } })),
+  removeLayers: ids => {
+    set(s => ({ doc: tidyGroups({ ...s.doc, layers: s.doc.layers.filter(l => !ids.includes(l.id)) }), sel: s.sel.filter(id => !ids.includes(id)), editing: null }))
+    get().commit()
+  },
+  duplicateLayers: ids => {
     const s = get()
-    const i = s.doc.layers.findIndex(l => l.id === id)
-    if (i < 0) return
-    const l = s.doc.layers[i]
-    const c = cloneLayer(l, { name: `${l.name} copy`, x: layerX(l, s.doc.width) + 24, y: layerY(l, s.doc.height) + 24, locked: false })
+    const { width: W, height: H } = s.doc
+    const picked = s.doc.layers.filter(l => ids.includes(l.id))
+    if (!picked.length) return
+    // a whole group copied gets a group of its own; a single member copy stays in its group
+    const whole = new Set(Object.keys(s.doc.groups).filter(g => s.doc.layers.every(l => l.group !== g || ids.includes(l.id))))
+    const newGroup = new Map([...whole].map(g => [g, uid('G')]))
+    const groups = { ...s.doc.groups }
+    for (const [g, n] of newGroup) groups[n] = `${s.doc.groups[g]} copy`
+    const copies = picked.map(l => cloneLayer(l, {
+      name: picked.length === 1 ? `${l.name} copy` : l.name, x: layerX(l, W) + 24, y: layerY(l, H) + 24, locked: false,
+      // a lone copy stays in its group; copied parts of a group become loose layers
+      group: (l.group && newGroup.get(l.group)) || (picked.length === 1 ? l.group : null),
+    }))
+    // copies go right above the top-most original (a lone copy inside its group, otherwise above that whole unit)
+    const at = s.doc.layers.findIndex(l => ids.includes(l.id))
     const layers = [...s.doc.layers]
-    layers.splice(i, 0, c)
-    set({ doc: { ...s.doc, layers }, sel: c.id })
+    layers.splice(picked.length === 1 ? at : layerUnits(layers).find(([a, b]) => at >= a && at < b)![0], 0, ...copies)
+    set({ doc: tidyGroups({ ...s.doc, layers, groups }), sel: copies.map(c => c.id), editing: null })
     get().commit()
   },
   moveLayer: (id, dir) => {
     const s = get()
-    const i = s.doc.layers.findIndex(l => l.id === id)
-    const j = i + dir
-    if (i < 0 || j < 0 || j >= s.doc.layers.length) return
-    const layers = [...s.doc.layers];
-    [layers[i], layers[j]] = [layers[j], layers[i]]
-    set({ doc: { ...s.doc, layers } })
+    const layers = s.doc.layers
+    const i = layers.findIndex(l => l.id === id)
+    if (i < 0) return
+    const g = layers[i].group
+    let next: Layer[]
+    if (g) {
+      const j = i + dir
+      if (j < 0 || j >= layers.length || layers[j].group !== g) return
+      next = [...layers];
+      [next[i], next[j]] = [next[j], next[i]]
+    } else next = swapUnit(layers, i, dir)
+    if (next === layers) return
+    set({ doc: { ...s.doc, layers: next } })
     get().commit()
   },
-  nudge: (id, dx, dy) => {
-    const { doc } = get()
-    set({ doc: mapLayers(doc, l => (l.id === id && !l.locked ? { ...l, x: layerX(l, doc.width) + dx, y: layerY(l, doc.height) + dy } : l)) })
+  moveGroup: (group, dir) => {
+    const s = get()
+    const i = s.doc.layers.findIndex(l => l.group === group)
+    const next = i < 0 ? s.doc.layers : swapUnit(s.doc.layers, i, dir)
+    if (next === s.doc.layers) return
+    set({ doc: { ...s.doc, layers: next } })
+    get().commit()
   },
+  nudge: (ids, dx, dy) => {
+    const { doc } = get()
+    set({ doc: mapLayers(doc, l => (ids.includes(l.id) && !l.locked ? { ...l, x: layerX(l, doc.width) + dx, y: layerY(l, doc.height) + dy } : l)) })
+  },
+  groupLayers: (ids, name) => {
+    const s = get()
+    const picked = s.doc.layers.filter(l => ids.includes(l.id))
+    if (picked.length < 2) return null
+    const g = uid('G')
+    const at = s.doc.layers.findIndex(l => ids.includes(l.id))
+    const rest = s.doc.layers.filter(l => !ids.includes(l.id))
+    // where the top-most picked layer was, counted in the remaining list
+    const pos = s.doc.layers.slice(0, at).filter(l => !ids.includes(l.id)).length
+    // never land inside another group's block
+    const unit = layerUnits(rest).find(([a, b]) => pos > a && pos < b)
+    const insertAt = unit ? unit[0] : pos
+    const members = picked.map(l => ({ ...l, group: g }))
+    const n = Object.keys(s.doc.groups).length + 1
+    set({ doc: tidyGroups({ ...s.doc, layers: [...rest.slice(0, insertAt), ...members, ...rest.slice(insertAt)], groups: { ...s.doc.groups, [g]: name || `Group ${n}` } }), sel: members.map(l => l.id) })
+    get().commit()
+    return g
+  },
+  ungroup: group => {
+    set(s => ({ doc: tidyGroups(mapLayers(s.doc, l => (l.group === group ? { ...l, group: null } : l))) }))
+    get().commit()
+  },
+  renameGroup: (group, name) => set(s => ({ doc: { ...s.doc, groups: { ...s.doc.groups, [group]: name } } })),
 
   setBackground: bg => {
     const prev = get().bg
@@ -213,10 +313,22 @@ export const useStore = create<State>((set, get) => ({
     const prev = get()
     if (prev.bg && prev.bg !== bg) disposeBackground(prev.bg)
     for (const a of Object.values(prev.assets)) if (assets[a.id]?.url !== a.url) URL.revokeObjectURL(a.url)
-    set({ doc, bg, fonts, assets, sel: null, editing: null, zoom: null, tool: 'select', playhead: 0, playing: isAnimated(bg), exportFormat: isAnimated(bg) ? 'mp4' : 'png' })
+    set({ doc, bg, fonts, assets, sel: [], editing: null, zoom: null, tool: 'select', playhead: 0, playing: isAnimated(bg), exportFormat: isAnimated(bg) ? 'mp4' : 'png' })
     get().resetHistory()
   },
   showToast: msg => set({ toast: { msg, id: Date.now() } }),
 }))
 
-export const selectedLayer = (s: State) => s.doc.layers.find(l => l.id === s.sel) ?? null
+/** the selected layer when exactly one is selected */
+export const selectedLayer = (s: Pick<State, 'doc' | 'sel'>) => (s.sel.length === 1 ? s.doc.layers.find(l => l.id === s.sel[0]) ?? null : null)
+
+/** ids of a whole group */
+export const groupMembers = (doc: Doc, group: string) => doc.layers.filter(l => l.group === group).map(l => l.id)
+
+/** the group that is selected as a whole, if the selection is exactly one group */
+export function selectedGroup(s: Pick<State, 'doc' | 'sel'>): string | null {
+  const first = s.doc.layers.find(l => l.id === s.sel[0])
+  const g = first?.group
+  if (!g || s.sel.length < 2) return null
+  return sameIds(s.sel, groupMembers(s.doc, g)) ? g : null
+}

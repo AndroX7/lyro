@@ -1,7 +1,7 @@
-import { emptyDoc, useStore } from '../store'
+import { emptyDoc, selectedLayer, useStore } from '../store'
 import type { Asset, CustomFont, ExportFormat, ResetMode } from '../types'
 import { BACKGROUND_ACCEPT, BACKGROUND_TYPES, STATIC_TYPES, createFrameReader, isAnimated, loadBackground, sniffType, type Background } from './background'
-import { newTextLayer, uid } from './layers'
+import { layerAssetId, newTextLayer, tidyGroups, uid } from './layers'
 import { canvasToBlob, downloadBlob, loadImage, pickFile, slug } from './files'
 import { ensureFonts, fontFamilyFromFile, registerCustomFont } from './fonts'
 import { drawScene } from './render'
@@ -20,7 +20,7 @@ const errMsg = (e: unknown, fallback: string) => (e instanceof ProjectError || e
 
 const makeBackground = (blob: Blob, name: string): Promise<Background> => loadBackground(blob, name)
 
-async function makeAsset(blob: Blob, name: string, id = uid('A')): Promise<Asset> {
+export async function makeAsset(blob: Blob, name: string, id = uid('A')): Promise<Asset> {
   const { img, url } = await loadImage(blob)
   if (!img.naturalWidth || img.naturalWidth > MAX_SIDE || img.naturalHeight > MAX_SIDE) {
     URL.revokeObjectURL(url)
@@ -90,6 +90,34 @@ export function resetImageSize(layerId: string) {
   s.commit()
 }
 
+/** Put an image into a frame: it is scaled to cover the frame, centred. */
+export async function fillFrame(layerId: string, file: Blob, name: string) {
+  if (!STATIC_TYPES.includes(sniffType(file, name))) return toast('Frames take a PNG, JPG or WebP image.')
+  try {
+    const asset = await makeAsset(file, name)
+    const s = useStore.getState()
+    const l = s.doc.layers.find(x => x.id === layerId)
+    if (!l || l.kind !== 'frame') return
+    s.addAsset(asset)
+    s.setLayer(l.id, { assetId: asset.id, zoom: 1, panX: 0, panY: 0 })
+    s.commit()
+    s.select(l.id)
+    toast('Image placed in the frame. Double-click it to move the image inside.')
+  } catch (e) {
+    toast(errMsg(e, 'That image could not be read.'))
+  }
+}
+
+export async function pickAndFillFrame(layerId: string) {
+  const f = await pickFile(IMAGE_ACCEPT)
+  if (f) await fillFrame(layerId, f, f.name)
+}
+
+export function addFrame() {
+  useStore.getState().addFrameLayer()
+  toast('Frame added. Drop an image on it, or double-click it to pick one.')
+}
+
 export async function importBackground(file: Blob, name: string) {
   if (!BACKGROUND_TYPES.includes(sniffType(file, name))) return toast('Use a PNG, JPG, WebP, GIF or MP4 file.')
   try {
@@ -104,7 +132,8 @@ export async function importBackground(file: Blob, name: string) {
 }
 
 /** Route any dropped/picked file to the right importer. Images become elements unless `asBackground`. */
-export async function openAnyFile(file: File, opts: { asBackground?: boolean; at?: { x: number; y: number } } = {}) {
+export async function openAnyFile(file: File, opts: { asBackground?: boolean; at?: { x: number; y: number }; frame?: string } = {}) {
+  if (opts.frame && STATIC_TYPES.includes(sniffType(file))) return fillFrame(opts.frame, file, file.name)
   if (BACKGROUND_TYPES.includes(sniffType(file))) {
     return opts.asBackground || !useStore.getState().bg ? importBackground(file, file.name) : addImageElement(file, file.name, opts.at)
   }
@@ -119,8 +148,8 @@ export async function openProject(file: Blob) {
     if (p.layoutOnly) {
       // Layout-only template: keep the current image, apply the text layers.
       const doc = s.bg ? { ...p.doc, width: s.doc.width, height: s.doc.height } : p.doc
-      // keep the image elements already in this project
-      useStore.setState({ doc: { ...doc, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind === 'image')] }, sel: null, editing: null })
+      // keep the image elements and frames already in this project
+      useStore.setState({ doc: tidyGroups({ ...doc, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups }), sel: [], editing: null })
       s.commit()
       return toast(`Loaded ${doc.layers.length} text layers from the template.`)
     }
@@ -179,7 +208,7 @@ export async function addCustomFont(file: File) {
     await registerCustomFont(font)
     const s = useStore.getState()
     s.setFonts([...s.fonts.filter(f => f.family !== font.family), font])
-    const sel = s.doc.layers.find(l => l.id === s.sel)
+    const sel = selectedLayer(s)
     if (sel?.kind === 'text') { s.setLayer(sel.id, { font: font.family, weight: 400 }); s.commit() }
     toast(`Font "${font.family}" added.`)
   } catch {
@@ -197,7 +226,7 @@ export async function loadSample() {
     const blob = await sampleOverlay()
     const bg = await makeBackground(blob, 'sample-scoreboard.png')
     const layers = SAMPLE_LAYERS.map((p, i) => newTextLayer(p, i))
-    useStore.getState().replaceProject({ name: 'Sample scoreboard', width: 1920, height: 1080, layers }, bg, useStore.getState().fonts, {})
+    useStore.getState().replaceProject({ name: 'Sample scoreboard', width: 1920, height: 1080, layers, groups: {} }, bg, useStore.getState().fonts, {})
     toast('Sample loaded. Try dragging the text around.')
   } catch (e) {
     toast(errMsg(e, 'Could not load the sample.'))
@@ -281,7 +310,7 @@ export function startAutosave() {
     useStore.setState({ save: 'saving' })
     try {
       // only keep images still referenced by a layer
-      const used = new Set(doc.layers.map(l => (l.kind === 'image' ? l.assetId : '')))
+      const used = new Set(doc.layers.map(layerAssetId))
       await writeAutosave({ version: 1, doc, background: bg && { blob: bg.blob, name: bg.name }, fonts, assets: storedAssets(assets).filter(a => used.has(a.id)), savedAt: Date.now() })
       useStore.setState({ save: 'saved' })
     } catch {

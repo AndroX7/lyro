@@ -1,16 +1,16 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { CustomFont, Doc } from '../types'
-import { normalizeLayer } from './layers'
+import { layerAssetId, normalizeLayer, tidyGroups } from './layers'
 
 /**
  * .lyro project file = zip containing:
  *   project.json      manifest + layout
  *   background.<ext>  the overlay image (optional)
  *   fonts/<file>      custom fonts used by the project
- *   assets/<id>.<ext> images used by image layers (v2+)
+ *   assets/<id>.<ext> images used by image layers (v2+) and frames (v3+)
  */
 
-export const PROJECT_VERSION = 2
+export const PROJECT_VERSION = 3
 export const PROJECT_EXT = '.lyro'
 const MAX_SIDE = 16384
 
@@ -42,7 +42,7 @@ const extFor = (type: string) =>
 export async function packProject(doc: Doc, background: { blob: Blob; name: string } | null, fonts: CustomFont[], assets: StoredAsset[]): Promise<Blob> {
   const used = new Set(doc.layers.map(l => (l.kind === 'text' ? l.font : '')))
   const keptFonts = fonts.filter(f => used.has(f.family))
-  const usedAssets = new Set(doc.layers.map(l => (l.kind === 'image' ? l.assetId : '')))
+  const usedAssets = new Set(doc.layers.map(layerAssetId))
   const keptAssets = assets.filter(a => usedAssets.has(a.id))
   const files: Zippable = {}
   const manifest: Manifest = {
@@ -66,12 +66,17 @@ export function normalizeDoc(raw: unknown): Doc {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const side = (v: unknown) => (typeof v === 'number' && v >= 1 && v <= MAX_SIDE ? Math.round(v) : 1920)
   const layers = Array.isArray(r.layers) ? r.layers.map((l, i) => normalizeLayer(l, i)) : []
-  return {
+  const groups: Record<string, string> = {}
+  if (r.groups && typeof r.groups === 'object') {
+    for (const [g, n] of Object.entries(r.groups)) if (typeof n === 'string') groups[g] = n
+  }
+  return tidyGroups({
     name: typeof r.name === 'string' && r.name.trim() ? r.name : 'Untitled overlay',
     width: side(r.width),
     height: r.height == null ? 1080 : side(r.height),
     layers,
-  }
+    groups,
+  })
 }
 
 export async function unpackProject(file: Blob): Promise<LoadedProject> {
@@ -86,7 +91,7 @@ export async function unpackProject(file: Blob): Promise<LoadedProject> {
     if (!j || typeof j !== 'object' || !Array.isArray(j.layers)) throw new ProjectError('This file is not a Lyro project or template.')
     const doc = normalizeDoc(j)
     // a layout-only template has no image binaries, so drop image layers
-    return { doc: { ...doc, layers: doc.layers.filter(l => l.kind === 'text') }, background: null, fonts: [], assets: [], layoutOnly: true }
+    return { doc: tidyGroups({ ...doc, layers: doc.layers.filter(l => l.kind === 'text') }), background: null, fonts: [], assets: [], layoutOnly: true }
   }
 
   let entries: Record<string, Uint8Array>

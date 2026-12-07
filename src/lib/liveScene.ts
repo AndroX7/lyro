@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { useStore } from '../store'
 import { sniffType } from './background'
 import { slug } from './files'
+import { layerAssetId } from './layers'
 import { userId } from './live'
 import type { Scene, SceneFile } from './scene'
 import { RENDERS_BUCKET, liveChannel, supabase } from './supabase'
@@ -66,7 +67,7 @@ async function publishScene() {
 
   const sceneAssets: Record<string, SceneFile> = {}
   for (const l of doc.layers) {
-    const a = l.kind === 'image' ? assets[l.assetId] : undefined
+    const a = assets[layerAssetId(l)]
     if (a && !sceneAssets[a.id]) sceneAssets[a.id] = { name: a.name, path: await putFile(uid, a.blob, a.blob, a.name, a.blob.type || sniffType(a.blob, a.name)) }
   }
   const families = new Set(doc.layers.map(l => (l.kind === 'text' ? l.font : '')))

@@ -33,5 +33,8 @@ export const Icon = {
   reset: () => <I><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></I>,
   play: () => <I><path d="M7 4v16l13-8z" /></I>,
   pause: () => <I><path d="M8 4v16M16 4v16" /></I>,
+  frame: () => <I><circle cx="12" cy="12" r="8.5" /><path d="m6.5 17.5 4-4 2.5 2.5 2-2 2.5 2.5" /><circle cx="14.5" cy="9.5" r="1.3" /></I>,
+  template: () => <I><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="M17.5 14v7M14 17.5h7" /></I>,
+  group: () => <I><rect x="3" y="3" width="18" height="18" rx="2" strokeDasharray="3 3" /><rect x="7" y="7" width="6" height="6" rx="1" /><rect x="11" y="11" width="6" height="6" rx="1" /></I>,
   warn: () => <I><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></I>,
 }

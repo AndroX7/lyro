@@ -26,13 +26,16 @@ src/
     exportAnim.ts       animated export: GIF (gifenc) or MP4 (WebCodecs H.264 + mp4-muxer)
     gif.ts              GIF frame quantizing: 256 colours, soft edges flattened onto a matte colour
     actions.ts          import/open/save/export flows with error handling
-  components/           TopBar, LeftPanel (Replace/Layers), Stage, Inspector, ResultModal, Toast
+  components/           TopBar, LeftPanel (Replace/Layers/Templates), Stage, Inspector, ResultModal, Toast
 ```
 
 ## Notes
 - Export depends on the overlay: a still image (PNG/JPG/WebP) exports **PNG**; an animated overlay (MP4/WebM/MOV or animated GIF/WebP) exports **MP4 or GIF** at a chosen fps and size. MP4 has no alpha, so transparent areas get a fill colour. MP4 export needs WebCodecs (Chrome/Edge/WebView2).
 - Reset has two modes: *Keep the overlay* (removes layers, undoable) and *Blank canvas* (removes everything incl. the overlay, not undoable). Uploaded fonts stay in both.
-- Layers are either `text` or `image`. Image binaries live in the store's asset library (not in undo history); layers reference them by `assetId`.
+- Layers are `text`, `image` or `frame`. Image binaries live in the store's asset library (not in undo history); layers reference them by `assetId`.
+- **Frames** are shaped slots (circle, rounded, square, hexagon, diamond). A photo dropped or pasted on a frame is scaled to cover it and clipped to the shape; double-click the frame to move the image inside, and use Zoom in the inspector.
+- **Groups:** Shift-click (canvas) or Ctrl/Shift-click (Layers tab) picks several layers, Ctrl+G groups them, Ctrl+Shift+G ungroups. A click picks the whole group, a double-click picks one member, and the corner of the selection box scales everything together. Members always sit next to each other in the layer list (`layer.group` + `doc.groups`).
+- **Templates:** any selection or group can be saved as a template (Templates tab). A template keeps its layers, frame images and custom fonts, and is stored in this browser's IndexedDB (`tpl:<id>` records). Inserting one centres it, scales it down if it doesn't fit, and groups it.
 - Dropping an image: on the canvas → new element at the drop point; on the right strip → replaces the background. Ctrl+V pastes an image as an element.
 - **Live links for OBS:** every finished render (PNG/GIF/MP4) is published to a fixed URL. See *Live links* below.
 - Editing runs locally; autosave lives in the browser's IndexedDB. Only live links talk to a server. Autosave lives in the browser's IndexedDB.

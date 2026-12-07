@@ -17,12 +17,14 @@ function TextList() {
   const layers = useStore(s => s.doc.layers)
   const texts = layers.filter((l): l is TextLayer => l.visible && l.kind === 'text')
   const images = layers.filter(l => l.visible && l.kind === 'image').length
+  const frames = layers.filter(l => l.visible && l.kind === 'frame').length
   return (
     <div>
       <div className="eyebrow">Text in this result</div>
       <ul className="diff">
         {texts.length ? texts.map(l => <li key={l.id}><span>{l.name}</span><b>{l.text.replace(/\n/g, ' ')}</b></li>) : <li>No text layers</li>}
         {images > 0 && <li><span>Image elements</span><b>{images}</b></li>}
+        {frames > 0 && <li><span>Frames</span><b>{frames}</b></li>}
       </ul>
     </div>
   )

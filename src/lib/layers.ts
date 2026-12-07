@@ -1,4 +1,4 @@
-import type { Align, Fill, ImageLayer, Layer, TextLayer } from '../types'
+import type { Align, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
 
 export const DOTS = ['#ff6b3d', '#ffb547', '#4da3ff', '#3ddc97', '#c084fc', '#ff5d8f', '#5eead4']
 
@@ -11,12 +11,21 @@ const TEXT_DEFAULTS: Omit<TextLayer, 'id' | 'name' | 'dot'> = {
   align: 'center', fill: 'solid', c1: '#ffffff', c2: '#ffb547',
   glow: false, glowC: '#ffb547', glowB: 18,
   stroke: false, strokeC: '#000000', strokeW: 3,
-  visible: true, locked: false,
+  visible: true, locked: false, group: null,
 }
 
 const IMAGE_DEFAULTS: Omit<ImageLayer, 'id' | 'name' | 'dot' | 'assetId'> = {
-  kind: 'image', x: null, y: null, w: 200, h: 200, opacity: 1, lockAspect: true, visible: true, locked: false,
+  kind: 'image', x: null, y: null, w: 200, h: 200, opacity: 1, lockAspect: true, visible: true, locked: false, group: null,
 }
+
+const FRAME_DEFAULTS: Omit<FrameLayer, 'id' | 'name' | 'dot'> = {
+  kind: 'frame', x: null, y: null, w: 360, h: 360, shape: 'circle', radius: 48, assetId: '',
+  zoom: 1, panX: 0, panY: 0, opacity: 1, lockAspect: true,
+  border: false, borderC: '#ffffff', borderW: 8,
+  visible: true, locked: false, group: null,
+}
+
+export const FRAME_SHAPES: readonly FrameShape[] = ['circle', 'rounded', 'rect', 'hexagon', 'diamond']
 
 export function newTextLayer(patch: Partial<TextLayer>, index: number): TextLayer {
   return { ...TEXT_DEFAULTS, name: `Text ${index + 1}`, dot: DOTS[index % DOTS.length], ...patch, kind: 'text', id: uid() }
@@ -24,6 +33,10 @@ export function newTextLayer(patch: Partial<TextLayer>, index: number): TextLaye
 
 export function newImageLayer(patch: Partial<ImageLayer> & { assetId: string }, index: number): ImageLayer {
   return { ...IMAGE_DEFAULTS, name: `Image ${index + 1}`, dot: DOTS[index % DOTS.length], ...patch, kind: 'image', id: uid() }
+}
+
+export function newFrameLayer(patch: Partial<FrameLayer>, index: number): FrameLayer {
+  return { ...FRAME_DEFAULTS, name: `Frame ${index + 1}`, dot: DOTS[index % DOTS.length], ...patch, kind: 'frame', id: uid() }
 }
 
 export function cloneLayer<T extends Layer>(l: T, patch: Partial<T>): T {
@@ -46,6 +59,23 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     x: optNum(r.x), y: optNum(r.y),
     visible: bool(r.visible, true), locked: bool(r.locked, false),
     dot: color(r.dot, DOTS[index % DOTS.length]),
+    group: typeof r.group === 'string' && r.group ? r.group : null,
+  }
+  if (r.kind === 'frame') {
+    const d = FRAME_DEFAULTS
+    return {
+      ...base, kind: 'frame',
+      name: str(r.name, `Frame ${index + 1}`),
+      assetId: str(r.assetId, ''),
+      w: num(r.w, d.w, 1, 100000), h: num(r.h, d.h, 1, 100000),
+      shape: oneOf<FrameShape>(r.shape, FRAME_SHAPES, d.shape),
+      radius: num(r.radius, d.radius, 0, 100000),
+      zoom: num(r.zoom, d.zoom, 1, 10),
+      panX: num(r.panX, d.panX, -1, 1), panY: num(r.panY, d.panY, -1, 1),
+      opacity: num(r.opacity, d.opacity, 0, 1),
+      lockAspect: bool(r.lockAspect, d.lockAspect),
+      border: bool(r.border, d.border), borderC: color(r.borderC, d.borderC), borderW: num(r.borderW, d.borderW, 0, 500),
+    }
   }
   if (r.kind === 'image') {
     const d = IMAGE_DEFAULTS
@@ -75,4 +105,50 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     glow: bool(r.glow, d.glow), glowC: color(r.glowC, d.glowC), glowB: num(r.glowB, d.glowB, 0, 200),
     stroke: bool(r.stroke, d.stroke), strokeC: color(r.strokeC, d.strokeC), strokeW: num(r.strokeW, d.strokeW, 0, 60),
   }
+}
+
+/** Image used by a layer ('' for none), for image layers and filled frames. */
+export const layerAssetId = (l: Layer) => (l.kind === 'text' ? '' : l.assetId)
+
+/**
+ * Scale a layer by `k` around (ox, oy). `x`/`y` are its resolved position (auto-centred layers get fixed).
+ * Text scales its box and font (and effects); images and frames scale their box.
+ */
+export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number, oy: number): Layer {
+  const pos = { x: Math.round(ox + (x - ox) * k), y: Math.round(oy + (y - oy) * k) }
+  if (l.kind === 'text') {
+    return {
+      ...l, ...pos, w: Math.max(10, Math.round(l.w * k)), size: Math.max(4, Math.round(l.size * k)),
+      track: Math.round(l.track * k * 10) / 10, strokeW: Math.round(l.strokeW * k * 10) / 10, glowB: Math.round(l.glowB * k),
+    }
+  }
+  const box = { w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)) }
+  if (l.kind === 'image') return { ...l, ...pos, ...box }
+  return { ...l, ...pos, ...box, radius: Math.round(l.radius * k), borderW: Math.round(l.borderW * k * 10) / 10 }
+}
+
+/**
+ * Split the layer list into units: each group's members (kept next to each other) form one unit,
+ * every ungrouped layer is a unit of its own. Returns [start, end) index pairs.
+ */
+export function layerUnits(layers: Layer[]): [number, number][] {
+  const out: [number, number][] = []
+  for (let i = 0; i < layers.length;) {
+    const g = layers[i].group
+    let j = i + 1
+    if (g) while (j < layers.length && layers[j].group === g) j++
+    out.push([i, j])
+    i = j
+  }
+  return out
+}
+
+/** Drop group names nobody uses any more, and ungroup groups left with a single layer. */
+export function tidyGroups(doc: Doc): Doc {
+  const count = new Map<string, number>()
+  for (const l of doc.layers) if (l.group) count.set(l.group, (count.get(l.group) ?? 0) + 1)
+  const groups: Record<string, string> = {}
+  for (const [g, n] of count) if (n > 1) groups[g] = doc.groups[g] ?? 'Group'
+  const layers = doc.layers.map(l => (l.group && !groups[l.group] ? { ...l, group: null } : l))
+  return { ...doc, layers, groups }
 }
