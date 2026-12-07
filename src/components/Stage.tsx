@@ -6,7 +6,7 @@ import { drawScene, frameImageRect } from '../lib/render'
 import { ensureFonts } from '../lib/fonts'
 import { boundsOf, isAuto, layerHeight, layerRect, layerX, layerY, snapMove, type Rect } from '../lib/geometry'
 import { scaleLayer } from '../lib/layers'
-import { animatingAt, groupAnimatingAt, hasAnimations } from '../lib/anim'
+import { animatingAt, groupAnimatingAt, groupPassLength, hasAnimations, timelineLength } from '../lib/anim'
 import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 
@@ -179,8 +179,15 @@ function useAnimPreview(redraw: () => void) {
     const loop = (now: number) => {
       redraw()
       const s = useStore.getState()
-      if (s.animStart != null && !animatingAt(s.doc, (now - s.animStart) / 1000)) s.setAnimPreview(false)
-      for (const [g, at] of Object.entries(s.groupReplay)) if (!groupAnimatingAt(s.doc, g, (now - at) / 1000)) s.setGroupReplay(g, false)
+      // a one-off preview stops after one full run (loops included); the toolbar's Play repeats until stopped
+      if (s.animStart != null) {
+        const t = (now - s.animStart) / 1000
+        if (!animatingAt(s.doc, t) || (!s.animLoop && t >= timelineLength(s.doc))) s.setAnimPreview(false)
+      }
+      for (const [g, at] of Object.entries(s.groupReplay)) {
+        const t = (now - at) / 1000
+        if (!groupAnimatingAt(s.doc, g, t) || t >= groupPassLength(s.doc, g)) s.setGroupReplay(g, false)
+      }
       const after = useStore.getState()
       if (after.animStart == null && !Object.keys(after.groupReplay).length) { redraw(); return }
       raf = requestAnimationFrame(loop)
@@ -309,7 +316,7 @@ export function Stage() {
   // The shared renderer draws the editor view, so it matches the export exactly.
   // `frameRef` holds the current background frame (image, video element or decoded GIF frame).
   const frameRef = useRef<CanvasImageSource | null>(null)
-  const redraw = useCallback(() => {
+  const draw = useCallback(() => {
     const c = canvasRef.current
     const s = useStore.getState()
     if (!c || !s.bg || !frameRef.current) return
@@ -324,6 +331,13 @@ export function Stage() {
     for (const [g, at] of Object.entries(s.groupReplay)) groupT[g] = (now - at) / 1000
     if (ctx) drawScene(ctx, s.doc, frameRef.current, s.assets, { skipId, placeholders: true, t, groupT })
   }, [])
+  // Video playback, animation preview and edits all ask for redraws; they share one draw per frame.
+  const drawQueued = useRef(false)
+  const redraw = useCallback(() => {
+    if (drawQueued.current) return
+    drawQueued.current = true
+    requestAnimationFrame(() => { drawQueued.current = false; draw() })
+  }, [draw])
   useEffect(redraw, [redraw, doc, assets, editing, fontTick])
   usePlayback(bg, frameRef, redraw)
   useAnimPreview(redraw)
@@ -509,7 +523,7 @@ export function Stage() {
           <button className={'tool tog' + (checker ? ' on' : '')} onClick={toggleChecker} title="Toggle transparency grid" aria-label="Transparency grid"><Icon.grid /></button>
           {animated && <>
             <div className="tsep" />
-            <button className={'tool anim-play' + (previewing ? ' on' : '')} onClick={() => setAnimPreview(!previewing)}
+            <button className={'tool anim-play' + (previewing ? ' on' : '')} onClick={() => setAnimPreview(!previewing, true)}
               title={previewing ? 'Stop the animation preview' : 'Play the layer animations'} aria-label={previewing ? 'Stop animation preview' : 'Play animations'}>
               {previewing ? <Icon.pause /> : <Icon.play />}<span>{previewing ? 'Stop' : 'Animations'}</span>
             </button>

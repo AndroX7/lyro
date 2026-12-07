@@ -137,12 +137,63 @@ export function drawFrameLayer(ctx: CanvasRenderingContext2D, l: FrameLayer, W: 
   ctx.restore()
 }
 
+/* ---------- cached bitmaps of expensive text ---------- */
+
+/**
+ * Glow (shadow blur) and outline make text slow to rasterise, and the editor, animation preview,
+ * exports and OBS redraw the same unchanged text every frame. Such a layer is drawn once into its
+ * own bitmap, at the same pixel alignment, and copied from then on until its look changes.
+ */
+interface Sprite { key: string; canvas: HTMLCanvasElement; ox: number; oy: number }
+const sprites = new Map<string, Sprite>()
+let fontEpoch = 0
+if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener('loadingdone', () => { fontEpoch++ })
+
+const needsSprite = (l: TextLayer) => (l.glow && l.glowB > 0) || (l.stroke && l.strokeW > 0)
+
+/** everything that changes how the text looks, but not where it sits */
+const spriteKey = (l: TextLayer) =>
+  `${fontEpoch}|${l.text}|${l.font}|${l.weight}|${l.size}|${l.lh}|${l.track}|${l.align}|${l.w}|${l.fill}|${l.c1}|${l.c2}|${l.glow ? `${l.glowC}/${l.glowB}` : ''}|${l.stroke ? `${l.strokeC}/${l.strokeW}` : ''}`
+
+function textSprite(l: TextLayer, X: number, Y: number, W: number, H: number): Sprite | null {
+  const key = spriteKey(l)
+  const hit = sprites.get(l.id)
+  if (hit?.key === key) return hit
+  const canvas = hit?.canvas ?? document.createElement('canvas')
+  const ctx = canvas.getContext('2d') as Ctx | null
+  if (!ctx) return null
+  // horizontal extent of the actual lines (text may overflow its box), plus room for glow, outline and glyph overhang
+  ctx.font = fontSpec(l)
+  if (nativeLetterSpacing) ctx.letterSpacing = `${l.track}px`
+  let x0 = X, x1 = X + l.w
+  for (const line of layerLines(l)) {
+    const w = ctx.measureText(line).width + (nativeLetterSpacing ? 0 : l.track * [...line].length)
+    const left = l.align === 'left' ? X : l.align === 'right' ? X + l.w - w : X + (l.w - w) / 2
+    x0 = Math.min(x0, left); x1 = Math.max(x1, left + w)
+  }
+  const pad = Math.ceil((l.glow ? l.glowB * 2 : 0) + (l.stroke ? l.strokeW * 2 : 0) + l.size * 0.6)
+  const ox = Math.floor(x0 - X) - pad, oy = -pad
+  const cw = Math.ceil(x1 - X) + pad - ox, ch = layerHeight(l) + pad * 2
+  if (cw * ch > 16_000_000) return null // absurdly large: just draw it directly
+  canvas.width = cw
+  canvas.height = ch
+  const sctx = canvas.getContext('2d') as Ctx
+  sctx.translate(-(X + ox), -(Y + oy))
+  drawTextLayer(sctx, l, W, H)
+  if (sprites.size > 200) sprites.clear()
+  const s = { key, canvas, ox, oy }
+  sprites.set(l.id, s)
+  return s
+}
+
 const hiddenBy = (a: AnimState | null | undefined) => !!a && (a.alpha <= 0 || a.reveal <= 0 || a.chars <= 0)
 
 /** Apply an animated look (fade, move, scale around the box centre, wipe clip) to everything drawn next. */
-function applyAnim(ctx: CanvasRenderingContext2D, a: AnimState, box: { x: number; y: number; w: number; h: number }) {
+function applyAnim(ctx: CanvasRenderingContext2D, a: AnimState, box: { x: number; y: number; w: number; h: number }, snap = false) {
   ctx.globalAlpha *= a.alpha
-  ctx.translate(a.dx, a.dy)
+  // a cached bitmap moves by whole pixels so it is copied, never resampled
+  if (snap) ctx.translate(Math.round(a.dx), Math.round(a.dy))
+  else ctx.translate(a.dx, a.dy)
   if (a.scale !== 1) {
     ctx.translate(box.x + box.w / 2, box.y + box.h / 2)
     ctx.scale(a.scale, a.scale)
@@ -189,10 +240,16 @@ export function drawScene(
     const gf = l.group ? groups.get(l.group) : undefined
     const a = animState(l, gf ? gf.t : opts.t, W, H)
     if (hiddenBy(gf?.state) || hiddenBy(a)) continue
+    const X = layerX(l, W), Y = layerY(l, H)
+    // the bitmap is used only where it gives the very same pixels: whole-pixel position, no scaling, all characters shown
+    const sprite = l.kind === 'text' && needsSprite(l) && Number.isInteger(X) && Number.isInteger(Y)
+      && (a?.chars ?? 1) >= 1 && (gf?.state?.scale ?? 1) === 1 && (a?.scale ?? 1) === 1
+      ? textSprite(l, X, Y, W, H) : null
     ctx.save()
-    if (gf?.state) applyAnim(ctx, gf.state, gf.box)
-    if (a) applyAnim(ctx, a, { x: layerX(l, W), y: layerY(l, H), w: l.w, h: layerHeight(l) })
-    if (l.kind === 'image') drawImageLayer(ctx, l, W, H, assets[l.assetId])
+    if (gf?.state) applyAnim(ctx, gf.state, gf.box, !!sprite)
+    if (a) applyAnim(ctx, a, { x: X, y: Y, w: l.w, h: layerHeight(l) }, !!sprite)
+    if (sprite) ctx.drawImage(sprite.canvas, X + sprite.ox, Y + sprite.oy)
+    else if (l.kind === 'image') drawImageLayer(ctx, l, W, H, assets[l.assetId])
     else if (l.kind === 'frame') drawFrameLayer(ctx, l, W, H, assets[l.assetId], !!opts.placeholders)
     else drawTextLayer(ctx, l, W, H, a?.chars ?? 1)
     ctx.restore()

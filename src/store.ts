@@ -29,6 +29,8 @@ interface State {
   playing: boolean
   /** performance.now() when the animation preview started; null = editor shows the finished state */
   animStart: number | null
+  /** true: the preview repeats until stopped (toolbar Play); false: it plays once */
+  animLoop: boolean
   /** groups replaying on their own in the editor: group id → performance.now() at replay */
   groupReplay: Record<string, number>
   resetOpen: boolean
@@ -42,6 +44,8 @@ interface State {
   past: string[]
   future: string[]
   lastSnap: string
+  /** the doc object as of the last commit / undo / redo: a different object means unsaved-to-history edits */
+  committedDoc: Doc
 
   setLayer: (id: string, patch: LayerPatch) => void
   /** replace layers by id (no commit) */
@@ -62,7 +66,7 @@ interface State {
   setResultOpen: (open: boolean) => void
   setPlayhead: (t: number) => void
   setPlaying: (p: boolean) => void
-  setAnimPreview: (on: boolean) => void
+  setAnimPreview: (on: boolean, loop?: boolean) => void
   /** replay one group's animations in the editor (and stop it when `on` is false) */
   setGroupReplay: (group: string, on: boolean) => void
   setResetOpen: (open: boolean) => void
@@ -127,6 +131,7 @@ export const useStore = create<State>((set, get) => ({
   playhead: 0,
   playing: false,
   animStart: null,
+  animLoop: false,
   groupReplay: {},
   resetOpen: false,
   exportFormat: 'png',
@@ -137,6 +142,7 @@ export const useStore = create<State>((set, get) => ({
   past: [],
   future: [],
   lastSnap: snap(emptyDoc()),
+  committedDoc: emptyDoc(),
 
   setLayer: (id, patch) => set(s => ({ doc: mapLayers(s.doc, l => (l.id === id ? ({ ...l, ...patch } as Layer) : l)) })),
   putLayers: layers => {
@@ -148,8 +154,8 @@ export const useStore = create<State>((set, get) => ({
   commit: () => {
     const s = get()
     const now = snap(s.doc)
-    if (now === s.lastSnap) return
-    set({ past: [...s.past, s.lastSnap].slice(-200), future: [], lastSnap: now })
+    if (now === s.lastSnap) { if (s.committedDoc !== s.doc) set({ committedDoc: s.doc }); return }
+    set({ past: [...s.past, s.lastSnap].slice(-200), future: [], lastSnap: now, committedDoc: s.doc })
   },
   undo: () => {
     get().commit()
@@ -158,7 +164,7 @@ export const useStore = create<State>((set, get) => ({
     if (!prev) return
     const doc: Doc = JSON.parse(prev)
     set({
-      doc, past: s.past.slice(0, -1), future: [s.lastSnap, ...s.future], lastSnap: prev, editing: null,
+      doc, past: s.past.slice(0, -1), future: [s.lastSnap, ...s.future], lastSnap: prev, committedDoc: doc, editing: null,
       sel: keepSel(doc, s.sel),
     })
   },
@@ -168,11 +174,11 @@ export const useStore = create<State>((set, get) => ({
     if (!next) return
     const doc: Doc = JSON.parse(next)
     set({
-      doc, past: [...s.past, s.lastSnap], future: s.future.slice(1), lastSnap: next, editing: null,
+      doc, past: [...s.past, s.lastSnap], future: s.future.slice(1), lastSnap: next, committedDoc: doc, editing: null,
       sel: keepSel(doc, s.sel),
     })
   },
-  resetHistory: () => set(s => ({ past: [], future: [], lastSnap: snap(s.doc) })),
+  resetHistory: () => set(s => ({ past: [], future: [], lastSnap: snap(s.doc), committedDoc: s.doc })),
 
   select: ids => set(s => {
     const sel = ids == null ? [] : typeof ids === 'string' ? [ids] : ids
@@ -191,7 +197,7 @@ export const useStore = create<State>((set, get) => ({
   setResultOpen: resultOpen => set(s => ({ resultOpen, editing: null, playing: resultOpen ? false : s.playing, animStart: resultOpen ? null : s.animStart, groupReplay: resultOpen ? {} : s.groupReplay })),
   setPlayhead: playhead => set({ playhead }),
   setPlaying: playing => set({ playing }),
-  setAnimPreview: on => set({ animStart: on ? performance.now() : null, groupReplay: {} }),
+  setAnimPreview: (on, loop = false) => set({ animStart: on ? performance.now() : null, animLoop: on && loop, groupReplay: {} }),
   setGroupReplay: (group, on) => set(s => {
     const groupReplay = { ...s.groupReplay }
     if (on) groupReplay[group] = performance.now()

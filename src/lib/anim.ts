@@ -205,5 +205,15 @@ export function groupAnimatingAt(doc: Doc, g: string, t: number) {
   return visibleMembers(doc, g).some(l => l.anim && (l.anim.after === 'loop' || t < animLength(l.anim)))
 }
 
+/** one full run of a group: its loop cycle, or until its last animation ends */
+export function groupPassLength(doc: Doc, g: string) {
+  const p = groupPeriod(doc, g)
+  if (p) return p
+  const fx = doc.groupFx?.[g]
+  let end = fx?.anim ? animLength(fx.anim) : 0
+  for (const l of visibleMembers(doc, g)) if (l.anim) end = Math.max(end, animLength(l.anim))
+  return end
+}
+
 /** groups with something to replay */
 export const groupHasAnimation = (doc: Doc, g: string) => !!doc.groupFx?.[g] || visibleMembers(doc, g).some(l => l.anim)

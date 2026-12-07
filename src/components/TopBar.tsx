@@ -12,7 +12,7 @@ export function TopBar() {
   const name = useStore(s => s.doc.name)
   const hasBg = useStore(s => !!s.bg)
   const size = useStore(s => `${s.doc.width} × ${s.doc.height}`)
-  const canUndo = useStore(s => s.past.length > 0 || s.lastSnap !== JSON.stringify(s.doc))
+  const canUndo = useStore(s => s.past.length > 0 || s.doc !== s.committedDoc)
   const canRedo = useStore(s => s.future.length > 0)
   const save = useStore(s => s.save)
   const canReset = useStore(s => !!s.bg || s.doc.layers.length > 0)

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
@@ -16,7 +16,16 @@ export function EyeButton({ ids, visible, label = 'layer' }: { ids: string[]; vi
   )
 }
 
-function ReplaceField({ l, selected, onNext }: { l: TextLayer; selected: boolean; onNext: (id: string) => void }) {
+/** Enter in a field jumps to the next one (in on-screen order). */
+function focusNextField(id: string) {
+  const fields = [...document.querySelectorAll<HTMLTextAreaElement>('.rinput')]
+  const next = fields[fields.findIndex(f => f.id === 'rf-' + id) + 1]
+  if (next) next.focus()
+  else (document.activeElement as HTMLElement | null)?.blur()
+}
+
+// Rows are memoised: dragging or typing in one layer re-renders only that layer's row.
+const ReplaceField = memo(function ReplaceField({ l, selected }: { l: TextLayer; selected: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const { setLayer, commit, select } = useStore.getState()
   useLayoutEffect(() => {
@@ -37,14 +46,14 @@ function ReplaceField({ l, selected, onNext }: { l: TextLayer; selected: boolean
         onFocus={() => select(l.id)}
         onChange={e => setLayer(l.id, { text: e.target.value })}
         onBlur={commit}
-        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); onNext(l.id) } }}
+        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); focusNextField(l.id) } }}
       />
     </div>
   )
-}
+})
 
 /** An image slot in the Replace list: one per frame and per image element. */
-function ImageField({ l, selected }: { l: FrameLayer | ImageLayer; selected: boolean }) {
+const ImageField = memo(function ImageField({ l, selected }: { l: FrameLayer | ImageLayer; selected: boolean }) {
   const url = useStore(s => s.assets[l.assetId]?.url)
   const { select } = useStore.getState()
   const isFrame = l.kind === 'frame'
@@ -64,7 +73,7 @@ function ImageField({ l, selected }: { l: FrameLayer | ImageLayer; selected: boo
       </div>
     </div>
   )
-}
+})
 
 function ReplaceList() {
   const all = useStore(s => s.doc.layers)
@@ -81,13 +90,7 @@ function ReplaceList() {
       </div>
     )
   }
-  const next = (id: string) => {
-    const i = layers.findIndex(l => l.id === id)
-    const n = layers[i + 1]
-    if (n) document.getElementById('rf-' + n.id)?.focus()
-    else (document.activeElement as HTMLElement | null)?.blur()
-  }
-  return <>{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} onNext={next} />)}{frameList}</>
+  return <>{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} />)}{frameList}</>
 }
 
 function LayerKind({ l }: { l: Layer }) {
@@ -104,7 +107,7 @@ const pick = (e: React.MouseEvent, ids: string[]) => {
   else select(ids)
 }
 
-function LayerRow({ l, canUp, canDown, selected }: { l: Layer; canUp: boolean; canDown: boolean; selected: boolean }) {
+const LayerRow = memo(function LayerRow({ l, canUp, canDown, selected }: { l: Layer; canUp: boolean; canDown: boolean; selected: boolean }) {
   const { setLayer, commit, moveLayer } = useStore.getState()
   const [renaming, setRenaming] = useState(false)
   const toggle = (k: 'locked') => (e: React.MouseEvent) => { e.stopPropagation(); setLayer(l.id, { [k]: !l[k] }); commit() }
@@ -126,7 +129,7 @@ function LayerRow({ l, canUp, canDown, selected }: { l: Layer; canUp: boolean; c
       <button className={'lbtn' + (l.locked ? ' active' : '')} onClick={toggle('locked')} title={l.locked ? 'Unlock' : 'Lock position'} aria-label={l.locked ? 'Unlock' : 'Lock'}>{l.locked ? <Icon.lock /> : <Icon.unlock />}</button>
     </div>
   )
-}
+})
 
 function GroupRow({ group, members, first, last, open, onToggle }: { group: string; members: Layer[]; first: boolean; last: boolean; open: boolean; onToggle: () => void }) {
   const name = useStore(s => s.doc.groups[group] ?? 'Group')
