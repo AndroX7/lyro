@@ -5,13 +5,17 @@ import { supabase } from './supabase'
 /**
  * Login with username + password. Accounts are created by hand in Supabase
  * (Authentication → Users → Add user) as `<username>@lyro.local`; there is no sign-up page.
+ * A full email typed in the username field is used as-is, for accounts on another address.
  * Without Supabase configured (local dev) the app runs without a login.
  */
 
 export const LOGIN_DOMAIN = 'lyro.local'
 export const loginRequired = !!supabase
 
-export const usernameToEmail = (username: string) => `${username.trim().toLowerCase()}@${LOGIN_DOMAIN}`
+export const usernameToEmail = (username: string) => {
+  const u = username.trim().toLowerCase()
+  return u.includes('@') ? u : `${u}@${LOGIN_DOMAIN}`
+}
 export const usernameOf = (user: User | null) => user?.email?.replace(new RegExp(`@${LOGIN_DOMAIN.replace('.', '\\.')}$`), '') ?? ''
 
 interface AuthState {
@@ -39,7 +43,10 @@ export async function initAuth() {
 
 export async function login(username: string, password: string): Promise<string | null> {
   if (!supabase) return null
-  if (!/^[a-z0-9._-]{2,40}$/i.test(username.trim())) return 'Use letters, numbers, dot, dash or underscore for the username.'
+  const u = username.trim()
+  // a username, or a full email address; the password may contain anything
+  const ok = u.includes('@') ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u) : /^[a-z0-9._+-]{1,64}$/i.test(u)
+  if (!ok) return u.includes('@') ? 'That email address looks incomplete.' : 'Usernames have no spaces. Use letters, numbers, dot, dash or underscore, or your full email.'
   if (!password) return 'Enter your password.'
   const { error } = await supabase.auth.signInWithPassword({ email: usernameToEmail(username), password })
   if (!error) return null

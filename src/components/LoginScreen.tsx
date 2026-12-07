@@ -20,9 +20,9 @@ export function LoginScreen() {
       <form className="login-card" onSubmit={submit}>
         <div className="brand"><div className="brand-mark">L</div>Lyro</div>
         <h1>Log in</h1>
-        <p className="help">Use the username and password you were given.</p>
+        <p className="help">Use the username (or email) and password you were given.</p>
         <label className="field">
-          <span className="lbl">Username</span>
+          <span className="lbl">Username or email</span>
           <input className="in" autoFocus autoComplete="username" autoCapitalize="none" spellCheck={false}
             value={username} onChange={e => setUsername(e.target.value)} />
         </label>

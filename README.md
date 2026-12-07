@@ -55,7 +55,7 @@ Rendered files are published too: each finished render in the result panel shows
 **Supabase** (used when `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` are set, see `.env.example`):
 1. Run the files in `supabase/migrations/` in order in the SQL editor (table, `live_link()` RPC, `renders` bucket, policies, URL columns, grants, live scenes).
 2. **Logins** (the editor asks for a username and password; the OBS pages stay public):
-   - Authentication → Users → **Add user → Create new user**: email `<username>@lyro.local` (e.g. `admin@lyro.local` → log in as `admin`), a password, and tick **Auto Confirm User**. One user per person.
+   - Authentication → Users → **Add user → Create new user**: email `<username>@lyro.local` (e.g. `admin@lyro.local` → log in as `admin`; any other email also works if it is typed in full), a password, and tick **Auto Confirm User**. One user per person.
    - Authentication → Sign In / Providers: turn **off** "Allow new users to sign up" and "Allow anonymous sign-ins", so only the accounts you added can get in.
    - Each account owns its live links, so the OBS link is the same on every device it logs in from.
 3. Realtime settings: keep public channel access allowed (the player listens on `live:<id>`).
