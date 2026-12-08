@@ -132,7 +132,7 @@ export function DocsApp() {
 
   return (
     <div className="docs">
-      <Backdrop grid={0.5} quality={0.5} />
+      <Backdrop grid={0.5} aurora={0.5} quality={0.5} />
       <div className="progress" style={{ transform: `scaleX(${progress})` }} />
       <header className="dh">
         <button className="dh-menu" onClick={() => setNavOpen(o => !o)} aria-label="Menu" aria-expanded={navOpen}><i /><i /><i /></button>
