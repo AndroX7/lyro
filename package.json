@@ -18,6 +18,7 @@
     "@fontsource/oswald": "^5.3.0",
     "@fontsource/teko": "^5.3.0",
     "@supabase/supabase-js": "^2.120.0",
+    "@vercel/analytics": "^2.0.1",
     "fflate": "^0.8.3",
     "gifenc": "^1.0.3",
     "mp4-muxer": "^5.2.2",
