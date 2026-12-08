@@ -46,7 +46,7 @@ export function defaultAnim(type: AnimType = 'fade'): LayerAnim {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
-const EASE: Record<AnimEasing, (p: number) => number> = {
+export const EASE: Record<AnimEasing, (p: number) => number> = {
   linear: p => p,
   'ease-out': p => 1 - (1 - p) ** 3,
   'ease-in-out': p => (p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2),

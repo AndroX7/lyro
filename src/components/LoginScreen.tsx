@@ -32,6 +32,7 @@ export function LoginScreen() {
         </label>
         {error && <p className="login-err" role="alert">{error}</p>}
         <button className="btn primary tall" type="submit" disabled={busy || !username || !password}>{busy ? 'Logging in…' : 'Log in'}</button>
+        <a className="login-docs" href="/docs" target="_blank" rel="noopener">New to Lyro? Read the docs →</a>
       </form>
     </div>
   )

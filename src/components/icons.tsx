@@ -36,6 +36,7 @@ export const Icon = {
   frame: () => <I><circle cx="12" cy="12" r="8.5" /><path d="m6.5 17.5 4-4 2.5 2.5 2-2 2.5 2.5" /><circle cx="14.5" cy="9.5" r="1.3" /></I>,
   template: () => <I><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="M17.5 14v7M14 17.5h7" /></I>,
   group: () => <I><rect x="3" y="3" width="18" height="18" rx="2" strokeDasharray="3 3" /><rect x="7" y="7" width="6" height="6" rx="1" /><rect x="11" y="11" width="6" height="6" rx="1" /></I>,
+  book: () => <I><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" /><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5" /></I>,
   logout: () => <I><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" /></I>,
   warn: () => <I><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></I>,
 }

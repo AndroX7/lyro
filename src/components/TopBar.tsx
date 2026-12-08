@@ -62,6 +62,7 @@ export function TopBar() {
           </div>
         )}
       </div>
+      <a className="btn ghost" href="/docs" target="_blank" rel="noopener" title="How to use every feature (opens in a new tab)"><Icon.book /><span className="hide-sm">Docs</span></a>
       <LiveButton />
       <button className="btn primary" disabled={!hasBg} onClick={() => setResultOpen(true)} title="View result (Ctrl+E)"><Icon.eye />View result</button>
     </header>

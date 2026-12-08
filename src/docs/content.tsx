@@ -1,0 +1,360 @@
+import type { ReactNode } from 'react'
+import { Accordion, Callout, DocLink as A, Kbd, Steps, Tilt } from './ui'
+import { MOD } from './kit'
+import { AnimPlayground, ChromaDemo, FrameDemo, LayersDemo, TextFxDemo, TimelineDemo } from './demosRender'
+import { CanvasSizeDemo, ExportDemo, GroupDemo, LiveFlow, ShortcutsDemo, TemplatesDemo, UiTour } from './demosUi'
+
+export interface Section {
+  id: string
+  title: string
+  group: string
+  /** extra words for the search box */
+  keywords: string
+  /** one-line summary, shown in search results */
+  summary: string
+  body: () => ReactNode
+}
+
+const FEATURES: { id: string; icon: string; title: string; text: string }[] = [
+  { id: 'text', icon: 'T', title: 'Live text', text: 'Bundled stream fonts, gradients, glow and outline.' },
+  { id: 'frames', icon: '◯', title: 'Frames', text: 'Shaped slots: photos auto-fit and crop to the shape.' },
+  { id: 'groups', icon: '⧉', title: 'Groups', text: 'Parent and children, like Photoshop layers.' },
+  { id: 'templates', icon: '❖', title: 'Templates', text: 'Save once, drop back at the same spot anywhere.' },
+  { id: 'green-screen', icon: '▧', title: 'Green screen', text: 'OBS-style chroma key for images, GIF and video.' },
+  { id: 'animations', icon: '✺', title: 'Animations', text: '10 entrances with speed, delay and loops.' },
+  { id: 'export', icon: '⇩', title: 'Export', text: 'PNG, GIF or MP4 straight from the browser.' },
+  { id: 'live', icon: '●', title: 'Live in OBS', text: 'One URL. Every edit appears on stream.' },
+]
+
+
+export const SECTIONS: Section[] = [
+  {
+    id: 'overview', title: 'What is Lyro?', group: 'Getting started', keywords: 'intro about overlay editor stream obs',
+    summary: 'An overlay editor for streamers: design once, update live in OBS.',
+    body: () => <>
+      <p className="lead">Lyro is a browser editor for <b>stream overlays</b>. Import your overlay design (or start from a blank canvas), put live text, images and photo frames on top, animate them, and send the result straight to OBS. Change a name or a score and it updates on stream within half a second.</p>
+      <div className="feat-grid">
+        {FEATURES.map((f, i) => (
+          <Tilt key={f.id} className="reveal">
+            <A to={f.id}><span className="feat" style={{ ['--i' as string]: i }}>
+              <span className="feat-ico">{f.icon}</span><b>{f.title}</b><span>{f.text}</span><em>Learn more →</em>
+            </span></A>
+          </Tilt>
+        ))}
+      </div>
+      <Callout kind="note" title="Everything you see is what OBS gets.">The editor, every export and the OBS page all use one shared renderer, so fonts, effects, green screen removal and animations look identical everywhere.</Callout>
+    </>,
+  },
+  {
+    id: 'quick-start', title: 'Quick start', group: 'Getting started', keywords: 'begin first steps tutorial how to',
+    summary: 'From login to a live overlay in OBS in five steps.',
+    body: () => <>
+      <p>Your first overlay, from start to OBS, in about two minutes:</p>
+      <Steps items={[
+        { title: 'Log in', body: <>Use the username (or full email) and password you were given. See <A to="login">Logging in</A>.</> },
+        { title: 'Bring in an overlay, or start blank', body: <>Drag a PNG, JPG, WebP, GIF or MP4 onto the page, use <b>Browse files</b>, or choose a canvas size to start blank. Also in <b>File</b> → <i>Import overlay image…</i></> },
+        { title: 'Add your elements', body: <>Press <Kbd>T</Kbd> and drag a box to place text, or use <b>Add text</b>, <b>Add image</b> and <b>Add frame</b> at the bottom of the left panel. Drop pictures straight onto the canvas.</> },
+        { title: 'Style and animate', body: <>Select an element and use the inspector on the right: font, colours, glow, green screen, animation. Press <b>▶ Animations</b> on the toolbar to preview.</> },
+        { title: 'Go live', body: <>Click <b>Go live</b> in the top bar, copy the <b>Browser Source</b> URL and add it to OBS. From now on every edit shows up on stream. See <A to="live">Live in OBS</A>.</> },
+      ]} />
+    </>,
+  },
+  {
+    id: 'interface', title: 'The editor at a glance', group: 'Getting started', keywords: 'ui layout panels toolbar inspector top bar tour',
+    summary: 'Top bar, left panel, toolbar, canvas and inspector.',
+    body: () => <>
+      <p>Click the numbered pins (or any area) to see what each part of the editor does.</p>
+      <UiTour />
+    </>,
+  },
+  {
+    id: 'login', title: 'Logging in', group: 'Getting started', keywords: 'account username password auth supabase sign in log out user',
+    summary: 'Accounts are created by the admin in Supabase; anyone else is kept out.',
+    body: () => <>
+      <p>The editor asks for a <b>username and password</b>. The OBS pages stay public, so OBS never needs to log in.</p>
+      <div className="two-col">
+        <div className="login-mock reveal">
+          <div className="lm-brand"><i>L</i>Lyro</div>
+          <b>Log in</b>
+          <label>Username or email<span>nova</span></label>
+          <label>Password<span>••••••••••</span></label>
+          <button>Log in</button>
+        </div>
+        <div>
+          <ul className="ticks">
+            <li>Type a <b>username</b> (e.g. <code>nova</code>) or the <b>full email</b> of your account.</li>
+            <li>Passwords can contain any character, including <code>!</code>, spaces and symbols.</li>
+            <li>Your live links belong to your account, so the OBS URL is the same on every device you log in from.</li>
+            <li>Log out from <b>File</b> → <i>Log out</i>. It also turns live mode off.</li>
+          </ul>
+        </div>
+      </div>
+      <h3>For the admin: adding an account</h3>
+      <Steps items={[
+        { title: 'Open Supabase → Authentication → Users', body: <>Click <b>Add user → Create new user</b>.</> },
+        { title: 'Email = username@lyro.local', body: <>For example <code>nova@lyro.local</code> lets that person log in as <code>nova</code>. Any real email also works if they type it in full.</> },
+        { title: 'Set a password and tick Auto Confirm User', body: <>One account per person.</> },
+        { title: 'Keep sign-ups closed', body: <>Under <b>Sign In / Providers</b>, turn off <i>Allow new users to sign up</i> and <i>Allow anonymous sign-ins</i>, so only the accounts you added can get in.</> },
+      ]} />
+      <Callout kind="warn" title="Passwords stay in Supabase Auth.">Lyro never stores passwords itself. Never put the Supabase secret / service-role key in the app's environment variables; only the publishable key belongs there.</Callout>
+    </>,
+  },
+  {
+    id: 'canvas', title: 'Canvas & overlay', group: 'Building', keywords: 'background import image gif mp4 webp video blank canvas custom size zoom fit transparency grid drop replace',
+    summary: 'Import an overlay (image, GIF, WebP, video) or start with a blank canvas of any size.',
+    body: () => <>
+      <p>The <b>overlay</b> is the background everything sits on. Its size becomes the canvas size (for example 1920 × 1080).</p>
+      <div className="fmt-row reveal">
+        {[['PNG / JPG', 'still'], ['WebP', 'still or animated'], ['GIF', 'animated'], ['MP4 / WebM / MOV', 'video']].map(([f, d]) => <div key={f} className="fmt"><b>{f}</b><span>{d}</span></div>)}
+      </div>
+      <ul className="ticks">
+        <li><b>Import:</b> drop a file on the empty editor, click <b>Browse files</b>, or use <b>File</b> → <i>Import overlay image…</i>. Later, <i>Replace background…</i> swaps it and keeps your layers.</li>
+        <li><b>Drop zones:</b> while dragging a file over the canvas, the middle adds it as a new element and the right strip replaces the background.</li>
+        <li><b>Animated overlays</b> keep playing in the editor and in OBS. <Kbd>Space</Kbd> plays or pauses them.</li>
+        <li><b>Zoom:</b> the − / + buttons and <b>Fit</b> on the toolbar. The grid button switches the transparent-area checkerboard on and off.</li>
+      </ul>
+      <CanvasSizeDemo />
+      <Callout title="No overlay needed.">A blank canvas is transparent, so it is perfect for floating elements (alerts, lower thirds, webcam frames) on top of your game in OBS.</Callout>
+    </>,
+  },
+  {
+    id: 'text', title: 'Text layers', group: 'Building', keywords: 'font typography gradient glow outline stroke size letter spacing line height replace fields edit',
+    summary: 'Place text, style it with stream fonts, gradients, glow and outline.',
+    body: () => <>
+      <p>Text layers are the live part of an overlay: names, scores, titles. There are three ways to add one:</p>
+      <ul className="ticks">
+        <li>Press <Kbd>T</Kbd> (or <b>Draw box</b>) and drag a box on the canvas.</li>
+        <li>Click <b>Add text</b> in the left panel: a text layer centred on the canvas.</li>
+        <li>Double-click a text on the canvas (or press <Kbd>Enter</Kbd>) to edit it in place. <Kbd>Esc</Kbd> or <Kbd>{MOD} Enter</Kbd> finishes.</li>
+      </ul>
+      <TextFxDemo />
+      <h3>The Replace tab</h3>
+      <p>The <b>Replace</b> tab lists every text layer as a simple field, so you can update all the values (team names, scores, the song title) without touching the canvas. <Kbd>Enter</Kbd> jumps to the next field (<Kbd>Shift Enter</Kbd> adds a new line). Frames and images get a slot there too, to swap their picture. In live mode every change appears in OBS.</p>
+      <Callout title="Auto-centred text.">A layer with an empty X or Y stays centred on that axis even when its text gets longer. Use <b>Centre H</b> / <b>Centre V</b> in the Position section to switch back to centring.</Callout>
+      <Callout kind="note" title="Your own fonts.">Upload a font file in the Typography section. It is saved inside <code>.lyro</code> project files and templates, and uploaded to OBS automatically in live mode.</Callout>
+    </>,
+  },
+  {
+    id: 'images', title: 'Image layers', group: 'Building', keywords: 'logo badge sticker paste drop add image opacity original size proportions',
+    summary: 'Logos, badges and stickers on top of the overlay.',
+    body: () => <>
+      <p>Images are layers too: logos, sponsor badges, stickers, decorations. PNG, JPG, WebP and GIF all work.</p>
+      <div className="method-grid">
+        {[['Drop', 'Drag a picture onto the canvas. It lands where you drop it.'], ['Paste', <>Copy an image anywhere and press <Kbd>{MOD} V</Kbd> in the editor.</>], ['Button', <><b>Add image</b> in the left panel, or File → <i>Add image element…</i></>]].map(([t, d], i) => (
+          <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
+        ))}
+      </div>
+      <ul className="ticks">
+        <li>Drag a corner to resize. <b>Keep proportions</b> is on by default; turn it off to stretch.</li>
+        <li><b>Opacity</b> fades the image; <b>Original size</b> resets it to its real pixel size.</li>
+        <li>Pictures shot on a green screen can be cleaned up with <A to="green-screen">Remove green screen</A>.</li>
+      </ul>
+    </>,
+  },
+  {
+    id: 'frames', title: 'Frames', group: 'Building', keywords: 'shape circle hexagon diamond rounded square photo crop fit zoom pan border canva',
+    summary: 'Shaped photo slots: whatever you drop in is cropped to fit, like Canva frames.',
+    body: () => <>
+      <p>A <b>frame</b> is a shaped slot. Drop a photo on it and the photo is scaled to cover the frame and cropped to its shape, whatever size the photo is. Perfect for webcam borders, player cards and guest photos.</p>
+      <FrameDemo />
+      <Steps items={[
+        { title: 'Add a frame', body: <>Click <b>Add frame</b> in the left panel. An empty frame shows as a grey shape (only in the editor; empty frames are invisible in exports and OBS).</> },
+        { title: 'Fill it', body: <>Drop a photo on it (the frame highlights while you drag over it), paste with <Kbd>{MOD} V</Kbd> while it is selected, or use <b>Choose image…</b> in the inspector.</> },
+        { title: 'Adjust the crop', body: <><b>Double-click</b> the frame and drag the photo inside it, or use <b>Zoom</b>. <b>Reset fit</b> centres it again.</> },
+        { title: 'Style it', body: <>Pick a shape (circle, rounded, square, hexagon, diamond), the corner radius, and a border with its colour and width.</> },
+      ]} />
+    </>,
+  },
+  {
+    id: 'layers', title: 'Layers panel', group: 'Building', keywords: 'order reorder hide show visibility eye rename lock list panel',
+    summary: 'Order, hide/show, rename and select layers.',
+    body: () => <>
+      <p>The <b>Layers</b> tab lists everything on the canvas. The top of the list is drawn on top.</p>
+      <LayersDemo />
+      <ul className="ticks">
+        <li><b>Hide / show:</b> the eye icon on each row (or <Kbd>{MOD} Shift H</Kbd>). Hidden layers keep their settings and are left out of exports and OBS.</li>
+        <li><b>Order:</b> the ▲ ▼ arrows on a row. A group moves as one unit.</li>
+        <li><b>Rename:</b> double-click a layer's name.</li>
+        <li><b>Select several:</b> <Kbd>{MOD}</Kbd>- or <Kbd>Shift</Kbd>-click rows, or Shift-click on the canvas. <Kbd>{MOD} A</Kbd> selects every visible layer.</li>
+        <li><b>Duplicate</b> <Kbd>{MOD} D</Kbd> and <b>Delete</b> <Kbd>Del</Kbd> work on the whole selection.</li>
+      </ul>
+    </>,
+  },
+  {
+    id: 'groups', title: 'Groups', group: 'Building', keywords: 'group ungroup parent children select scale move photoshop multi selection',
+    summary: 'Combine elements into one unit that moves, scales and animates together.',
+    body: () => <>
+      <p>Groups work like folders in Photoshop: one <b>parent</b> with its elements inside. A group moves, scales, hides and animates as one unit, and its elements always stay next to each other in the layer list.</p>
+      <GroupDemo />
+      <div className="rule-grid">
+        {[
+          ['Click', 'picks the whole group'],
+          ['Double-click', 'picks one element inside it'],
+          ['Drag a corner', 'scales everything together, text included'],
+          ['Shift-click', 'adds or removes from the selection'],
+          [`${MOD} G`, 'groups the selection (a single element works too)'],
+          [`${MOD} Shift G`, 'ungroups'],
+        ].map(([k, v]) => <div key={k} className="rule reveal"><b>{k}</b><span>{v}</span></div>)}
+      </div>
+      <p>Select a group to rename it in the inspector, give it a <A to="group-animation">template animation and loop</A>, or <b>Save as template</b>.</p>
+    </>,
+  },
+  {
+    id: 'templates', title: 'Templates', group: 'Building', keywords: 'save template reuse insert position coordinates canva library thumbnail',
+    summary: 'Save any selection or group and drop it back in at the same spot.',
+    body: () => <>
+      <p>A <b>template</b> is a saved set of elements you can reuse in any project: a lower third, a webcam frame with its name tag, a "starting soon" block.</p>
+      <TemplatesDemo />
+      <h3>Saving</h3>
+      <ul className="ticks">
+        <li>Select a group or some layers, open the <b>Templates</b> tab and click <b>Save selection as template</b> (or the template icon in the inspector).</li>
+        <li>Loose layers are grouped on the canvas under the template's name, so the canvas matches what you saved.</li>
+        <li>A template keeps its layers, frame photos, custom fonts, animations, loop setting and <b>position</b>.</li>
+      </ul>
+      <h3>Inserting</h3>
+      <ul className="ticks">
+        <li>Click a template card. It is placed exactly where it was saved, as one group with its elements inside, even if it has only one element.</li>
+        <li>On a canvas of a different size, its position and size are scaled so it lands in the same relative place. It is kept on the canvas and shrunk only if it doesn't fit.</li>
+        <li>Its animations replay right away so you see it come in.</li>
+        <li>Double-click a template's name to rename it; the bin icon deletes it (click twice to confirm).</li>
+      </ul>
+      <Callout kind="note" title="Stored in this browser.">Templates live in this browser's storage (IndexedDB). To move them to another computer, save a <code>.lyro</code> project that uses them.</Callout>
+    </>,
+  },
+  {
+    id: 'green-screen', title: 'Green screen removal', group: 'Effects', keywords: 'chroma key green blue screen transparent similarity smoothness spill detect obs',
+    summary: 'Make the green (or blue) behind a picture, GIF or video transparent.',
+    body: () => <>
+      <p>Recorded or downloaded something on a green screen? Lyro removes it the way OBS's <b>Chroma Key</b> filter does. It works on the <b>overlay</b> itself and on every <b>image layer</b> and <b>frame photo</b>, whether it is a still image, a GIF, a WebP or a video.</p>
+      <ChromaDemo />
+      <Steps items={[
+        { title: 'Select the image (or click the canvas background)', body: <>For the overlay, select nothing: the inspector shows the background settings.</> },
+        { title: 'Turn on Remove green screen', body: <>Lyro detects the screen colour from the picture's edges automatically.</> },
+        { title: 'Fine-tune', body: <><b>Similarity</b>: how close to the screen colour a pixel must be to disappear. <b>Smoothness</b>: how soft the edge is. <b>Spill reduction</b>: washes leftover green out of hair and edges.</> },
+      ]} />
+      <div className="fix-grid">
+        <div className="fix reveal"><b>Green edges left?</b><span>Raise Similarity a little, then Spill reduction.</span></div>
+        <div className="fix reveal"><b>Parts of the person vanish?</b><span>Lower Similarity. Clothes close to the screen colour need a lower value.</span></div>
+        <div className="fix reveal"><b>Dull or uneven screen?</b><span>Use <b>Detect</b>, or pick the colour yourself with the swatch.</span></div>
+      </div>
+    </>,
+  },
+  {
+    id: 'animations', title: 'Animations', group: 'Effects', keywords: 'animation entrance fade fly zoom pop bounce wipe typewriter duration delay easing speed curve loop exit stay powerpoint stagger preview',
+    summary: 'Ten PowerPoint-style entrances with duration, delay, speed curve and loop.',
+    body: () => <>
+      <p>Every layer can have an <b>entrance animation</b>. It plays when the overlay starts: in the preview, in GIF/MP4 exports and when OBS loads your live link.</p>
+      <AnimPlayground />
+      <div className="anim-ref">
+        {[
+          ['Fade', 'Appears gradually.'], ['Fly in (4 sides)', 'Slides in from just outside the canvas edge.'], ['Zoom', 'Grows from 30 % while fading in.'],
+          ['Pop', 'Springs out from nothing, with a small overshoot.'], ['Bounce', 'Drops in from above and bounces.'], ['Wipe', 'Revealed from left to right.'],
+          ['Typewriter', 'Text appears letter by letter (images wipe).'],
+        ].map(([t, d]) => <div key={t} className="anim-card reveal"><b>{t}</b><span>{d}</span></div>)}
+      </div>
+      <h3>Settings</h3>
+      <table className="d-table reveal">
+        <tbody>
+          <tr><th>Duration</th><td>How long the entrance takes.</td></tr>
+          <tr><th>Delay</th><td>Wait before it starts, counted from the start of the overlay (or of its template).</td></tr>
+          <tr><th>Speed curve</th><td><i>Smooth stop</i>, <i>Smooth</i>, <i>Overshoot</i> or <i>Linear</i>. Bounce and Typewriter use their own.</td></tr>
+          <tr><th>Afterwards</th><td><i>Stay</i> on screen, <i>Leave</i> after "Visible for" seconds, or <i>Loop</i>: leave and come back again and again.</td></tr>
+        </tbody>
+      </table>
+      <ul className="ticks">
+        <li><b>Preview:</b> changing a setting replays it once. <b>▶ Animations</b> on the toolbar plays everything on repeat until you press Stop.</li>
+        <li><b>Several layers at once:</b> select them and pick one animation for all, with a <b>Stagger</b> so they come in one after another.</li>
+      </ul>
+    </>,
+  },
+  {
+    id: 'group-animation', title: 'Template animation, loop & replay', group: 'Effects', keywords: 'group animation template loop gif repeat cycle pause replay reset sync stagger',
+    summary: 'Animate a whole template, loop it like a GIF, and replay it on demand.',
+    body: () => <>
+      <p>A group or template has two levels of animation, just like in PowerPoint:</p>
+      <div className="two-col">
+        <Tilt className="reveal"><div className="level"><span>Per element</span><b>Each element's own animation</b><p>Set on each element, with its own delay. That's how you build a sequence: bar first, then the name, then the role.</p></div></Tilt>
+        <Tilt className="reveal"><div className="level alt"><span>Per template</span><b>Template animation</b><p>Moves the whole block on top of that, for example the complete lower third fading or flying in as one piece.</p></div></Tilt>
+      </div>
+      <TimelineDemo />
+      <h3>Repeat like a GIF</h3>
+      <p>Turn on <b>Repeat like a GIF</b> in the template settings. Everything inside the template restarts together every cycle: <i>longest animation + pause</i>. Because every element follows the same template clock, a staggered sequence stays perfectly in sync forever. Exports of a looping overlay are exactly one cycle long, so the GIF/MP4 loops seamlessly.</p>
+      <h3>Replay template animation</h3>
+      <ul className="ticks">
+        <li>The <b>↻ Replay template animation</b> button (template settings), or the ↻ icon on the group's row in the Layers tab, restarts only that template.</li>
+        <li>All its elements start together from zero, each with its own delay and duration, exactly as you set them.</li>
+        <li>In live mode the replay also happens in OBS. Saving or inserting a template replays it automatically.</li>
+        <li>To restart everything in OBS at once, use <b>Replay animations in OBS</b> in the Go live popover.</li>
+      </ul>
+    </>,
+  },
+  {
+    id: 'export', title: 'Export', group: 'Output', keywords: 'export png gif mp4 render download fps size matte view result webcodecs',
+    summary: 'PNG for still overlays, GIF or MP4 for moving ones.',
+    body: () => <>
+      <p>Click <b>View result</b> (<Kbd>{MOD} E</Kbd>) to render. What you can export depends on what moves:</p>
+      <ExportDemo />
+      <ul className="ticks">
+        <li><b>Frame rate and output size</b> can be chosen for GIF and MP4.</li>
+        <li><b>MP4 has no transparency</b>: transparent areas get a fill colour. For transparent moving overlays in OBS, use <A to="live">live mode</A> instead.</li>
+        <li>MP4 export needs WebCodecs, available in Chrome and Edge.</li>
+        <li>Every finished render is also published to your live link, so OBS can show it right away.</li>
+      </ul>
+    </>,
+  },
+  {
+    id: 'live', title: 'Live in OBS', group: 'Output', keywords: 'obs live browser source url link realtime supabase media source stream go live replay',
+    summary: 'One Browser Source URL that updates as you edit.',
+    body: () => <>
+      <p><b>Live mode</b> sends every change to OBS as a tiny scene description. OBS draws it itself with the same renderer as the editor, so text stays sharp, the background keeps moving and animations play on stream.</p>
+      <LiveFlow />
+      <h3>Setting it up in OBS</h3>
+      <Steps items={[
+        { title: 'Click Go live in the top bar', body: <>The button turns live, and the popover shows your <b>Browser Source</b> URL with a copy button.</> },
+        { title: 'In OBS: Sources → + → Browser', body: <>Paste the URL. Set the width and height to your canvas size (for example 1920 × 1080).</> },
+        { title: 'Leave the background transparent', body: <>The page is transparent by default; don't add custom CSS.</> },
+        { title: 'Edit away', body: <>Each change shows up in OBS within about half a second. Images and fonts are uploaded once, then only small changes are sent.</> },
+      ]} />
+      <div className="fix-grid">
+        <div className="fix reveal"><b>Media Source instead?</b><span>Every render has a <b>Media / file URL</b> too (untick <i>Local file</i> in OBS).</span></div>
+        <div className="fix reveal"><b>Restart animations</b><span><b>Replay animations in OBS</b> in the Go live popover, or replay one template.</span></div>
+        <div className="fix reveal"><b>Same link everywhere</b><span>Your link is tied to your account, not the computer.</span></div>
+      </div>
+    </>,
+  },
+  {
+    id: 'projects', title: 'Projects & autosave', group: 'Output', keywords: 'save open project lyro file autosave indexeddb reset undo redo history',
+    summary: 'Autosave in the browser, .lyro files to move projects around.',
+    body: () => <>
+      <div className="method-grid">
+        <Tilt className="reveal"><div className="method"><b>Autosave</b><span>Every change is saved in this browser. Close the tab and it's all there next time. The top bar shows "Saved on this device".</span></div></Tilt>
+        <Tilt className="reveal"><div className="method"><b>.lyro files</b><span><Kbd>{MOD} S</Kbd> saves one file with the overlay, images, fonts and all settings. <Kbd>{MOD} O</Kbd> opens it on any computer.</span></div></Tilt>
+        <Tilt className="reveal"><div className="method"><b>Undo history</b><span><Kbd>{MOD} Z</Kbd> / <Kbd>{MOD} Shift Z</Kbd>. Typing and nudging count as one step each.</span></div></Tilt>
+      </div>
+      <h3>Reset</h3>
+      <p><b>Reset</b> in the top bar has two modes: <i>Keep the overlay</i> removes all layers (can be undone), and <i>Blank canvas</i> removes everything including the overlay (can't be undone). Uploaded fonts and templates are kept in both.</p>
+    </>,
+  },
+  {
+    id: 'shortcuts', title: 'Keyboard shortcuts', group: 'Reference', keywords: 'keyboard shortcuts hotkeys keys ctrl cmd',
+    summary: 'Every shortcut, with a live tester.',
+    body: () => <>
+      <p>On a Mac, use <Kbd>⌘</Kbd> wherever it says Ctrl. Click the box below and press any combination to see what it does.</p>
+      <ShortcutsDemo />
+    </>,
+  },
+  {
+    id: 'faq', title: 'Troubleshooting', group: 'Reference', keywords: 'faq help problem error not working fix issue question',
+    summary: 'Answers to common questions.',
+    body: () => <Accordion items={[
+      { q: 'OBS shows nothing', a: <>Check that live mode is on (the Go live button is lit), that the Browser Source URL is the one from the popover, and that the source's width and height match your canvas. Hidden layers are not shown in OBS.</> },
+      { q: 'The login says my username is wrong', a: <>Type the username without <code>@lyro.local</code>, or the full email exactly as the admin created it. Ask the admin to check that the account exists and was <b>Auto Confirmed</b>.</> },
+      { q: 'My animation doesn\'t play in OBS', a: <>Animations play when the source loads. Use <b>Replay animations in OBS</b> in the Go live popover, or replay the template. Make sure the layer isn't hidden.</> },
+      { q: 'The GIF export has rough edges', a: <>GIF has only 256 colours and no soft transparency, so soft edges are flattened on a matte colour. Pick a matte close to where it will be shown, or use MP4 / live mode for the best quality.</> },
+      { q: 'Green edges remain after removing the green screen', a: <>Raise <b>Similarity</b> slightly, then <b>Spill reduction</b>. If the subject starts disappearing, go back down: uneven lighting on the screen is the usual cause.</> },
+      { q: 'Where are my templates?', a: <>Templates are stored per browser. Another browser or computer starts with an empty list. Save a <code>.lyro</code> project to carry the content over.</> },
+      { q: 'Can I export an MP4 with transparency?', a: <>No: MP4 has no alpha channel, so transparent areas get a fill colour. For a transparent animated overlay, use the live Browser Source.</> },
+      { q: 'The editor feels slow', a: <>Stop the ▶ Animations preview when you don't need it (it plays on repeat), and hide layers you're not working on. Very large video overlays cost the most.</> },
+    ]} />,
+  },
+]
