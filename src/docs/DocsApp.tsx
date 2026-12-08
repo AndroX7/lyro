@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Hero3D } from './Hero3D'
+import { Backdrop } from '../site/Backdrop'
 import { SECTIONS } from './content'
 import { MOD } from './kit'
 
@@ -131,17 +132,23 @@ export function DocsApp() {
 
   return (
     <div className="docs">
+      <Backdrop grid={0.5} quality={0.5} />
       <div className="progress" style={{ transform: `scaleX(${progress})` }} />
       <header className="dh">
         <button className="dh-menu" onClick={() => setNavOpen(o => !o)} aria-label="Menu" aria-expanded={navOpen}><i /><i /><i /></button>
-        <a className="dh-brand" href="#top" onClick={e => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }) }}>
+        <a className="dh-brand" href="/" title="Lyro home">
           <span className="dh-mark">L</span>Lyro<span className="dh-pill">Docs</span>
         </a>
+        <nav className="dh-links" aria-label="Site">
+          <a href="/">Home</a>
+          <a href="/#features">Features</a>
+          <a className="dh-access" href="/#request-access"><i />Request access</a>
+        </nav>
         <button className="dh-search" onClick={() => setSearchOpen(true)}>
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <span>Search docs</span><kbd className="d-kbd">{MOD} K</kbd>
         </button>
-        <a className="dh-cta" href="/">Open editor <span>→</span></a>
+        <a className="dh-cta" href="/editor">Open editor <span>→</span></a>
       </header>
 
       <section className="hero" id="top" ref={heroRef}>
@@ -188,7 +195,7 @@ export function DocsApp() {
                 <span className="sec-n">{String(i + 1).padStart(2, '0')}</span>
                 <div>
                   <span className="sec-g">{s.group}</span>
-                  <h2>{s.title}<a className="sec-link" href={'#' + s.id} aria-label={`Link to ${s.title}`}
+                  <h2><span className="sec-title">{s.title}</span><a className="sec-link" href={'#' + s.id} aria-label={`Link to ${s.title}`}
                     onClick={e => { e.preventDefault(); void navigator.clipboard?.writeText(location.origin + location.pathname + '#' + s.id); scrollToId(s.id) }}>#</a></h2>
                 </div>
               </div>
@@ -196,10 +203,11 @@ export function DocsApp() {
             </section>
           ))}
           <footer className="doc-foot reveal">
-            <div><b>Ready to build?</b><span>Everything here is one click away in the editor.</span></div>
+            <div><b>Ready to build?</b><span>Everything here is one click away in the editor. No account yet? Request one on Discord.</span></div>
             <div className="foot-actions">
               <button className="btn-s" onClick={() => scrollTo({ top: 0, behavior: 'smooth' })}>Back to top ↑</button>
-              <a className="btn-p" href="/">Open the editor →</a>
+              <a className="btn-s discord" href="/#request-access">Request access</a>
+              <a className="btn-p" href="/editor">Open the editor →</a>
             </div>
           </footer>
         </main>

@@ -7,8 +7,9 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), liveLinks(loadEnv(mode, import.meta.dirname, 'VITE_SUPABASE_'))],
   build: {
     rolldownOptions: {
-      // obs.html: the OBS Browser Source player for Supabase live links; docs.html: the user guide
-      input: { main: 'index.html', obs: 'obs.html', docs: 'docs.html' },
+      // index.html: landing page (/), editor.html: the editor (/editor),
+      // obs.html: the OBS Browser Source player for Supabase live links, docs.html: the user guide
+      input: { landing: 'index.html', main: 'editor.html', obs: 'obs.html', docs: 'docs.html' },
     },
   },
 }))

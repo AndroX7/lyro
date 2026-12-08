@@ -3,6 +3,7 @@
   "rewrites": [
     { "source": "/obs/:id/media", "destination": "/api/obs-media?id=:id" },
     { "source": "/obs/:id", "destination": "/obs.html" },
-    { "source": "/docs", "destination": "/docs.html" }
+    { "source": "/docs", "destination": "/docs.html" },
+    { "source": "/editor", "destination": "/editor.html" }
   ]
 }

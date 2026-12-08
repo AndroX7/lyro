@@ -4,7 +4,7 @@ Import an overlay image, drag text and image elements (logos, badges, decoration
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173
+npm run dev      # http://localhost:5173 (landing), /editor, /docs
 npm run build    # static build in dist/ (ready to host or wrap with Tauri)
 ```
 
@@ -38,6 +38,7 @@ src/
 - **Green screen removal:** the overlay (image, GIF, WebP, video) and every image layer / frame image has a *Remove green screen* toggle in the inspector, with screen colour (auto-detected from the picture's edges, or Green/Blue), Similarity, Smoothness and Spill reduction like OBS's Chroma Key. It runs in the shared renderer (WebGL, CPU fallback, `src/lib/chroma.ts`), so the editor, exports and the live OBS page all match. Settings live in `doc.bgKey` and `layer.key`.
 - **Animations:** every layer can have an entrance animation (fade, fly in from 4 sides, zoom, pop, bounce, wipe, typewriter) with duration, delay, speed curve and what happens afterwards (stay / leave after N s / loop). Several layers at once: one animation with a stagger. `animState()` in `src/lib/anim.ts` gives a layer's look at time t and the shared renderer applies it, so the editor preview (▶ Animations on the toolbar), GIF/MP4 export (also available for still overlays that have animations) and the live OBS page match. OBS plays them when the source loads; *Replay animations in OBS* in the Live popover restarts them. A group / template can also animate as one block (on top of its elements' own animations) and **loop like a GIF**: everything in it restarts together every cycle (longest animation + pause), so staggered elements never drift, and exports are exactly one cycle long (`doc.groupFx`, `groupTime()`). Each group / template also has its own clock: **Replay template animation** (inspector, or the ↻ icon on its row in the Layers tab) restarts only that template, with every element starting together from 0 at its own delay/duration, in the editor and in OBS (`groupReplay` in the scene). Saving or inserting a template replays it automatically. Animations are saved with templates.
 - **Templates:** any selection or group can be saved as a template (Templates tab). A template keeps its layers, frame images and custom fonts, and is stored in this browser's IndexedDB (`tpl:<id>` records). It remembers where it sat on the canvas: inserting puts it back at that spot (scaled to the canvas if the size differs, kept on-canvas, shrunk only if it doesn't fit), always as one parent group with its elements inside, even for a single element. Saving loose layers also groups them on the canvas under the template's name.
+- **Pages:** `/` landing page (`index.html` → `src/landing/`), `/editor` the editor (`editor.html` → `src/main.tsx`), `/docs` the user guide, `/obs/<id>` the OBS player. The landing and docs share the animated WebGL background in `src/site/Backdrop.tsx`; the landing hero (`StudioScene.tsx`) draws live Lyro overlays (real `render.ts`) onto a 3D stream screen and phone. **Request access** builds a Discord DM for `src/site/discord.ts` (`DISCORD_USERNAME`; set `DISCORD_USER_ID` to open your profile directly). `/#request-access` opens the dialog.
 - **Docs page** (`/docs`, `docs.html` → `src/docs/`): the user guide, opened from the **Docs** button in the top bar (and the login screen). Its demos draw with the real `render.ts` / `anim.ts` / `chroma.ts`, so they stay in step with the editor; the hero is plain WebGL (`Hero3D.tsx`). It loads no Supabase code.
 - Dropping an image: on the canvas → new element at the drop point; on the right strip → replaces the background. Ctrl+V pastes an image as an element.
 - **Live links for OBS:** every finished render (PNG/GIF/MP4) is published to a fixed URL. See *Live links* below.
@@ -63,6 +64,6 @@ Rendered files are published too: each finished render in the result panel shows
 
 The OBS page shows whichever was published last, the live scene or a rendered file. Every render is a new file in `renders/<user>/<project>/`; after the upload the row stores `file_url` (that render's direct URL) plus the fixed `page_url` / `media_url`, and the same URLs come back to the app; the `live_links` row points the fixed id at the newest one (the previous file is kept, older ones are deleted). Ids are unguessable and the table can't be listed; viewers resolve one id at a time via `live_link()`.
 
-**Vercel:** set Root Directory to `app` and add the two env vars. `vercel.json` rewrites `/obs/:id` to `obs.html` and `/obs/:id/media` to `api/obs-media.ts` (302 to the newest file).
+**Vercel:** set Root Directory to `app` and add the two env vars. `vercel.json` rewrites `/editor` to `editor.html`, `/docs` to `docs.html`, `/obs/:id` to `obs.html` and `/obs/:id/media` to `api/obs-media.ts` (302 to the newest file).
 
 **Local** (no Supabase env): `live.ts`, a Vite plugin (dev + preview), stores files in `.live/` and serves them under `/live/`.
