@@ -65,6 +65,8 @@ code{font-family:var(--mono)}
 .studio-chip.b i{background:#25f4ee}
 .hero-copy{position:relative;z-index:2;max-width:520px;pointer-events:none}
 .hero-copy > *{pointer-events:auto}
+/* soft shade so the headline keeps its contrast over the brightest part of the aurora */
+.hero-copy::before{content:"";position:absolute;inset:-60px -140px -40px -180px;z-index:-1;background:radial-gradient(closest-side,rgba(3,6,14,.62),rgba(3,6,14,.3) 60%,transparent);pointer-events:none}
 .pill{display:inline-flex;align-items:center;gap:9px;padding:6px 8px 6px 12px;border-radius:999px;border:1px solid var(--line-2);background:rgba(255,255,255,.04);backdrop-filter:blur(8px);font-size:13px;font-weight:500;color:var(--soft);animation:rise .9s var(--ease) both;transition:border-color .2s,background .2s}
 .pill:hover{border-color:rgba(255,181,71,.5);background:rgba(255,181,71,.08)}
 .pill i{width:7px;height:7px;border-radius:50%;background:#25f4ee;box-shadow:0 0 10px #25f4ee}
