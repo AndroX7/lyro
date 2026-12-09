@@ -451,8 +451,7 @@ b.inline{display:inline;color:var(--text)}
 
 /* hook counter */
 .gcount.roman{font-family:Bebas Neue,var(--mono);font-weight:400;font-size:30px;letter-spacing:.04em}
-.gcount.struck{position:relative}
-.gcount.struck::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:4px;background:var(--danger);transform:rotate(-24deg);border-radius:2px}
+.gcount.clawed{color:#c3101e;text-shadow:0 0 10px rgba(195,16,30,.55)}
 .fthumb.out img{filter:grayscale(1) brightness(.35)}
 .btn.danger-btn{color:var(--danger)}
 .btn.danger-btn:not(:disabled):hover{background:color-mix(in srgb,var(--danger) 16%,transparent)}

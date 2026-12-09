@@ -11,8 +11,9 @@ import { pickFile } from './files'
  * animated like any other text.
  *
  *  - generator: the bundled generator icon, a number counting down from 5 to 0
- *  - hook counter (`countMode: 'roman'`): your own picture, a Roman numeral counting up I → III.
- *    At III the numeral is struck through and the picture gets the eliminated look (grey, skull).
+ *  - hook counter (`countMode: 'roman'`): your own picture, a Roman numeral counting up from empty
+ *    through I, II to III. At III the numeral turns into three blood-red claw marks and the picture
+ *    gets the eliminated look (grey, skull).
  */
 
 /** the bundled generator picture, shared by every generator (and uploaded once for live links) */
@@ -28,26 +29,31 @@ const toast = (m: string) => useStore.getState().showToast(m)
 const LAST_NUMBER = /(\d+)(?![\s\S]*\d)/
 /** the last standalone Roman numeral I, II or III (other words with an I in them are left alone) */
 const LAST_ROMAN = /(?<![A-Za-z])(III|II|I)(?![A-Za-z])(?![\s\S]*(?<![A-Za-z])(?:III|II|I)(?![A-Za-z]))/
-const ROMAN = ['', 'I', 'II', 'III']
+const ROMAN = ['', 'I', 'II', 'III'] // 0 = no hook yet: empty
 
 export const isHook = (t: TextLayer | undefined) => t?.countMode === 'roman'
 export const toRoman = (n: number) => ROMAN[Math.max(0, Math.min(HOOK_MAX, n))]
 
 export function countOf(t: TextLayer): number | null {
-  if (isHook(t)) { const m = t.text.match(LAST_ROMAN); return m ? m[1].length : null }
+  if (isHook(t)) { const m = t.text.match(LAST_ROMAN); return m ? m[1].length : 0 }
   const m = t.text.match(LAST_NUMBER)
   return m ? Number(m[1]) : null
 }
 
 function withCount(t: TextLayer, n: number) {
-  const re = isHook(t) ? LAST_ROMAN : LAST_NUMBER
-  const v = isHook(t) ? toRoman(n) : String(n)
-  return re.test(t.text) ? t.text.replace(re, v) : v
+  if (isHook(t)) {
+    const v = toRoman(n)
+    // the numeral is replaced in place; with none yet (count 0) it goes after any wording ("HOOK " + "I")
+    if (LAST_ROMAN.test(t.text)) return t.text.replace(LAST_ROMAN, v).replace(/\s+$/, n ? '' : ' ').replace(/^\s+$/, '')
+    return t.text.trim() ? `${t.text.trimEnd()} ${v}`.trimEnd() : v
+  }
+  return LAST_NUMBER.test(t.text) ? t.text.replace(LAST_NUMBER, String(n)) : String(n)
 }
 
 /** lowest / highest / starting value */
-const range = (t: TextLayer) => (isHook(t) ? { min: 1, max: HOOK_MAX } : { min: 0, max: 999 })
-const startOf = (t: TextLayer) => t.countFrom ?? (isHook(t) ? 1 : DEFAULT_COUNT)
+const range = (t: TextLayer) => (isHook(t) ? { min: 0, max: HOOK_MAX } : { min: 0, max: 999 })
+/** a hook counter always starts empty (older ones saved a start of I) */
+const startOf = (t: TextLayer) => (isHook(t) ? 0 : t.countFrom ?? DEFAULT_COUNT)
 
 /* ---------- finding counters ---------- */
 
@@ -139,25 +145,29 @@ export async function addHookCounter() {
   const doc = useStore.getState().doc
   const n = generators(doc).length + 1
   const k = doc.layers.filter(l => l.kind === 'text' && l.countMode === 'roman').length + 1
+  // the picture as it is: its own proportions, no round crop, no border
+  const img = useStore.getState().assets[assetId].img
+  const { side } = slot(n)
+  const ar = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1
   placePair(
-    { name: `Survivor ${k}`, assetId, borderC: '#ffffff' },
-    { name: `Survivor ${k} hooks`, text: 'I', countFrom: 1, countMode: 'roman', strikeC: '#d01414' },
+    { name: `Survivor ${k}`, assetId, shape: 'rect', border: false, w: Math.round(ar >= 1 ? side : side * ar), h: Math.round(ar >= 1 ? side / ar : side) },
+    { name: `Survivor ${k} hooks`, text: '', countFrom: 0, countMode: 'roman', clawC: '#a3000f' },
     n,
   )
-  toast('Hook counter added. +1 counts I → III; at III it is struck out and the picture is eliminated.')
+  toast('Hook counter added (no hooks yet). +1 counts I → II → III; at III it turns into claw marks and the picture is eliminated.')
 }
 
 /* ---------- counting ---------- */
 
 /**
- * Set a counter's value. For a hook counter, III strikes the numeral through and puts the eliminated
+ * Set a counter's value. For a hook counter, III turns the numeral into claw marks and puts the eliminated
  * look on its picture; anything below clears both. One undo step.
  */
 function setCount(link: string, n: number) {
   const s = useStore.getState()
   const t = counterText(s.doc, link)
   if (!t) return
-  const changed: Layer[] = [{ ...t, text: withCount(t, n), ...(isHook(t) ? { strike: n >= HOOK_MAX } : {}) }]
+  const changed: Layer[] = [{ ...t, text: withCount(t, n), ...(isHook(t) ? { claw: n >= HOOK_MAX } : {}) }]
   const icon = counterIcon(s.doc, link)
   if (isHook(t) && icon && !!icon.dead !== n >= HOOK_MAX) {
     const { dead: _dead, ...rest } = icon
@@ -174,7 +184,7 @@ export function stepCounter(link: string, delta: number) {
   const { min, max } = range(t)
   const now = countOf(t) ?? startOf(t)
   const next = Math.max(min, Math.min(max, now + delta))
-  if (next === now) return toast(isHook(t) ? (now >= max ? 'Already at III.' : 'Already at I.') : now === 0 ? 'Already at 0.' : 'That is the maximum.')
+  if (next === now) return toast(isHook(t) ? (now >= max ? 'Already at III.' : 'No hooks yet.') : now === 0 ? 'Already at 0.' : 'That is the maximum.')
   setCount(link, next)
   if (isHook(t) && next >= max) toast('Eliminated (III).')
   else if (!isHook(t) && next === 0) toast('Generator done (0).')
@@ -186,16 +196,16 @@ export const advanceCounter = (link: string) => {
   stepCounter(link, isHook(t) ? 1 : -1)
 }
 
-/** Hook counter: straight to III, struck out, picture eliminated. */
+/** Hook counter: straight to III, claw marks, picture eliminated. */
 export function eliminateNow(link: string) {
   const t = counterText(useStore.getState().doc, link)
   if (!t || !isHook(t)) return
-  if (countOf(t) === HOOK_MAX && t.strike) return toast('Already eliminated.')
+  if (countOf(t) === HOOK_MAX && t.claw) return toast('Already eliminated.')
   setCount(link, HOOK_MAX)
   toast('Eliminated.')
 }
 
-/** Back to its starting count (generator: Start from; hook counter: I, mark and strike cleared). */
+/** Back to its starting count (generator: Start from; hook counter: empty, claws and mark cleared). */
 export function resetCounter(link: string) {
   const t = counterText(useStore.getState().doc, link)
   if (!t) return

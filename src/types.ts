@@ -60,12 +60,12 @@ export interface TextLayer extends LayerBase {
   weight: number
   /** counter: the value Reset goes back to (the count itself lives in the text) */
   countFrom?: number
-  /** counter style: absent = a number counting down (generator); 'roman' = I → III counting up (hook counter) */
+  /** counter style: absent = a number counting down (generator); 'roman' = empty → I → III counting up (hook counter) */
   countMode?: 'roman'
-  /** struck through with a rough diagonal slash (a hook counter at III) */
-  strike?: boolean
-  /** colour of that slash */
-  strikeC?: string
+  /** drawn as three blood-red claw marks instead of its letters (a hook counter at III); same box, so nothing moves */
+  claw?: boolean
+  /** colour of the claw marks */
+  clawC?: string
   /** bold: the font's real bold weight when it has one, else a thickened outline in the fill colour */
   bold: boolean
   size: number

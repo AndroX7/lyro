@@ -429,8 +429,8 @@ function GeneratorSection({ link }: { link: string }) {
       <div className="sec-h"><span className="eyebrow">{hook ? 'Hook counter' : 'Generator'}</span><span className="pill auto">Linked</span></div>
       {!text ? <p className="help sub">This counter's number was removed. Add a new one to get a counter again.</p> : hook ? <>
         <div className="gen-row">
-          <b className={'gcount roman' + (out ? ' zero struck' : '')}>{count ? toRoman(count) : '–'}</b>
-          <button className="btn" disabled={count === 1} onClick={() => stepCounter(link, -1)} title="Undo one hook (−)">−1</button>
+          <b className={'gcount roman' + (out ? ' clawed' : '')}>{count ? toRoman(count) : '–'}</b>
+          <button className="btn" disabled={!count} onClick={() => stepCounter(link, -1)} title="Undo one hook (−)">−1</button>
           <button className="btn gminus" disabled={out} onClick={() => stepCounter(link, 1)} title="Next hook (=)">+1</button>
         </div>
         <div className="gen-row">
@@ -438,10 +438,10 @@ function GeneratorSection({ link }: { link: string }) {
           <button className="btn tall" onClick={() => resetCounter(link)}><Icon.reset />Reset</button>
         </div>
         <div className="field grid2">
-          <div><div className="lbl">Strike colour</div><Swatch label="Strike colour" value={text.strikeC ?? '#d01414'} onChange={strikeC => setLayer(text.id, { strikeC })} /></div>
+          <div><div className="lbl">Claw colour</div><Swatch label="Claw colour" value={text.clawC ?? '#a3000f'} onChange={clawC => setLayer(text.id, { clawC })} /></div>
           <div><div className="lbl">&nbsp;</div>{both}</div>
         </div>
-        <p className="help sub">+1 counts I → II → III. At III the numeral is struck out and the picture gets the eliminated look; Eliminate now jumps straight there, Reset goes back to I. Double-click the picture on the canvas for +1. Swap the picture with Replace in the frame settings below.</p>
+        <p className="help sub">It starts empty; +1 counts I → II → III. At III the numeral turns into blood-red claw marks and the picture gets the eliminated look; Eliminate now jumps straight there, Reset empties it again. Double-click the picture on the canvas for +1. Swap the picture with Replace in the frame settings below.</p>
       </> : <>
         <div className="gen-row">
           <b className={'gcount' + (count === 0 ? ' zero' : '')}>{count ?? '–'}</b>

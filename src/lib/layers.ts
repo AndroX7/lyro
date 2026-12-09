@@ -144,8 +144,9 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     bold: bool(r.bold, d.bold),
     ...(typeof r.countFrom === 'number' && Number.isFinite(r.countFrom) ? { countFrom: Math.max(0, Math.min(999, Math.round(r.countFrom))) } : {}),
     ...(r.countMode === 'roman' ? { countMode: 'roman' as const } : {}),
-    ...(r.strike === true ? { strike: true } : {}),
-    ...(typeof r.strikeC === 'string' && /^#[0-9a-f]{3,8}$/i.test(r.strikeC) ? { strikeC: r.strikeC } : {}),
+    // strike / strikeC: the names of the first version (a slash at III), now claw marks
+    ...(r.claw === true || r.strike === true ? { claw: true } : {}),
+    ...(typeof (r.clawC ?? r.strikeC) === 'string' && /^#[0-9a-f]{3,8}$/i.test(String(r.clawC ?? r.strikeC)) ? { clawC: String(r.clawC ?? r.strikeC) } : {}),
     size: num(r.size, d.size, 4, 2000),
     lh: num(r.lh, d.lh, 0.5, 3),
     track: num(r.track, d.track, -50, 200),

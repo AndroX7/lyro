@@ -269,18 +269,18 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'hook-counter', title: 'Hook counter', group: 'Effects', keywords: 'hook counter survivor roman numeral I II III tally strike struck eliminated dead by daylight count up picture',
-    summary: 'Your own picture with a Roman-numeral count I → III; at III it is struck out and the picture is eliminated.',
+    id: 'hook-counter', title: 'Hook counter', group: 'Effects', keywords: 'hook counter survivor roman numeral I II III claw claws scratch blood eliminated dead by daylight count up picture',
+    summary: 'Your own picture with a Roman-numeral count, empty → I → III; at III it turns into claw marks and the picture is eliminated.',
     body: () => <>
-      <p><b>Hook counter</b> (bottom of the left panel) asks for a picture, puts it in a round frame and adds its count, <b>I</b>. Like a generator, the picture and the numeral are linked but can sit anywhere.</p>
+      <p><b>Hook counter</b> (bottom of the left panel) asks for a picture and places it as it is (its own proportions, no frame or outline), with its count next to it, empty to begin with. The picture and the numeral are linked but can sit anywhere.</p>
       <div className="method-grid">
-        {[['+1', 'Counts I → II → III (Replace tab card, inspector, double-click the picture, or =).'], ['Eliminate now', 'Jumps straight to III.'], ['Reset', 'Back to I: the strike and the eliminated look are cleared.']].map(([t, d], i) => (
+        {[['+1', 'Counts empty → I → II → III (Replace tab card, inspector, double-click the picture, or =).'], ['Eliminate now', 'Jumps straight to III.'], ['Reset', 'Empty again: the claw marks and the eliminated look are cleared.']].map(([t, d], i) => (
           <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
         ))}
       </div>
       <ul className="ticks">
-        <li>At III the numeral gets a rough slash through it, like a tally mark, and the picture turns grey and nearly black with a skull, animated, live in OBS too.</li>
-        <li>The slash colour is set in the inspector (Strike colour); the numeral is a normal text layer, so its font, colour, glow and effects are yours to change.</li>
+        <li>At III the numeral turns into three blood-red claw marks (in the same spot, nothing moves) and the picture turns grey and nearly black with a skull, animated, live in OBS too.</li>
+        <li>The claw colour is set in the inspector (Claw colour); before III the numeral is a normal text layer, so its font, colour, glow and effects are yours to change.</li>
         <li><Kbd>−</Kbd> undoes one hook; <Kbd>{MOD} Z</Kbd> undoes an elimination in one step. Swap the picture any time with Replace in the frame settings.</li>
       </ul>
     </>,

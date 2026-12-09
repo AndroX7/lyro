@@ -79,6 +79,9 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, char
     paintLine(ctx, 'stroke', t, ax, ty, l)
   }
 
+  // claw mode: the marks replace the letters, inside the very same box (nothing moves)
+  if (l.claw && l.text.trim()) { drawClaws(ctx, l, X, Y, h); ctx.restore(); return }
+
   let budget = chars >= 1 ? Infinity : Math.round(l.text.replace(/\n/g, '').length * chars)
   layerLines(l).forEach((full, i) => {
     const t = budget >= full.length ? full : full.slice(0, Math.max(0, budget))
@@ -106,18 +109,18 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, char
     ctx.fillStyle = fill
     paintLine(ctx, 'fill', t, ax, ty, l)
   })
-  if (l.strike && chars >= 1) drawStrike(ctx, l, X, Y, h)
   ctx.restore()
 }
 
 const hash01 = (n: number) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v) }
 
 /**
- * Struck out like a tally (the Dead by Daylight mark): one rough brush slash rising across the
- * letters, tapered and slightly ragged, with a dark edge. Same shape every frame (seeded by the text).
+ * Three claw marks in blood red (a hook counter at III): tapered, slightly ragged scratches leaning
+ * like a swipe, darker towards their tips, with a dark edge and a couple of drops. They span the
+ * letters' own width (at least a claw's) inside the text box, so the layer's box and position stay
+ * exactly the same. Same shape every frame (seeded by the text); cached with the text bitmap.
  */
-function drawStrike(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
-  // horizontal extent of the actual letters, not the whole box
+function drawClaws(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
   let x0 = Infinity, x1 = -Infinity
   for (const line of layerLines(l)) {
     const w = ctx.measureText(line).width + (nativeLetterSpacing ? 0 : l.track * [...line].length)
@@ -125,44 +128,76 @@ function drawStrike(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
     x0 = Math.min(x0, left); x1 = Math.max(x1, left + w)
   }
   if (!Number.isFinite(x0)) return
-  const pad = l.size * 0.14
-  const ax = x0 - pad, ay = Y + h * 0.86, bx = x1 + pad, by = Y + h * 0.14
-  const len = Math.hypot(bx - ax, by - ay) || 1
-  const nx = -(by - ay) / len, ny = (bx - ax) / len
-  const width = Math.max(4, l.size * 0.17)
+  const spread = Math.max(x1 - x0, l.size * 0.8)
+  const left = l.align === 'left' ? x0 : l.align === 'right' ? x1 - spread : (x0 + x1 - spread) / 2
+  // span the letters' real ink (ascent / descent of the first and last line), not the line-height box:
+  // the glyphs sit high in that box, and claws filling it looked like the text dropped
+  const lines = layerLines(l), lineH = l.size * l.lh
+  const m0 = ctx.measureText(lines[0] || 'I'), m1 = ctx.measureText(lines[lines.length - 1] || 'I')
+  const inkTop = Y + lineH * 0.5 - (m0.actualBoundingBoxAscent || l.size * 0.36)
+  const inkBot = Y + lineH * (lines.length - 0.5) + (m1.actualBoundingBoxDescent || l.size * 0.36)
+  const pad = (inkBot - inkTop) * 0.04
+  const top = inkTop - pad, bottom = inkBot + pad, tall = bottom - top
+  void h
+  const lean = tall * 0.24
+  const color = l.clawC ?? '#a3000f'
   let seed = 0
-  for (const c of l.text) seed = (seed * 31 + c.charCodeAt(0)) % 9973
-  const top: [number, number][] = [], bot: [number, number][] = []
-  const n = 16
-  for (let i = 0; i <= n; i++) {
-    const t = i / n
-    const px = ax + (bx - ax) * t, py = ay + (by - ay) * t
-    // blunt start, sharp tip, a ragged brush edge
-    const w = width * (0.3 + 0.7 * Math.sin(Math.PI * (0.06 + 0.86 * t)) ** 0.7) * (0.85 + 0.3 * hash01(seed + i))
-    const j = (hash01(seed + i * 3.1) - 0.5) * width * 0.22
-    top.push([px + nx * (w / 2 + j), py + ny * (w / 2 + j)])
-    bot.push([px - nx * (w / 2 - j), py - ny * (w / 2 - j)])
-  }
+  for (const c of l.text + l.id) seed = (seed * 31 + c.charCodeAt(0)) % 9973
   ctx.save()
   ctx.letterSpacing = '0px'
-  ctx.beginPath()
-  ;[...top, ...bot.reverse()].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
-  ctx.closePath()
   ctx.lineJoin = 'round'
-  ctx.lineWidth = Math.max(2, width * 0.22)
-  ctx.strokeStyle = l.stroke ? l.strokeC : 'rgba(0,0,0,.6)'
-  ctx.stroke()
-  ctx.fillStyle = l.strikeC ?? '#d01414'
-  ctx.fill()
-  // two thin dry-brush streaks for texture
-  ctx.globalAlpha *= 0.35
-  ctx.strokeStyle = '#000'
-  ctx.lineWidth = Math.max(1, width * 0.06)
-  for (const k of [-0.18, 0.2]) {
+  for (let k = 0; k < 3; k++) {
+    // the middle claw is the longest, the outer ones start a little lower / end a little higher
+    const cx = left + spread * (0.18 + 0.32 * k) + (hash01(seed + k * 7) - 0.5) * spread * 0.05
+    const t0 = top + tall * (k === 1 ? 0 : 0.07 + 0.05 * hash01(seed + k)), t1 = bottom - tall * (k === 1 ? 0 : 0.05 * hash01(seed + k * 3))
+    const ax = cx + lean / 2, bx = cx - lean / 2
+    const len = Math.hypot(bx - ax, t1 - t0) || 1
+    const nx = (t1 - t0) / len, ny = -(bx - ax) / len
+    const width = Math.max(3, l.size * 0.13)
+    const side1: [number, number][] = [], side2: [number, number][] = []
+    const n = 14
+    for (let i = 0; i <= n; i++) {
+      const t = i / n
+      const px = ax + (bx - ax) * t, py = t0 + (t1 - t0) * t
+      // pointed at both ends, widest a third of the way down, ragged edges
+      const w = width * Math.sin(Math.PI * t ** 0.75) ** 0.8 * (0.82 + 0.36 * hash01(seed + k * 31 + i))
+      const j = (hash01(seed + k * 17 + i * 3.1) - 0.5) * width * 0.18
+      side1.push([px + nx * (w / 2 + j), py + ny * (w / 2 + j)])
+      side2.push([px - nx * (w / 2 - j), py - ny * (w / 2 - j)])
+    }
     ctx.beginPath()
-    ctx.moveTo(ax + (bx - ax) * 0.12 + nx * width * k, ay + (by - ay) * 0.12 + ny * width * k)
-    ctx.lineTo(ax + (bx - ax) * 0.8 + nx * width * k, ay + (by - ay) * 0.8 + ny * width * k)
+    ;[...side1, ...side2.reverse()].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+    ctx.closePath()
+    const g = ctx.createLinearGradient(0, t0, 0, t1)
+    g.addColorStop(0, color)
+    g.addColorStop(0.65, color)
+    g.addColorStop(1, '#3e0005')
+    ctx.lineWidth = l.stroke ? Math.max(1.5, l.strokeW * 1.2) : Math.max(1.5, width * 0.18)
+    ctx.strokeStyle = l.stroke ? l.strokeC : 'rgba(0,0,0,.6)'
     ctx.stroke()
+    ctx.save()
+    if (l.glow && l.glowB > 0) { ctx.shadowColor = l.glowC; ctx.shadowBlur = l.glowB }
+    ctx.fillStyle = g
+    ctx.fill()
+    ctx.restore()
+    // dark groove down the middle of the scratch
+    ctx.save()
+    ctx.globalAlpha *= 0.45
+    ctx.strokeStyle = '#2a0003'
+    ctx.lineWidth = Math.max(1, width * 0.14)
+    ctx.beginPath()
+    ctx.moveTo(ax + (bx - ax) * 0.15, t0 + (t1 - t0) * 0.15)
+    ctx.lineTo(ax + (bx - ax) * 0.78, t0 + (t1 - t0) * 0.78)
+    ctx.stroke()
+    ctx.restore()
+    // a drop under two of the claws
+    if (k !== 1) {
+      const r = width * (0.22 + 0.1 * hash01(seed + k * 5))
+      ctx.beginPath()
+      ctx.arc(bx - lean * 0.04, t1 + r * 2.2, r, 0, Math.PI * 2)
+      ctx.fillStyle = '#7a0009'
+      ctx.fill()
+    }
   }
   ctx.restore()
 }
@@ -234,11 +269,11 @@ const sprites = new Map<string, Sprite>()
 let fontEpoch = 0
 if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener('loadingdone', () => { fontEpoch++ })
 
-const needsSprite = (l: TextLayer) => (l.glow && l.glowB > 0) || (l.stroke && l.strokeW > 0) || fauxBold(l) || !!l.strike
+const needsSprite = (l: TextLayer) => (l.glow && l.glowB > 0) || (l.stroke && l.strokeW > 0) || fauxBold(l) || !!l.claw
 
 /** everything that changes how the text looks, but not where it sits */
 const buildSpriteKey = (l: TextLayer) =>
-  `${fontEpoch}|${l.text}|${l.font}|${l.weight}|${l.bold ? 'b' : ''}|${l.strike ? `s${l.strikeC ?? ''}` : ''}|${l.size}|${l.lh}|${l.track}|${l.align}|${l.w}|${l.fill}|${l.c1}|${l.c2}|${l.glow ? `${l.glowC}/${l.glowB}` : ''}|${l.stroke ? `${l.strokeC}/${l.strokeW}` : ''}`
+  `${fontEpoch}|${l.text}|${l.font}|${l.weight}|${l.bold ? 'b' : ''}|${l.claw ? `c${l.clawC ?? ''}` : ''}|${l.size}|${l.lh}|${l.track}|${l.align}|${l.w}|${l.fill}|${l.c1}|${l.c2}|${l.glow ? `${l.glowC}/${l.glowB}` : ''}|${l.stroke ? `${l.strokeC}/${l.strokeW}` : ''}`
 
 /**
  * The key is a long string; building it for every text on every frame showed up as garbage-collection

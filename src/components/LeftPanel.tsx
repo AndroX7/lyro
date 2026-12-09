@@ -113,17 +113,17 @@ function GeneratorCard({ link }: { link: string }) {
       <div className="rfield-top">
         <span className="dot" style={{ background: (icon ?? text)?.dot }} />
         <span className="rname">{name}</span>
-        <span className="rmeta">{hook ? (out ? 'Eliminated' : `Hook ${count ?? 1}/${HOOK_MAX}`) : count === 0 ? 'Done' : 'Generator'}</span>
+        <span className="rmeta">{hook ? (out ? 'Eliminated' : count ? `Hook ${count}/${HOOK_MAX}` : 'No hooks') : count === 0 ? 'Done' : 'Generator'}</span>
         <MarkButton ids={ids} dead={ids.length > 0 && [icon, text].every(l => !l || l.dead)} />
         <EyeButton ids={ids} visible={[icon, text].some(l => l?.visible)} label={hook ? 'hook counter' : 'generator'} />
       </div>
       <div className="gfield-body">
         <span className={'fthumb circle' + (out ? ' out' : '')}>{url ? <img src={url} alt="" /> : <Icon.image />}</span>
         {hook ? <>
-          <b className={'gcount roman' + (out ? ' zero struck' : '')} aria-live="polite">{count ? toRoman(count) : '–'}</b>
+          <b className={'gcount roman' + (out ? ' clawed' : '')} aria-live="polite">{count ? toRoman(count) : '–'}</b>
           <button className="btn gminus" disabled={!text || out} onClick={stop(() => stepCounter(link, 1))} title="Count up: next hook (=)" aria-label="Count up">+1</button>
           <button className="btn icon danger-btn" disabled={!text || out} onClick={stop(() => eliminateNow(link))} title="Eliminate now: straight to III" aria-label="Eliminate now"><Icon.skull /></button>
-          <button className="btn icon" disabled={!text} onClick={stop(() => resetCounter(link))} title="Reset to I (clears the strike and the eliminated look)" aria-label="Reset count"><Icon.reset /></button>
+          <button className="btn icon" disabled={!text} onClick={stop(() => resetCounter(link))} title="Reset: empty again (clears the claw marks and the eliminated look)" aria-label="Reset count"><Icon.reset /></button>
         </> : <>
           <b className={'gcount' + (count === 0 ? ' zero' : '')} aria-live="polite">{count ?? '–'}</b>
           <button className="btn gminus" disabled={!text || count === 0} onClick={stop(() => stepCounter(link, -1))} title="Count down (−)" aria-label="Count down">−1</button>
@@ -355,7 +355,7 @@ export function LeftPanel() {
         <button className="btn" disabled={!hasBg} title="A round generator icon with a linked count (5 → 0): place each anywhere, double-click the icon to count down" onClick={() => void addGenerator()}>
           <img className="btn-img" src={generatorUrl} alt="" />Generator
         </button>
-        <button className="btn" disabled={!hasBg} title="Your own picture with a linked hook count (I → III): at III it is struck out and the picture eliminated" onClick={() => void addHookCounter()}>
+        <button className="btn" disabled={!hasBg} title="Your own picture with a linked hook count (empty → I → III): at III it turns into claw marks and the picture is eliminated" onClick={() => void addHookCounter()}>
           <Icon.hook />Hook counter
         </button>
       </div>
