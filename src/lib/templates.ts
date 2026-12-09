@@ -81,7 +81,7 @@ async function renderThumb(layers: Layer[], x: number, y: number, w: number, h: 
   await ensureFonts(layers)
   ctx.scale(k, k)
   ctx.translate(-x, -y)
-  drawScene(ctx, { ...doc, layers, snow: null }, null, assets, { placeholders: true })
+  drawScene(ctx, { ...doc, layers, snow: null }, null, assets, { placeholders: true, instantMarks: true })
   return canvasToBlob(c, 'image/png')
 }
 
@@ -154,7 +154,8 @@ export async function insertTemplate(id: string) {
   oy = Math.round(Math.min(Math.max(0, oy), H - h))
   const group = uid('G')
   // saved by older versions: fill in fields added since (text effects…) the same way projects are loaded
-  const layers = rec.layers.map((raw, i) => normalizeLayer(raw, i)).map(l => {
+  // a template always comes in fresh: an eliminated mark saved with it is dropped
+  const layers = rec.layers.map((raw, i) => { const { dead: _dead, ...l } = normalizeLayer(raw, i); return l as Layer }).map(l => {
     const placed = scaleLayer(l, k, l.x ?? 0, l.y ?? 0, 0, 0)
     return cloneLayer(placed, { x: (placed.x ?? 0) + ox, y: (placed.y ?? 0) + oy, group })
   })

@@ -74,7 +74,7 @@ export async function exportAnimation(o: AnimExportOptions): Promise<Blob> {
       for (let i = 0; i < total; i++) {
         if (o.signal.aborted) throw new ExportCancelled()
         const src = await reader.get(bgTime(i / o.fps))
-        drawScene(fctx, doc, src, assets, { t: i / o.fps, clock: i / o.fps, frames: await media.at(i / o.fps) })
+        drawScene(fctx, doc, src, assets, { t: i / o.fps, clock: i / o.fps, frames: await media.at(i / o.fps), instantMarks: true })
         octx.clearRect(0, 0, outW, outH)
         octx.drawImage(full, 0, 0, outW, outH)
         const f = prepareGifFrame(octx.getImageData(0, 0, outW, outH), o.matte)
@@ -104,7 +104,7 @@ export async function exportAnimation(o: AnimExportOptions): Promise<Blob> {
         if (o.signal.aborted) throw new ExportCancelled()
         if (failure) throw failure
         const src = await reader.get(bgTime(i / o.fps))
-        drawScene(fctx, doc, src, assets, { matte: o.matte, t: i / o.fps, clock: i / o.fps, frames: await media.at(i / o.fps) })
+        drawScene(fctx, doc, src, assets, { matte: o.matte, t: i / o.fps, clock: i / o.fps, frames: await media.at(i / o.fps), instantMarks: true })
         octx.drawImage(full, 0, 0, outW, outH)
         const frame = new VideoFrame(out, { timestamp: Math.round(i * 1e6 / o.fps), duration: Math.round(1e6 / o.fps) })
         encoder.encode(frame, { keyFrame: i % (o.fps * 2) === 0 })

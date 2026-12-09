@@ -7,7 +7,7 @@ import { Inspector } from './components/Inspector'
 import { ResultModal } from './components/ResultModal'
 import { ResetDialog } from './components/ResetDialog'
 import { Toast } from './components/Toast'
-import { addImageElement, fillFrame, toggleVisibility, pickAndOpenProject, restoreAutosave, saveProject, startAutosave } from './lib/actions'
+import { addImageElement, fillFrame, toggleMarked, toggleVisibility, pickAndOpenProject, restoreAutosave, saveProject, startAutosave } from './lib/actions'
 import { resumeLive } from './lib/liveScene'
 import { initAuth, useAuth } from './lib/auth'
 import { LoginScreen } from './components/LoginScreen'
@@ -35,6 +35,16 @@ function useShortcuts() {
       if (typing || s.resultOpen || s.resetOpen) return
       if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) s.redo(); else s.undo(); return }
       if (mod && key === 'y') { e.preventDefault(); s.redo(); return }
+      if (mod && key === 'b') {
+        // bold on / off for the selected text layers
+        const texts = s.doc.layers.filter(l => s.sel.includes(l.id) && l.kind === 'text')
+        if (!texts.length) return
+        e.preventDefault()
+        const bold = !texts.every(l => l.kind === 'text' && l.bold)
+        s.putLayers(texts.map(l => ({ ...l, bold })))
+        s.commit()
+        return
+      }
       if (mod && key === 'd') { e.preventDefault(); if (s.sel.length) s.duplicateLayers(s.sel); return }
       if (mod && key === 'a' && s.bg) { e.preventDefault(); s.select(s.doc.layers.filter(l => l.visible).map(l => l.id)); return }
       if (mod && key === 'g') {
@@ -50,6 +60,7 @@ function useShortcuts() {
       if (key === 'v') s.setTool('select')
       if (key === 't') s.setTool('text')
       if (!s.sel.length) return
+      if (key === 'k') { e.preventDefault(); toggleMarked(s.sel); return }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault()
         const n = s.sel.length

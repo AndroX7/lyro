@@ -1,15 +1,9 @@
 import type { CustomFont, Layer } from '../types'
 import { fontSpec } from './render'
 
-/** Fonts bundled with the app (via @fontsource, so they work offline). */
-export const BUILTIN_FONTS: { family: string; weights: number[] }[] = [
-  { family: 'Bebas Neue', weights: [400] },
-  { family: 'Anton', weights: [400] },
-  { family: 'Oswald', weights: [400, 500, 600, 700] },
-  { family: 'Teko', weights: [400, 500, 600, 700] },
-  { family: 'Montserrat', weights: [400, 600, 700, 800, 900] },
-  { family: 'Inter', weights: [400, 500, 600, 700, 800, 900] },
-]
+import { BUILTIN_FONTS } from './fontList'
+
+export { BUILTIN_FONTS }
 
 export const WEIGHT_NAMES: Record<number, string> = {
   100: 'Thin', 200: 'Extralight', 300: 'Light', 400: 'Regular', 500: 'Medium',

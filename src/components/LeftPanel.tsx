@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
-import { addFrame, pickAndAddImage, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
+import { addFrame, markTargets, toggleMarked, pickAndAddImage, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
 import { assetLabel } from '../lib/media'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
@@ -53,6 +53,17 @@ const ReplaceField = memo(function ReplaceField({ l, selected }: { l: TextLayer;
   )
 })
 
+/** Skull toggle: mark as eliminated (greyed out, skull on top) or clear the mark. */
+function MarkButton({ ids, dead, label }: { ids: string[]; dead: boolean; label?: string }) {
+  const what = label ? ` ${label}` : ''
+  return (
+    <button className={'lbtn mark' + (dead ? ' active' : '')} onClick={e => { e.stopPropagation(); toggleMarked(ids) }}
+      title={dead ? `Clear the eliminated mark (K)` : `Mark${what} as eliminated (K)`} aria-label={dead ? `Unmark${what}` : `Mark${what} as eliminated`} aria-pressed={dead}>
+      <Icon.skull />
+    </button>
+  )
+}
+
 /** An image slot in the Replace list: one per frame and per image element. */
 const ImageField = memo(function ImageField({ l, selected }: { l: FrameLayer | ImageLayer; selected: boolean }) {
   const asset = useStore(s => s.assets[l.assetId])
@@ -64,7 +75,8 @@ const ImageField = memo(function ImageField({ l, selected }: { l: FrameLayer | I
       <div className="rfield-top">
         <span className="dot" style={{ background: l.dot }} />
         <span className="rname">{l.name}</span>
-        <span className="rmeta">{l.visible ? (isFrame ? 'Frame' : assetLabel(asset)) : 'Hidden'}</span>
+        <span className="rmeta">{l.dead ? 'Eliminated' : l.visible ? (isFrame ? 'Frame' : assetLabel(asset)) : 'Hidden'}</span>
+        <MarkButton ids={markTargets(l.id)} dead={!!l.dead} label={l.group ? 'player' : undefined} />
         <EyeButton ids={[l.id]} visible={l.visible} />
       </div>
       <div className="ffield-body">
@@ -128,6 +140,7 @@ const LayerRow = memo(function LayerRow({ l, canUp, canDown, selected }: { l: La
       </span>
       <button className="lbtn" disabled={!canUp} onClick={move(-1)} title="Move up" aria-label="Move up"><Icon.up /></button>
       <button className="lbtn" disabled={!canDown} onClick={move(1)} title="Move down" aria-label="Move down"><Icon.down /></button>
+      <MarkButton ids={[l.id]} dead={!!l.dead} />
       <EyeButton ids={[l.id]} visible={l.visible} />
       <button className={'lbtn' + (l.locked ? ' active' : '')} onClick={toggle('locked')} title={l.locked ? 'Unlock' : 'Lock position'} aria-label={l.locked ? 'Unlock' : 'Lock'}>{l.locked ? <Icon.lock /> : <Icon.unlock />}</button>
     </div>
@@ -160,6 +173,7 @@ function GroupRow({ group, members, first, last, open, onToggle }: { group: stri
       {animated && <button className="lbtn eye" onClick={e => { e.stopPropagation(); replayGroup(group) }} title="Replay this template's animation" aria-label="Replay template animation"><Icon.reset /></button>}
       <button className="lbtn" disabled={first} onClick={move(-1)} title="Move group up" aria-label="Move group up"><Icon.up /></button>
       <button className="lbtn" disabled={last} onClick={move(1)} title="Move group down" aria-label="Move group down"><Icon.down /></button>
+      <MarkButton ids={ids} dead={members.every(l => l.dead)} label="group" />
       <EyeButton ids={ids} visible={visible} label="group" />
       <button className={'lbtn' + (locked ? ' active' : '')} onClick={setAll({ locked: !locked })} title={locked ? 'Unlock group' : 'Lock group'} aria-label={locked ? 'Unlock group' : 'Lock group'}>{locked ? <Icon.lock /> : <Icon.unlock />}</button>
     </div>

@@ -8,6 +8,7 @@ import './fontFaces'
 import { createFrameReader, disposeBackground, loadBackground, type Background, type FrameReader } from './lib/background'
 import { loadAsset, movingAssets } from './lib/media'
 import { hasEndlessLoops } from './lib/loops'
+import { marksAnimating } from './lib/marks'
 import { ensureFonts, registerCustomFont } from './lib/fonts'
 import { drawScene } from './lib/render'
 import { animatingAt, groupAnimatingAt } from './lib/anim'
@@ -120,7 +121,7 @@ function startDrawing() {
     drawScene(ctx, doc, src, drawing.assets, { t, groupT })
     // keep drawing while the background moves or something is still animating
     const groupMoving = Object.entries(groupT).some(([g, gt]) => groupAnimatingAt(doc, g, gt))
-    const busy = (bg && bg.kind !== 'image') || groupMoving || animatingAt(doc, t) || movingAssets(doc, drawing.assets).length > 0
+    const busy = (bg && bg.kind !== 'image') || groupMoving || animatingAt(doc, t) || movingAssets(doc, drawing.assets).length > 0 || marksAnimating()
     fxOnly = !busy && hasEndlessLoops(doc)
     if (busy || fxOnly) raf = requestAnimationFrame(frame)
   }

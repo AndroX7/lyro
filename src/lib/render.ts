@@ -5,6 +5,8 @@ import { animState, groupFrames, type AnimState } from './anim'
 import { assetFrame } from './media'
 import { drawTextFx, hasFx, type Sprite } from './textfx'
 import { drawSnow } from './snow'
+import { realBoldWeight } from './fontList'
+import { drawMarked, drawSkull, markProgress, skullSpots } from './marks'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -16,7 +18,16 @@ type Ctx = CanvasRenderingContext2D & { letterSpacing?: string }
 const nativeLetterSpacing =
   typeof CanvasRenderingContext2D !== 'undefined' && 'letterSpacing' in CanvasRenderingContext2D.prototype
 
-export const fontSpec = (l: Pick<TextLayer, 'weight' | 'size' | 'font'>) => `${l.weight} ${l.size}px "${l.font}"`
+/** weight actually used: bold picks the font's real bold weight if it has one */
+const textWeight = (l: Pick<TextLayer, 'weight' | 'font'> & { bold?: boolean }) => {
+  if (!l.bold) return l.weight
+  const real = realBoldWeight(l.font)
+  return real ? Math.max(l.weight, real) : l.weight
+}
+/** bold on a font without a bold weight: thicken the letters with an outline in the fill colour */
+const fauxBold = (l: TextLayer) => l.bold && !realBoldWeight(l.font)
+
+export const fontSpec = (l: Pick<TextLayer, 'weight' | 'size' | 'font'> & { bold?: boolean }) => `${textWeight(l)} ${l.size}px "${l.font}"`
 
 function paintLine(ctx: Ctx, mode: 'fill' | 'stroke', text: string, x: number, y: number, l: TextLayer) {
   if (nativeLetterSpacing || !l.track) {
@@ -57,6 +68,17 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, char
     fill = g
   }
 
+  // faux bold: an outline in the fill colour, about 4.5% of the font size thick
+  const bw = fauxBold(l) ? Math.max(1, l.size * 0.045) : 0
+  const thicken = (t: string, ty: number) => {
+    if (!bw) return
+    ctx.lineJoin = 'round'
+    ctx.miterLimit = 2
+    ctx.lineWidth = bw
+    ctx.strokeStyle = fill
+    paintLine(ctx, 'stroke', t, ax, ty, l)
+  }
+
   let budget = chars >= 1 ? Infinity : Math.round(l.text.replace(/\n/g, '').length * chars)
   layerLines(l).forEach((full, i) => {
     const t = budget >= full.length ? full : full.slice(0, Math.max(0, budget))
@@ -70,15 +92,17 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, char
       ctx.fillStyle = fill
       paintLine(ctx, 'fill', t, ax, ty, l)
       paintLine(ctx, 'fill', t, ax, ty, l)
+      thicken(t, ty)
       ctx.restore()
     }
     if (l.stroke && l.strokeW > 0) {
       ctx.lineJoin = 'round'
       ctx.miterLimit = 2
-      ctx.lineWidth = l.strokeW * 2
+      ctx.lineWidth = l.strokeW * 2 + bw // the outline wraps the thickened letters
       ctx.strokeStyle = l.strokeC
       paintLine(ctx, 'stroke', t, ax, ty, l)
     }
+    thicken(t, ty)
     ctx.fillStyle = fill
     paintLine(ctx, 'fill', t, ax, ty, l)
   })
@@ -152,11 +176,11 @@ const sprites = new Map<string, Sprite>()
 let fontEpoch = 0
 if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener('loadingdone', () => { fontEpoch++ })
 
-const needsSprite = (l: TextLayer) => (l.glow && l.glowB > 0) || (l.stroke && l.strokeW > 0)
+const needsSprite = (l: TextLayer) => (l.glow && l.glowB > 0) || (l.stroke && l.strokeW > 0) || fauxBold(l)
 
 /** everything that changes how the text looks, but not where it sits */
 const spriteKey = (l: TextLayer) =>
-  `${fontEpoch}|${l.text}|${l.font}|${l.weight}|${l.size}|${l.lh}|${l.track}|${l.align}|${l.w}|${l.fill}|${l.c1}|${l.c2}|${l.glow ? `${l.glowC}/${l.glowB}` : ''}|${l.stroke ? `${l.strokeC}/${l.strokeW}` : ''}`
+  `${fontEpoch}|${l.text}|${l.font}|${l.weight}|${l.bold ? 'b' : ''}|${l.size}|${l.lh}|${l.track}|${l.align}|${l.w}|${l.fill}|${l.c1}|${l.c2}|${l.glow ? `${l.glowC}/${l.glowB}` : ''}|${l.stroke ? `${l.strokeC}/${l.strokeW}` : ''}`
 
 function textSprite(l: TextLayer, X: number, Y: number, W: number, H: number, slot = l.id): Sprite | null {
   const key = spriteKey(l)
@@ -260,6 +284,8 @@ export interface SceneOptions {
   groupT?: Record<string, number>
   /** exports: frame-exact video / animation frames by asset id (default: what is playing now) */
   frames?: Record<string, CanvasImageSource>
+  /** draw eliminated marks in their end state, without the switch animation (exports, thumbnails) */
+  instantMarks?: boolean
   /** seconds for looping text effects (fire, glitch, glow pulse…); default the wall clock */
   clock?: number
 }
@@ -294,15 +320,32 @@ export function drawScene(
     const sprite = !fx && l.kind === 'text' && needsSprite(l) && Number.isInteger(X) && Number.isInteger(Y)
       && (a?.chars ?? 1) >= 1 && (gf?.state?.scale ?? 1) === 1 && (a?.scale ?? 1) === 1
       ? textSprite(l, X, Y, W, H) : null
-    ctx.save()
-    if (gf?.state) applyAnim(ctx, gf.state, gf.box, !!sprite)
-    if (a) applyAnim(ctx, a, { x: X, y: Y, w: l.w, h: layerHeight(l) }, !!sprite)
-    if (fx) drawFxText(ctx, l as TextLayer, X, Y, W, H, clock)
-    else if (sprite) ctx.drawImage(sprite.canvas, X + sprite.ox, Y + sprite.oy)
-    else if (l.kind === 'image') drawImageLayer(ctx, l, W, H, assets[l.assetId], opts.frames?.[l.assetId])
-    else if (l.kind === 'frame') drawFrameLayer(ctx, l, W, H, assets[l.assetId], !!opts.placeholders, opts.frames?.[l.assetId])
-    else drawTextLayer(ctx, l, W, H, a?.chars ?? 1)
-    ctx.restore()
+    const paint = (c: Ctx) => {
+      c.save()
+      if (gf?.state) applyAnim(c, gf.state, gf.box, !!sprite)
+      if (a) applyAnim(c, a, { x: X, y: Y, w: l.w, h: layerHeight(l) }, !!sprite)
+      if (fx) drawFxText(c, l as TextLayer, X, Y, W, H, clock)
+      else if (sprite) c.drawImage(sprite.canvas, X + sprite.ox, Y + sprite.oy)
+      else if (l.kind === 'image') drawImageLayer(c, l, W, H, assets[l.assetId], opts.frames?.[l.assetId])
+      else if (l.kind === 'frame') drawFrameLayer(c, l, W, H, assets[l.assetId], !!opts.placeholders, opts.frames?.[l.assetId])
+      else drawTextLayer(c, l, W, H, a?.chars ?? 1)
+      c.restore()
+    }
+    // eliminated: greyed out and nearly black (animating in / out when the mark changes)
+    const mp = markProgress('d:' + l.id, !!l.dead, !!opts.instantMarks)
+    if (mp <= 0) { paint(ctx); continue }
+    const pad = l.kind === 'text' ? l.size * 0.8 + (l.glow ? l.glowB * 2 : 0) + (l.stroke ? l.strokeW * 2 : 0) : 8 + (l.kind === 'frame' && l.border ? l.borderW : 0)
+    // an entrance animation can move the layer anywhere: then darken the whole canvas area it may cover
+    const area = a || gf?.state ? { x: 0, y: 0, w: W, h: H } : { x: X - pad, y: Y - pad, w: l.w + pad * 2, h: layerHeight(l) + pad * 2 }
+    // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
+    const asset = l.kind === 'text' ? undefined : assets[l.assetId]
+    const still = !a && !gf?.state && !fx && !asset?.media
+    drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
   }
   if (snow?.front) drawSnow(ctx, W, H, snow, clock)
+  // skulls on eliminated layers / groups: in front of everything
+  for (const s of skullSpots(doc)) {
+    const p = markProgress(s.key, s.on, !!opts.instantMarks)
+    if (p > 0) drawSkull(ctx, s.box, p)
+  }
 }

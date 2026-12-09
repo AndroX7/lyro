@@ -9,7 +9,7 @@ export const uid = (prefix = 'L') => prefix + crypto.randomUUID().replace(/-/g, 
 const TEXT_DEFAULTS: Omit<TextLayer, 'id' | 'name' | 'dot'> = {
   kind: 'text',
   text: 'TEXT', x: null, y: null, w: 400,
-  font: 'Bebas Neue', weight: 400, size: 72, lh: 1.1, track: 0,
+  font: 'Bebas Neue', weight: 400, bold: false, size: 72, lh: 1.1, track: 0,
   align: 'center', fill: 'solid', c1: '#ffffff', c2: '#ffb547',
   glow: false, glowC: '#ffb547', glowB: 18, fx: 'none', fxSpeed: 2, fxC: '#ff6a00',
   stroke: false, strokeC: '#000000', strokeW: 3,
@@ -101,6 +101,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     dot: color(r.dot, DOTS[index % DOTS.length]),
     group: typeof r.group === 'string' && r.group ? r.group : null,
     anim: normalizeAnim(r.anim),
+    ...(r.dead === true ? { dead: true } : {}),
   }
   if (r.kind === 'frame') {
     const d = FRAME_DEFAULTS
@@ -139,6 +140,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     w: num(r.w, d.w, 10, 100000),
     font: str(r.font, d.font),
     weight: num(r.weight, d.weight, 100, 900),
+    bold: bool(r.bold, d.bold),
     size: num(r.size, d.size, 4, 2000),
     lh: num(r.lh, d.lh, 0.5, 3),
     track: num(r.track, d.track, -50, 200),

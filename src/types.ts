@@ -47,6 +47,8 @@ interface LayerBase {
   group: string | null
   /** entrance animation, null = none */
   anim: LayerAnim | null
+  /** marked as eliminated: greyed out, nearly black, with a skull on top (absent = no) */
+  dead?: boolean
 }
 
 export interface TextLayer extends LayerBase {
@@ -54,6 +56,8 @@ export interface TextLayer extends LayerBase {
   text: string
   font: string
   weight: number
+  /** bold: the font's real bold weight when it has one, else a thickened outline in the fill colour */
+  bold: boolean
   size: number
   lh: number
   track: number

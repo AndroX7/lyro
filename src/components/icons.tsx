@@ -22,6 +22,8 @@ export const Icon = {
   plus: () => <I><path d="M12 5v14M5 12h14" /></I>,
   minus: () => <I><path d="M5 12h14" /></I>,
   grid: () => <I><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 12h18M12 3v18" /></I>,
+  skull: () => <I><path d="M12 3a7 7 0 0 0-7 7c0 2.3 1.1 4.1 2.5 5.2V18a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-2.8C17.9 14.1 19 12.3 19 10a7 7 0 0 0-7-7z" /><circle cx="9.2" cy="10.5" r="1.5" /><circle cx="14.8" cy="10.5" r="1.5" /><path d="M10.5 19v2M13.5 19v2" /></I>,
+  bold: () => <I><path d="M7 4h6a4 4 0 0 1 0 8H7zM7 12h7a4 4 0 0 1 0 8H7z" /></I>,
   trash: () => <I><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-13M9 7V4h6v3" /></I>,
   copy: () => <I><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></I>,
   up: () => <I><path d="m6 15 6-6 6 6" /></I>,

@@ -3,9 +3,10 @@ import { useStore, selectedGroup, selectedLayer } from '../store'
 import type { Align, AnimType, ChromaKey, Snow, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
 import { Icon } from './icons'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
+import { realBoldWeight } from '../lib/fontList'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
 import { FRAME_SHAPES } from '../lib/layers'
-import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, replayGroup, resetImageSize } from '../lib/actions'
+import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, replayGroup, resetImageSize, toggleMarked } from '../lib/actions'
 import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
@@ -421,6 +422,7 @@ function InspectorHead({ l }: { l: Layer }) {
       <span className="dot" style={{ background: l.dot }} />
       <span className="title">{l.name}</span>
       <EyeButton ids={[l.id]} visible={l.visible} />
+      <button className={'btn icon ghost mark' + (l.dead ? ' on' : '')} onClick={() => toggleMarked([l.id])} title={l.dead ? 'Clear the eliminated mark (K)' : 'Mark as eliminated: greyed out with a skull (K)'} aria-label={l.dead ? 'Unmark' : 'Mark as eliminated'} aria-pressed={!!l.dead}><Icon.skull /></button>
       <button className="btn icon ghost" onClick={() => saveTemplate([l.id])} title="Save as template" aria-label="Save as template"><Icon.template /></button>
       <button className="btn icon ghost" onClick={() => duplicateLayers([l.id])} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
       <button className="btn icon ghost danger" onClick={() => removeLayers([l.id])} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
@@ -611,6 +613,7 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
       <div className="insp-head">
         <span className="title">{group ? doc.groups[group] : `${picked.length} layers`}</span>
         <EyeButton ids={ids} visible={picked.some(l => l.visible)} label={group ? 'group' : 'layers'} />
+        <button className={'btn icon ghost mark' + (picked.every(l => l.dead) ? ' on' : '')} onClick={() => toggleMarked(ids)} title={picked.every(l => l.dead) ? 'Clear the eliminated mark (K)' : `Mark ${group ? 'the group' : 'these layers'} as eliminated: greyed out with a skull (K)`} aria-label={picked.every(l => l.dead) ? 'Unmark' : 'Mark as eliminated'} aria-pressed={picked.every(l => l.dead)}><Icon.skull /></button>
         <button className="btn icon ghost" onClick={() => duplicateLayers(ids)} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
         <button className="btn icon ghost danger" onClick={() => removeLayers(ids)} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
       </div>
@@ -733,12 +736,18 @@ function TextInspector({ l }: { l: TextLayer }) {
           </div>
         </div>
         <div className="field">
-          <div className="lbl">Align within box</div>
-          <div className="seg">
-            {aligns.map(([a, Ico]) => (
-              <button key={a} className={l.align === a ? 'on' : ''} onClick={() => setNow({ align: a })} title={`Align ${a}`} aria-label={`Align ${a}`} aria-pressed={l.align === a}><Ico /></button>
-            ))}
+          <div className="lbl">Bold · align within box</div>
+          <div className="style-row">
+            <div className="seg bold-seg">
+              <button className={l.bold ? 'on' : ''} onClick={() => setNow({ bold: !l.bold })} title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed={l.bold}><Icon.bold /></button>
+            </div>
+            <div className="seg">
+              {aligns.map(([a, Ico]) => (
+                <button key={a} className={l.align === a ? 'on' : ''} onClick={() => setNow({ align: a })} title={`Align ${a}`} aria-label={`Align ${a}`} aria-pressed={l.align === a}><Ico /></button>
+              ))}
+            </div>
           </div>
+          {l.bold && !realBoldWeight(l.font) && <p className="help sub">{l.font} has no bold weight, so its letters are thickened instead.</p>}
         </div>
         <div className="field grid2">
           <div><div className="lbl">Letter spacing</div><NumIn k="↔" label="Letter spacing" step={0.5} value={l.track} onChange={v => set({ track: v ?? 0 })} /></div>

@@ -295,7 +295,7 @@ export async function renderComposite(canvas: HTMLCanvasElement) {
   // For animated overlays this is a poster frame at the current playhead.
   const reader = bg ? createFrameReader(bg) : null
   try {
-    drawScene(ctx, doc, reader ? await reader.get(playhead) : null, assets)
+    drawScene(ctx, doc, reader ? await reader.get(playhead) : null, assets, { instantMarks: true })
   } finally {
     reader?.dispose()
   }
@@ -371,4 +371,28 @@ export function openSnowSettings() {
   const had = !!s.doc.snow
   useStore.setState(st => ({ doc: { ...st.doc, snow: st.doc.snow ?? { ...DEFAULT_SNOW } }, sel: [], editing: null, tool: 'select' }))
   if (!had) { useStore.getState().commit(); toast('Snow is on. Fine-tune it in the Canvas panel on the right.') }
+}
+
+/**
+ * Mark layers as eliminated (greyed out with a skull), or unmark them if they all are already.
+ * A whole group / template gets one skull for the group.
+ */
+export function toggleMarked(ids: string[]) {
+  const s = useStore.getState()
+  const picked = s.doc.layers.filter(l => ids.includes(l.id))
+  if (!picked.length) return
+  const dead = !picked.every(l => l.dead)
+  s.putLayers(picked.map(l => {
+    const { dead: _old, ...rest } = l
+    return dead ? { ...rest, dead: true } : rest
+  }))
+  s.commit()
+  toast(dead ? 'Marked as eliminated. Press K (or the skull) again to undo.' : 'Mark removed.')
+}
+
+/** the layer itself, or its whole group / template when it belongs to one (a player card) */
+export const markTargets = (layerId: string) => {
+  const { doc } = useStore.getState()
+  const l = doc.layers.find(x => x.id === layerId)
+  return l?.group ? doc.layers.filter(x => x.group === l.group).map(x => x.id) : [layerId]
 }

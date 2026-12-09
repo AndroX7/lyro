@@ -118,7 +118,7 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'text', title: 'Text layers', group: 'Building', keywords: 'font typography gradient glow outline stroke size letter spacing line height replace fields edit pulse flicker neon shine sparkle diamond glow animation effect fire flame blood drip electric lightning rainbow hologram glitch wave shake heartbeat glitter chase',
+    id: 'text', title: 'Text layers', group: 'Building', keywords: 'font typography bold gradient glow outline stroke size letter spacing line height replace fields edit pulse flicker neon shine sparkle diamond glow animation effect fire flame blood drip electric lightning rainbow hologram glitch wave shake heartbeat glitter chase',
     summary: 'Place text, style it with stream fonts, gradients, glow and outline.',
     body: () => <>
       <p>Text layers are the live part of an overlay: names, scores, titles. There are three ways to add one:</p>
@@ -128,6 +128,7 @@ export const SECTIONS: Section[] = [
         <li>Double-click a text on the canvas (or press <Kbd>Enter</Kbd>) to edit it in place. <Kbd>Esc</Kbd> or <Kbd>{MOD} Enter</Kbd> finishes.</li>
       </ul>
       <TextFxDemo />
+      <p><b>Bold</b> (the <b>B</b> button next to the alignment, or <Kbd>{MOD} B</Kbd>) uses the font's real bold weight when it has one; fonts without one (Bebas Neue, Anton, your own single-weight fonts) get their letters thickened instead, identically in the editor and in OBS.</p>
       <h3>Text effects</h3>
       <p>Under <b>Fill &amp; effects</b>, <b>Text effect</b> adds a looping effect, set by <b>Seconds per cycle</b> (and <b>Effect colour</b> where it has one):</p>
       <ul className="ticks">
@@ -248,6 +249,22 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>Parts of the person vanish?</b><span>Lower Similarity. Clothes close to the screen colour need a lower value.</span></div>
         <div className="fix reveal"><b>Dull or uneven screen?</b><span>Use <b>Detect</b>, or pick the colour yourself with the swatch.</span></div>
       </div>
+    </>,
+  },
+  {
+    id: 'eliminated', title: 'Eliminated mark', group: 'Effects', keywords: 'eliminated dead out knocked skull mark player card scoreboard grey dark tournament battle royale',
+    summary: 'Tick a player off: their picture or card goes dark and a skull pops up on top.',
+    body: () => <>
+      <p>For scoreboards and player cards. A marked picture, frame or text turns grey and nearly black, and a skull pops up over it, in front of everything. Mark a whole group / template (a player card) and it gets one skull in its middle.</p>
+      <div className="method-grid">
+        {[['Skull button', 'On a picture slot in the Replace tab (it marks the whole card when the picture is part of one), on rows in the Layers tab, or in the inspector header.'], ['Keyboard', <>Select a layer or a group and press <Kbd>K</Kbd>. Press it again to clear the mark.</>]].map(([t, d], i) => (
+          <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
+        ))}
+      </div>
+      <ul className="ticks">
+        <li>Switching a mark on or off animates (the card fades to dark, the skull pops in), in the editor and live in OBS.</li>
+        <li>Exports show the end state. The mark is saved with the project; templates always come in unmarked.</li>
+      </ul>
     </>,
   },
   {

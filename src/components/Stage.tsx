@@ -11,6 +11,7 @@ import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank,
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 import { movingAssets } from '../lib/media'
 import { hasEndlessLoops } from '../lib/loops'
+import { marksAnimating } from '../lib/marks'
 
 type Handle = 'w' | 'e' | 's' | 'se'
 type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
@@ -191,6 +192,21 @@ function useMediaPlayback(redraw: () => void) {
   }, [media, fx, redraw])
 }
 
+/** An eliminated mark switching on / off animates (darken + skull pop): keep redrawing until it settles. */
+function useMarkAnim(redraw: () => void) {
+  const layers = useStore(s => s.doc.layers)
+  useEffect(() => {
+    let raf = 0, frames = 0
+    const loop = () => {
+      redraw()
+      // the first frames register the change; then run while anything is still moving
+      if (frames++ < 2 || marksAnimating()) raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [layers, redraw])
+}
+
 /** While previewing animations (all, or single replaying groups), redraw every frame; stop once nothing moves. */
 function useAnimPreview(redraw: () => void) {
   const animStart = useStore(s => s.animStart)
@@ -364,6 +380,7 @@ export function Stage() {
   usePlayback(bg, frameRef, redraw)
   useAnimPreview(redraw)
   useMediaPlayback(redraw)
+  useMarkAnim(redraw)
 
   const toBoard = (e: { clientX: number; clientY: number }) => {
     const r = boardRef.current!.getBoundingClientRect()
