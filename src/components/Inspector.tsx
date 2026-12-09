@@ -328,7 +328,7 @@ function CanvasInfo() {
       <BackgroundKey />
       <div className="no-sel">
         <div className="tip"><Icon.text /><div><b>No coordinates needed.</b> Pick the Text tool (<kbd>T</kbd>) and drag a box over the spot on your overlay. The box height sets the font size.</div></div>
-        <div className="tip"><Icon.image /><div><b>Decorate the frame.</b> Drop a logo, badge or sticker onto the canvas (or use <b>Add image</b>, or paste with <kbd>Ctrl V</kbd>). It becomes a layer you can drag and resize.</div></div>
+        <div className="tip"><Icon.image /><div><b>Decorate the frame.</b> Drop a logo, sticker, GIF or video onto the canvas (or use <b>Add media</b>, or paste with <kbd>Ctrl V</kbd>). It becomes a layer you can drag and resize, with green-screen removal if you need it.</div></div>
         <div className="tip"><Icon.frame /><div><b>Templates.</b> Add a <b>Frame</b> and drop a photo on it: it fits the shape by itself. Select a few layers (<kbd>Shift</kbd> click), group them with <kbd>Ctrl G</kbd> and save the group as a template.</div></div>
         <div className="shortcuts">
           <div className="eyebrow">Shortcuts</div>
