@@ -2,35 +2,74 @@ import { useStore } from '../store'
 import type { Doc, Layer, TextLayer } from '../types'
 import { newFrameLayer, newTextLayer, uid } from './layers'
 import generatorUrl from '../assets/generator.png'
-import { loadAsset } from './media'
+import { MEDIA_ACCEPT, loadAsset } from './media'
+import { pickFile } from './files'
 
 /**
- * Generator counters: a round generator icon (a frame) and a count (a text layer), linked by a
- * shared `link` id but placed anywhere independently. The count lives in the text itself (its last
- * number), so the text can be styled, worded ("GEN 5") and animated like any other text.
+ * Linked counters: a round icon (a frame) and a count (a text layer) that share a `link` id but are
+ * placed anywhere independently. The count lives in the text itself, so it can be styled, worded and
+ * animated like any other text.
+ *
+ *  - generator: the bundled generator icon, a number counting down from 5 to 0
+ *  - hook counter (`countMode: 'roman'`): your own picture, a Roman numeral counting up I → III.
+ *    At III the numeral is struck through and the picture gets the eliminated look (grey, skull).
  */
 
 /** the bundled generator picture, shared by every generator (and uploaded once for live links) */
 export const GENERATOR_ASSET = 'A_generator'
 export const DEFAULT_COUNT = 5
+export const HOOK_MAX = 3
 
 const toast = (m: string) => useStore.getState().showToast(m)
 
+/* ---------- reading / writing the count in the text ---------- */
+
 /** the last number in the text */
 const LAST_NUMBER = /(\d+)(?![\s\S]*\d)/
-export const countOf = (t: TextLayer): number | null => { const m = t.text.match(LAST_NUMBER); return m ? Number(m[1]) : null }
-const withCount = (t: TextLayer, n: number) => (LAST_NUMBER.test(t.text) ? t.text.replace(LAST_NUMBER, String(n)) : String(n))
+/** the last standalone Roman numeral I, II or III (other words with an I in them are left alone) */
+const LAST_ROMAN = /(?<![A-Za-z])(III|II|I)(?![A-Za-z])(?![\s\S]*(?<![A-Za-z])(?:III|II|I)(?![A-Za-z]))/
+const ROMAN = ['', 'I', 'II', 'III']
+
+export const isHook = (t: TextLayer | undefined) => t?.countMode === 'roman'
+export const toRoman = (n: number) => ROMAN[Math.max(0, Math.min(HOOK_MAX, n))]
+
+export function countOf(t: TextLayer): number | null {
+  if (isHook(t)) { const m = t.text.match(LAST_ROMAN); return m ? m[1].length : null }
+  const m = t.text.match(LAST_NUMBER)
+  return m ? Number(m[1]) : null
+}
+
+function withCount(t: TextLayer, n: number) {
+  const re = isHook(t) ? LAST_ROMAN : LAST_NUMBER
+  const v = isHook(t) ? toRoman(n) : String(n)
+  return re.test(t.text) ? t.text.replace(re, v) : v
+}
+
+/** lowest / highest / starting value */
+const range = (t: TextLayer) => (isHook(t) ? { min: 1, max: HOOK_MAX } : { min: 0, max: 999 })
+const startOf = (t: TextLayer) => t.countFrom ?? (isHook(t) ? 1 : DEFAULT_COUNT)
+
+/* ---------- finding counters ---------- */
 
 export const linkedLayers = (doc: Doc, link: string) => doc.layers.filter(l => l.link === link)
 export const counterText = (doc: Doc, link: string) => doc.layers.find((l): l is TextLayer => l.link === link && l.kind === 'text')
 export const counterIcon = (doc: Doc, link: string) => doc.layers.find(l => l.link === link && l.kind === 'frame')
 
-/** every generator in the project, top-most first */
+/** every counter (generators and hook counters) in the project, top-most first */
 export function generators(doc: Doc) {
   const links: string[] = []
   for (const l of doc.layers) if (l.link && !links.includes(l.link)) links.push(l.link)
   return links
 }
+
+/** the counter a selection belongs to (one linked layer, or the linked pair) */
+export function selectedGenerator(doc: Doc, sel: string[]): string | null {
+  const picked = doc.layers.filter(l => sel.includes(l.id))
+  const link = picked[0]?.link
+  return link && picked.every((l: Layer) => l.link === link) ? link : null
+}
+
+/* ---------- adding ---------- */
 
 async function ensureGeneratorAsset() {
   const s = useStore.getState()
@@ -39,74 +78,135 @@ async function ensureGeneratorAsset() {
   s.addAsset(await loadAsset(blob, 'generator.png', GENERATOR_ASSET))
 }
 
-/** Add a generator: the round icon and its count (5), side by side, selected together. */
-export async function addGenerator() {
+/** where the n-th counter goes: in rows, so new ones do not land on top of each other */
+function slot(n: number) {
+  const { width: W, height: H } = useStore.getState().doc
+  const side = Math.round(Math.min(W, H) / 8)
+  const margin = Math.round(Math.min(W, H) * 0.06)
+  return {
+    side,
+    x: margin + ((n - 1) % 5) * Math.round(side * 2.4),
+    y: margin + (Math.floor((n - 1) / 5) % 4) * Math.round(side * 1.4),
+  }
+}
+
+function placePair(icon: Parameters<typeof newFrameLayer>[0], text: Parameters<typeof newTextLayer>[0], n: number) {
   const s = useStore.getState()
-  if (!s.bg) return
+  const { side, x, y } = slot(n)
+  const size = Math.round(side * 0.82)
+  const link = uid('K')
+  const iconL = newFrameLayer({ shape: 'circle', w: side, h: side, x, y, link, border: true, borderW: Math.max(2, Math.round(side * 0.05)), ...icon }, s.doc.layers.length)
+  const textL = newTextLayer({
+    link, font: 'Bebas Neue', size, w: Math.round(side * 1.1), align: 'left',
+    x: x + side + Math.round(side * 0.18), y: y + Math.round((side - size * 1.1) / 2),
+    stroke: true, strokeC: '#000000', strokeW: Math.max(2, Math.round(size * 0.05)), ...text,
+  }, s.doc.layers.length + 1)
+  s.insertLayers([textL, iconL], {})
+  // select just the icon: dragging it then moves only the icon (the number stays where it is)
+  useStore.getState().select(iconL.id)
+}
+
+/** Add a generator: the round icon and its count (5), side by side. */
+export async function addGenerator() {
+  if (!useStore.getState().bg) return
   try {
     await ensureGeneratorAsset()
   } catch {
     return toast('The generator picture could not be loaded.')
   }
-  const { width: W, height: H } = useStore.getState().doc
   const n = generators(useStore.getState().doc).length + 1
-  const side = Math.round(Math.min(W, H) / 8)
-  const margin = Math.round(Math.min(W, H) * 0.06)
-  // new generators line up in rows so they do not land on top of each other
-  const x = margin + ((n - 1) % 5) * Math.round(side * 2.4)
-  const y = margin + (Math.floor((n - 1) / 5) % 4) * Math.round(side * 1.4)
-  const link = uid('K')
-  const size = Math.round(side * 0.82)
-  const icon = newFrameLayer({
-    name: `Generator ${n}`, shape: 'circle', w: side, h: side, x, y, assetId: GENERATOR_ASSET, link,
-    border: true, borderC: '#7a0d12', borderW: Math.max(2, Math.round(side * 0.05)),
-  }, s.doc.layers.length)
-  const text = newTextLayer({
-    name: `Generator ${n} count`, text: String(DEFAULT_COUNT), countFrom: DEFAULT_COUNT, link,
-    font: 'Bebas Neue', size, w: Math.round(side * 1.1), align: 'left',
-    x: x + side + Math.round(side * 0.18), y: y + Math.round((side - size * 1.1) / 2),
-    stroke: true, strokeC: '#000000', strokeW: Math.max(2, Math.round(size * 0.05)),
-  }, s.doc.layers.length + 1)
-  useStore.getState().insertLayers([text, icon], {})
-  // select just the icon: dragging it then moves only the icon (the number stays where it is)
-  useStore.getState().select(icon.id)
+  placePair(
+    { name: `Generator ${n}`, assetId: GENERATOR_ASSET, borderC: '#7a0d12' },
+    { name: `Generator ${n} count`, text: String(DEFAULT_COUNT), countFrom: DEFAULT_COUNT },
+    n,
+  )
   toast('Generator added. Double-click its icon (or press −) to count down; move the icon and the number anywhere.')
 }
 
-/** Count a generator down (-1) or up (+1), between 0 and 999. */
-export function stepCounter(link: string, delta: number) {
-  const s = useStore.getState()
-  const t = counterText(s.doc, link)
-  if (!t) return toast('This generator has no number any more. Add a new generator.')
-  const now = countOf(t) ?? t.countFrom ?? DEFAULT_COUNT
-  const next = Math.max(0, Math.min(999, now + delta))
-  if (next === now) return toast(now === 0 ? 'Already at 0.' : 'That is the maximum.')
-  s.setLayer(t.id, { text: withCount(t, next) })
-  s.commit()
-  if (next === 0) toast('Generator done (0).')
+/** Add a hook counter: pick a picture for the round icon; its count starts at I. */
+export async function addHookCounter() {
+  if (!useStore.getState().bg) return
+  const file = await pickFile(MEDIA_ACCEPT)
+  if (!file) return
+  let assetId: string
+  try {
+    const asset = await loadAsset(file, file.name, uid('A'))
+    useStore.getState().addAsset(asset)
+    assetId = asset.id
+  } catch (e) {
+    return toast(e instanceof Error ? e.message : 'That file could not be read.')
+  }
+  const doc = useStore.getState().doc
+  const n = generators(doc).length + 1
+  const k = doc.layers.filter(l => l.kind === 'text' && l.countMode === 'roman').length + 1
+  placePair(
+    { name: `Survivor ${k}`, assetId, borderC: '#ffffff' },
+    { name: `Survivor ${k} hooks`, text: 'I', countFrom: 1, countMode: 'roman', strikeC: '#d01414' },
+    n,
+  )
+  toast('Hook counter added. +1 counts I → III; at III it is struck out and the picture is eliminated.')
 }
 
-/** Back to its starting count. */
-export function resetCounter(link: string) {
+/* ---------- counting ---------- */
+
+/**
+ * Set a counter's value. For a hook counter, III strikes the numeral through and puts the eliminated
+ * look on its picture; anything below clears both. One undo step.
+ */
+function setCount(link: string, n: number) {
   const s = useStore.getState()
   const t = counterText(s.doc, link)
   if (!t) return
-  s.setLayer(t.id, { text: withCount(t, t.countFrom ?? DEFAULT_COUNT) })
+  const changed: Layer[] = [{ ...t, text: withCount(t, n), ...(isHook(t) ? { strike: n >= HOOK_MAX } : {}) }]
+  const icon = counterIcon(s.doc, link)
+  if (isHook(t) && icon && !!icon.dead !== n >= HOOK_MAX) {
+    const { dead: _dead, ...rest } = icon
+    changed.push(n >= HOOK_MAX ? { ...rest, dead: true } as Layer : rest as Layer)
+  }
+  s.putLayers(changed)
   s.commit()
 }
 
-/** Set the starting count (and show it). */
+/** Count by `delta` within the counter's range (generator 0…999, hook counter I…III). */
+export function stepCounter(link: string, delta: number) {
+  const t = counterText(useStore.getState().doc, link)
+  if (!t) return toast('This counter has no number any more. Add a new one.')
+  const { min, max } = range(t)
+  const now = countOf(t) ?? startOf(t)
+  const next = Math.max(min, Math.min(max, now + delta))
+  if (next === now) return toast(isHook(t) ? (now >= max ? 'Already at III.' : 'Already at I.') : now === 0 ? 'Already at 0.' : 'That is the maximum.')
+  setCount(link, next)
+  if (isHook(t) && next >= max) toast('Eliminated (III).')
+  else if (!isHook(t) && next === 0) toast('Generator done (0).')
+}
+
+/** The counter's natural "next": a generator counts down, a hook counter counts up. */
+export const advanceCounter = (link: string) => {
+  const t = counterText(useStore.getState().doc, link)
+  stepCounter(link, isHook(t) ? 1 : -1)
+}
+
+/** Hook counter: straight to III, struck out, picture eliminated. */
+export function eliminateNow(link: string) {
+  const t = counterText(useStore.getState().doc, link)
+  if (!t || !isHook(t)) return
+  if (countOf(t) === HOOK_MAX && t.strike) return toast('Already eliminated.')
+  setCount(link, HOOK_MAX)
+  toast('Eliminated.')
+}
+
+/** Back to its starting count (generator: Start from; hook counter: I, mark and strike cleared). */
+export function resetCounter(link: string) {
+  const t = counterText(useStore.getState().doc, link)
+  if (!t) return
+  setCount(link, startOf(t))
+}
+
+/** Generator: set the starting count (and show it). */
 export function setCounterStart(link: string, from: number) {
   const s = useStore.getState()
   const t = counterText(s.doc, link)
-  if (!t) return
+  if (!t || isHook(t)) return
   const n = Math.max(0, Math.min(999, Math.round(from)))
   s.setLayer(t.id, { countFrom: n, text: withCount(t, n) })
-}
-
-/** the generator a selection belongs to (one linked layer, or the linked pair) */
-export function selectedGenerator(doc: Doc, sel: string[]): string | null {
-  const picked = doc.layers.filter(l => sel.includes(l.id))
-  const link = picked[0]?.link
-  return link && picked.every((l: Layer) => l.link === link) ? link : null
 }

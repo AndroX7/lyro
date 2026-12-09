@@ -106,6 +106,64 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, char
     ctx.fillStyle = fill
     paintLine(ctx, 'fill', t, ax, ty, l)
   })
+  if (l.strike && chars >= 1) drawStrike(ctx, l, X, Y, h)
+  ctx.restore()
+}
+
+const hash01 = (n: number) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v) }
+
+/**
+ * Struck out like a tally (the Dead by Daylight mark): one rough brush slash rising across the
+ * letters, tapered and slightly ragged, with a dark edge. Same shape every frame (seeded by the text).
+ */
+function drawStrike(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
+  // horizontal extent of the actual letters, not the whole box
+  let x0 = Infinity, x1 = -Infinity
+  for (const line of layerLines(l)) {
+    const w = ctx.measureText(line).width + (nativeLetterSpacing ? 0 : l.track * [...line].length)
+    const left = l.align === 'left' ? X : l.align === 'right' ? X + l.w - w : X + (l.w - w) / 2
+    x0 = Math.min(x0, left); x1 = Math.max(x1, left + w)
+  }
+  if (!Number.isFinite(x0)) return
+  const pad = l.size * 0.14
+  const ax = x0 - pad, ay = Y + h * 0.86, bx = x1 + pad, by = Y + h * 0.14
+  const len = Math.hypot(bx - ax, by - ay) || 1
+  const nx = -(by - ay) / len, ny = (bx - ax) / len
+  const width = Math.max(4, l.size * 0.17)
+  let seed = 0
+  for (const c of l.text) seed = (seed * 31 + c.charCodeAt(0)) % 9973
+  const top: [number, number][] = [], bot: [number, number][] = []
+  const n = 16
+  for (let i = 0; i <= n; i++) {
+    const t = i / n
+    const px = ax + (bx - ax) * t, py = ay + (by - ay) * t
+    // blunt start, sharp tip, a ragged brush edge
+    const w = width * (0.3 + 0.7 * Math.sin(Math.PI * (0.06 + 0.86 * t)) ** 0.7) * (0.85 + 0.3 * hash01(seed + i))
+    const j = (hash01(seed + i * 3.1) - 0.5) * width * 0.22
+    top.push([px + nx * (w / 2 + j), py + ny * (w / 2 + j)])
+    bot.push([px - nx * (w / 2 - j), py - ny * (w / 2 - j)])
+  }
+  ctx.save()
+  ctx.letterSpacing = '0px'
+  ctx.beginPath()
+  ;[...top, ...bot.reverse()].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+  ctx.closePath()
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = Math.max(2, width * 0.22)
+  ctx.strokeStyle = l.stroke ? l.strokeC : 'rgba(0,0,0,.6)'
+  ctx.stroke()
+  ctx.fillStyle = l.strikeC ?? '#d01414'
+  ctx.fill()
+  // two thin dry-brush streaks for texture
+  ctx.globalAlpha *= 0.35
+  ctx.strokeStyle = '#000'
+  ctx.lineWidth = Math.max(1, width * 0.06)
+  for (const k of [-0.18, 0.2]) {
+    ctx.beginPath()
+    ctx.moveTo(ax + (bx - ax) * 0.12 + nx * width * k, ay + (by - ay) * 0.12 + ny * width * k)
+    ctx.lineTo(ax + (bx - ax) * 0.8 + nx * width * k, ay + (by - ay) * 0.8 + ny * width * k)
+    ctx.stroke()
+  }
   ctx.restore()
 }
 
@@ -176,11 +234,11 @@ const sprites = new Map<string, Sprite>()
 let fontEpoch = 0
 if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener('loadingdone', () => { fontEpoch++ })
 
-const needsSprite = (l: TextLayer) => (l.glow && l.glowB > 0) || (l.stroke && l.strokeW > 0) || fauxBold(l)
+const needsSprite = (l: TextLayer) => (l.glow && l.glowB > 0) || (l.stroke && l.strokeW > 0) || fauxBold(l) || !!l.strike
 
 /** everything that changes how the text looks, but not where it sits */
 const buildSpriteKey = (l: TextLayer) =>
-  `${fontEpoch}|${l.text}|${l.font}|${l.weight}|${l.bold ? 'b' : ''}|${l.size}|${l.lh}|${l.track}|${l.align}|${l.w}|${l.fill}|${l.c1}|${l.c2}|${l.glow ? `${l.glowC}/${l.glowB}` : ''}|${l.stroke ? `${l.strokeC}/${l.strokeW}` : ''}`
+  `${fontEpoch}|${l.text}|${l.font}|${l.weight}|${l.bold ? 'b' : ''}|${l.strike ? `s${l.strikeC ?? ''}` : ''}|${l.size}|${l.lh}|${l.track}|${l.align}|${l.w}|${l.fill}|${l.c1}|${l.c2}|${l.glow ? `${l.glowC}/${l.glowB}` : ''}|${l.stroke ? `${l.strokeC}/${l.strokeW}` : ''}`
 
 /**
  * The key is a long string; building it for every text on every frame showed up as garbage-collection

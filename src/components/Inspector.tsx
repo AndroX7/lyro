@@ -11,7 +11,7 @@ import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import { assetLabel } from '../lib/media'
-import { DEFAULT_COUNT, countOf, counterIcon, counterText, resetCounter, setCounterStart, stepCounter } from '../lib/generator'
+import { DEFAULT_COUNT, HOOK_MAX, countOf, counterIcon, counterText, eliminateNow, isHook, resetCounter, setCounterStart, stepCounter, toRoman } from '../lib/generator'
 import { TEXT_FX, fxInfo, fxNeedsGlow } from '../lib/textfx'
 import { DEFAULT_SNOW } from '../lib/snow'
 import type { Background } from '../lib/background'
@@ -415,16 +415,34 @@ function ParentBar({ group }: { group: string }) {
   )
 }
 
-/** On a generator's icon or number: the count, count down / up / reset, and where Reset starts from. */
+/** On a counter's icon or number: the count and its buttons (generator: −1 / +1 / reset / start; hook counter: +1 / eliminate / reset). */
 function GeneratorSection({ link }: { link: string }) {
   const text = useStore(s => counterText(s.doc, link))
   const icon = useStore(s => counterIcon(s.doc, link))
-  const { select } = useStore.getState()
+  const { select, setLayer } = useStore.getState()
   const count = text ? countOf(text) : null
+  const hook = isHook(text)
+  const out = hook && count === HOOK_MAX
+  const both = <button className="btn tall" onClick={() => text && select([icon?.id, text.id].filter(Boolean) as string[])}>Select both</button>
   return (
     <div className="sec">
-      <div className="sec-h"><span className="eyebrow">Generator</span><span className="pill auto">Linked</span></div>
-      {text ? <>
+      <div className="sec-h"><span className="eyebrow">{hook ? 'Hook counter' : 'Generator'}</span><span className="pill auto">Linked</span></div>
+      {!text ? <p className="help sub">This counter's number was removed. Add a new one to get a counter again.</p> : hook ? <>
+        <div className="gen-row">
+          <b className={'gcount roman' + (out ? ' zero struck' : '')}>{count ? toRoman(count) : '–'}</b>
+          <button className="btn" disabled={count === 1} onClick={() => stepCounter(link, -1)} title="Undo one hook (−)">−1</button>
+          <button className="btn gminus" disabled={out} onClick={() => stepCounter(link, 1)} title="Next hook (=)">+1</button>
+        </div>
+        <div className="gen-row">
+          <button className="btn tall danger-btn" disabled={out} onClick={() => eliminateNow(link)}><Icon.skull />Eliminate now</button>
+          <button className="btn tall" onClick={() => resetCounter(link)}><Icon.reset />Reset</button>
+        </div>
+        <div className="field grid2">
+          <div><div className="lbl">Strike colour</div><Swatch label="Strike colour" value={text.strikeC ?? '#d01414'} onChange={strikeC => setLayer(text.id, { strikeC })} /></div>
+          <div><div className="lbl">&nbsp;</div>{both}</div>
+        </div>
+        <p className="help sub">+1 counts I → II → III. At III the numeral is struck out and the picture gets the eliminated look; Eliminate now jumps straight there, Reset goes back to I. Double-click the picture on the canvas for +1. Swap the picture with Replace in the frame settings below.</p>
+      </> : <>
         <div className="gen-row">
           <b className={'gcount' + (count === 0 ? ' zero' : '')}>{count ?? '–'}</b>
           <button className="btn gminus" disabled={count === 0} onClick={() => stepCounter(link, -1)} title="Count down (−)">−1</button>
@@ -433,10 +451,10 @@ function GeneratorSection({ link }: { link: string }) {
         </div>
         <div className="field grid2">
           <div><div className="lbl">Start from</div><NumIn k="#" label="Start count" min={0} max={999} value={text.countFrom ?? DEFAULT_COUNT} onChange={v => v != null && setCounterStart(link, v)} /></div>
-          <div><div className="lbl">&nbsp;</div><button className="btn tall" onClick={() => select([icon?.id, text.id].filter(Boolean) as string[])}>Select both</button></div>
+          <div><div className="lbl">&nbsp;</div>{both}</div>
         </div>
         <p className="help sub">The icon and the number move independently but stay linked. Double-click the icon on the canvas (or press <kbd>−</kbd>) to count down. The count is the number in the text, so style or word it freely ("GEN 5").</p>
-      </> : <p className="help sub">This generator's number was removed. Add a new generator to get a counter again.</p>}
+      </>}
     </div>
   )
 }

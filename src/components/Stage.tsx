@@ -10,7 +10,7 @@ import { animatingAt, groupAnimatingAt, groupPassLength, hasAnimations, timeline
 import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 import { movingAssets } from '../lib/media'
-import { stepCounter } from '../lib/generator'
+import { advanceCounter } from '../lib/generator'
 import { hasEndlessLoops } from '../lib/loops'
 import { marksAnimating } from '../lib/marks'
 
@@ -519,7 +519,7 @@ export function Stage() {
     if (!l || tool !== 'select') return
     // first double-click steps into a group and picks that one layer
     if (l.group && !(sel.length === 1 && sel[0] === l.id)) { select(l.id); return }
-    if (l.kind === 'frame' && l.link) { stepCounter(l.link, -1); return } // generator icon: count down
+    if (l.kind === 'frame' && l.link) { advanceCounter(l.link); return } // counter icon: generator counts down, hook counter up
     if (l.kind === 'frame') {
       if (!assets[l.assetId]) pickAndFillFrame(l.id)
       else setEditing(editing === l.id ? null : l.id)

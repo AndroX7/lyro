@@ -255,7 +255,7 @@ export const SECTIONS: Section[] = [
     id: 'generator', title: 'Generator counter', group: 'Effects', keywords: 'generator counter count down countdown number icon linked 5 0 objective dead by daylight',
     summary: 'A round generator icon and a linked number that counts down from 5 to 0.',
     body: () => <>
-      <p><b>Add generator</b> (bottom of the left panel) places a round generator icon and its number, 5. They are linked but separate: put the icon in one corner and the number anywhere else.</p>
+      <p><b>Generator</b> (bottom of the left panel) places a round generator icon and its number, 5. They are linked but separate: put the icon in one corner and the number anywhere else.</p>
       <div className="method-grid">
         {[['Replace tab', 'Each generator gets a card with its count and big −1 / +1 / reset buttons.'], ['On the canvas', 'Double-click the icon to count down.'], ['Keyboard', <>With the icon or number selected: <Kbd>−</Kbd> counts down, <Kbd>=</Kbd> counts up.</>]].map(([t, d], i) => (
           <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
@@ -265,6 +265,23 @@ export const SECTIONS: Section[] = [
         <li>It stops at 0. <b>Reset</b> goes back to <b>Start from</b> (5 by default), in the inspector of the icon or the number.</li>
         <li>The count is the last number in the text, so the number is a normal text layer: change its font, colour, glow or effect, or word it ("GEN 5").</li>
         <li>Deleting the icon or the number removes both. Copying both gives a new, separate generator. Every change shows up live in OBS.</li>
+      </ul>
+    </>,
+  },
+  {
+    id: 'hook-counter', title: 'Hook counter', group: 'Effects', keywords: 'hook counter survivor roman numeral I II III tally strike struck eliminated dead by daylight count up picture',
+    summary: 'Your own picture with a Roman-numeral count I → III; at III it is struck out and the picture is eliminated.',
+    body: () => <>
+      <p><b>Hook counter</b> (bottom of the left panel) asks for a picture, puts it in a round frame and adds its count, <b>I</b>. Like a generator, the picture and the numeral are linked but can sit anywhere.</p>
+      <div className="method-grid">
+        {[['+1', 'Counts I → II → III (Replace tab card, inspector, double-click the picture, or =).'], ['Eliminate now', 'Jumps straight to III.'], ['Reset', 'Back to I: the strike and the eliminated look are cleared.']].map(([t, d], i) => (
+          <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
+        ))}
+      </div>
+      <ul className="ticks">
+        <li>At III the numeral gets a rough slash through it, like a tally mark, and the picture turns grey and nearly black with a skull, animated, live in OBS too.</li>
+        <li>The slash colour is set in the inspector (Strike colour); the numeral is a normal text layer, so its font, colour, glow and effects are yours to change.</li>
+        <li><Kbd>−</Kbd> undoes one hook; <Kbd>{MOD} Z</Kbd> undoes an elimination in one step. Swap the picture any time with Replace in the frame settings.</li>
       </ul>
     </>,
   },

@@ -448,3 +448,12 @@ b.inline{display:inline;color:var(--text)}
    (the eye, the skull and active toggles always show) */
 .lrow .lbtn:not(.eye):not(.mark):not(.active):not(.caret){display:none}
 .lrow:hover .lbtn:not(.eye):not(.mark):not(.active):not(.caret){display:grid}
+
+/* hook counter */
+.gcount.roman{font-family:Bebas Neue,var(--mono);font-weight:400;font-size:30px;letter-spacing:.04em}
+.gcount.struck{position:relative}
+.gcount.struck::after{content:"";position:absolute;left:-4px;right:-4px;top:50%;height:4px;background:var(--danger);transform:rotate(-24deg);border-radius:2px}
+.fthumb.out img{filter:grayscale(1) brightness(.35)}
+.btn.danger-btn{color:var(--danger)}
+.btn.danger-btn:not(:disabled):hover{background:color-mix(in srgb,var(--danger) 16%,transparent)}
+.gen-row .btn.tall{flex:1;justify-content:center}

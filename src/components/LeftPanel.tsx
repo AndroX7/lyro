@@ -5,7 +5,7 @@ import { Icon } from './icons'
 import { addFrame, markTargets, toggleMarked, pickAndAddImage, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
 import { assetLabel } from '../lib/media'
-import { DEFAULT_COUNT, addGenerator, countOf, counterIcon, counterText, generators, resetCounter, stepCounter } from '../lib/generator'
+import { DEFAULT_COUNT, HOOK_MAX, addGenerator, addHookCounter, countOf, counterIcon, counterText, eliminateNow, generators, isHook, resetCounter, stepCounter, toRoman } from '../lib/generator'
 import generatorUrl from '../assets/generator.png'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
@@ -92,7 +92,10 @@ const ImageField = memo(function ImageField({ l, selected }: { l: FrameLayer | I
   )
 })
 
-/** A generator in the Replace tab: its icon, the current count, and big count-down / up / reset buttons. */
+/**
+ * A linked counter in the Replace tab: its icon, the current count and big buttons.
+ * Generator: −1 / +1 / reset. Hook counter: +1 (I → III), eliminate now, reset.
+ */
 function GeneratorCard({ link }: { link: string }) {
   const icon = useStore(s => counterIcon(s.doc, link))
   const text = useStore(s => counterText(s.doc, link))
@@ -101,22 +104,32 @@ function GeneratorCard({ link }: { link: string }) {
   const { select } = useStore.getState()
   const ids = [icon?.id, text?.id].filter(Boolean) as string[]
   const count = text ? countOf(text) : null
-  const name = icon?.name ?? text?.name ?? 'Generator'
+  const hook = isHook(text)
+  const out = hook && count === HOOK_MAX
+  const name = icon?.name ?? text?.name ?? (hook ? 'Hook counter' : 'Generator')
+  const stop = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn() }
   return (
     <div className={'rfield gfield' + (ids.some(id => sel.includes(id)) ? ' sel' : '')} onClick={() => select(icon?.id ?? text?.id ?? null)}>
       <div className="rfield-top">
         <span className="dot" style={{ background: (icon ?? text)?.dot }} />
         <span className="rname">{name}</span>
-        <span className="rmeta">{count === 0 ? 'Done' : 'Generator'}</span>
+        <span className="rmeta">{hook ? (out ? 'Eliminated' : `Hook ${count ?? 1}/${HOOK_MAX}`) : count === 0 ? 'Done' : 'Generator'}</span>
         <MarkButton ids={ids} dead={ids.length > 0 && [icon, text].every(l => !l || l.dead)} />
-        <EyeButton ids={ids} visible={[icon, text].some(l => l?.visible)} label="generator" />
+        <EyeButton ids={ids} visible={[icon, text].some(l => l?.visible)} label={hook ? 'hook counter' : 'generator'} />
       </div>
       <div className="gfield-body">
-        <span className="fthumb circle">{url ? <img src={url} alt="" /> : <Icon.image />}</span>
-        <b className={'gcount' + (count === 0 ? ' zero' : '')} aria-live="polite">{count ?? '–'}</b>
-        <button className="btn gminus" disabled={!text || count === 0} onClick={e => { e.stopPropagation(); stepCounter(link, -1) }} title="Count down (−)" aria-label="Count down">−1</button>
-        <button className="btn" disabled={!text} onClick={e => { e.stopPropagation(); stepCounter(link, 1) }} title="Count up (=)" aria-label="Count up">+1</button>
-        <button className="btn icon" disabled={!text} onClick={e => { e.stopPropagation(); resetCounter(link) }} title={`Reset to ${text?.countFrom ?? DEFAULT_COUNT}`} aria-label="Reset count"><Icon.reset /></button>
+        <span className={'fthumb circle' + (out ? ' out' : '')}>{url ? <img src={url} alt="" /> : <Icon.image />}</span>
+        {hook ? <>
+          <b className={'gcount roman' + (out ? ' zero struck' : '')} aria-live="polite">{count ? toRoman(count) : '–'}</b>
+          <button className="btn gminus" disabled={!text || out} onClick={stop(() => stepCounter(link, 1))} title="Count up: next hook (=)" aria-label="Count up">+1</button>
+          <button className="btn icon danger-btn" disabled={!text || out} onClick={stop(() => eliminateNow(link))} title="Eliminate now: straight to III" aria-label="Eliminate now"><Icon.skull /></button>
+          <button className="btn icon" disabled={!text} onClick={stop(() => resetCounter(link))} title="Reset to I (clears the strike and the eliminated look)" aria-label="Reset count"><Icon.reset /></button>
+        </> : <>
+          <b className={'gcount' + (count === 0 ? ' zero' : '')} aria-live="polite">{count ?? '–'}</b>
+          <button className="btn gminus" disabled={!text || count === 0} onClick={stop(() => stepCounter(link, -1))} title="Count down (−)" aria-label="Count down">−1</button>
+          <button className="btn" disabled={!text} onClick={stop(() => stepCounter(link, 1))} title="Count up (=)" aria-label="Count up">+1</button>
+          <button className="btn icon" disabled={!text} onClick={stop(() => resetCounter(link))} title={`Reset to ${text?.countFrom ?? DEFAULT_COUNT}`} aria-label="Reset count"><Icon.reset /></button>
+        </>}
       </div>
     </div>
   )
@@ -339,8 +352,11 @@ export function LeftPanel() {
         <button className="btn" disabled={!hasBg} title="A shaped slot: drop a photo on it and it fits the shape" onClick={addFrame}>
           <Icon.frame />Add frame
         </button>
-        <button className="btn wide" disabled={!hasBg} title="A round generator icon with a linked count (5 → 0): place each anywhere, double-click the icon to count down" onClick={() => void addGenerator()}>
-          <img className="btn-img" src={generatorUrl} alt="" />Add generator
+        <button className="btn" disabled={!hasBg} title="A round generator icon with a linked count (5 → 0): place each anywhere, double-click the icon to count down" onClick={() => void addGenerator()}>
+          <img className="btn-img" src={generatorUrl} alt="" />Generator
+        </button>
+        <button className="btn" disabled={!hasBg} title="Your own picture with a linked hook count (I → III): at III it is struck out and the picture eliminated" onClick={() => void addHookCounter()}>
+          <Icon.hook />Hook counter
         </button>
       </div>
     </aside>

@@ -58,8 +58,14 @@ export interface TextLayer extends LayerBase {
   text: string
   font: string
   weight: number
-  /** generator count: the value Reset goes back to (the count itself is the text's last number) */
+  /** counter: the value Reset goes back to (the count itself lives in the text) */
   countFrom?: number
+  /** counter style: absent = a number counting down (generator); 'roman' = I → III counting up (hook counter) */
+  countMode?: 'roman'
+  /** struck through with a rough diagonal slash (a hook counter at III) */
+  strike?: boolean
+  /** colour of that slash */
+  strikeC?: string
   /** bold: the font's real bold weight when it has one, else a thickened outline in the fill colour */
   bold: boolean
   size: number
