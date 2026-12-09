@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useStore, selectedGroup, selectedLayer } from '../store'
-import type { Align, AnimType, ChromaKey, GlowFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
+import type { Align, AnimType, ChromaKey, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
 import { Icon } from './icons'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
@@ -10,7 +10,7 @@ import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import { assetLabel } from '../lib/media'
-import { GLOW_FX } from '../lib/glowfx'
+import { TEXT_FX, fxInfo, fxNeedsGlow } from '../lib/textfx'
 import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
 
@@ -605,20 +605,32 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
   )
 }
 
-/** Looping glow effect: pulse / neon flicker need the glow, so picking one turns it on. */
-function GlowFxField({ l }: { l: TextLayer }) {
+/** Looping text effect. Pulse / neon flicker animate the glow, so picking one turns it on; effects with a colour start from theirs. */
+function TextFxField({ l }: { l: TextLayer }) {
   const { set, setNow } = usePatch(l.id)
-  const info = GLOW_FX.find(x => x.fx === l.glowFx)
-  const pick = (fx: GlowFx) => setNow(fx === 'pulse' || fx === 'flicker' ? { glowFx: fx, glow: true, glowB: l.glowB || 18 } : { glowFx: fx })
+  const info = fxInfo(l.fx)
+  const groups = [...new Set(TEXT_FX.map(x => x.group).filter(Boolean))]
+  const pick = (fx: TextFx) => {
+    const next = fxInfo(fx)
+    setNow({ fx, ...(next.color ? { fxC: next.color } : {}), ...(fxNeedsGlow(fx) ? { glow: true, glowB: l.glowB || 18 } : {}) })
+  }
   return (
     <div className="field">
-      <div className="lbl fx"><span>Glow animation</span>{l.glowFx !== 'none' && <span className="pill auto">Loops</span>}</div>
-      <select className="sel-in" value={l.glowFx} aria-label="Glow animation" onChange={e => pick(e.target.value as GlowFx)}>
-        {GLOW_FX.map(x => <option key={x.fx} value={x.fx}>{x.label}</option>)}
+      <div className="lbl fx"><span>Text effect</span>{l.fx !== 'none' && <span className="pill auto">Loops</span>}</div>
+      <select className="sel-in" value={l.fx} aria-label="Text effect" onChange={e => pick(e.target.value as TextFx)}>
+        <option value="none">None</option>
+        {groups.map(g => (
+          <optgroup key={g} label={g}>
+            {TEXT_FX.filter(x => x.group === g).map(x => <option key={x.fx} value={x.fx}>{x.label}</option>)}
+          </optgroup>
+        ))}
       </select>
-      {l.glowFx !== 'none' && <>
-        <p className="help sub">{info?.hint} Plays on a loop in the editor, in GIF / MP4 exports and in OBS.</p>
-        <div className="grid2 subfx"><div><div className="lbl">Seconds per cycle</div><SecondsIn label="Seconds per cycle" min={0.3} max={20} value={l.glowSpeed} onChange={glowSpeed => set({ glowSpeed })} /></div></div>
+      {l.fx !== 'none' && <>
+        <p className="help sub">{info.hint} Loops in the editor, in GIF / MP4 exports and in OBS.</p>
+        <div className="grid2 subfx">
+          <div><div className="lbl">Seconds per cycle</div><SecondsIn label="Seconds per cycle" min={0.3} max={20} value={l.fxSpeed} onChange={fxSpeed => set({ fxSpeed })} /></div>
+          {info.color && <div><div className="lbl">Effect colour</div><Swatch label="Effect colour" value={l.fxC} onChange={fxC => set({ fxC })} /></div>}
+        </div>
       </>}
     </div>
   )
@@ -704,7 +716,7 @@ function TextInspector({ l }: { l: TextLayer }) {
           <div className="lbl fx"><span>Glow</span><Toggle label="Glow" on={l.glow} onClick={() => setNow({ glow: !l.glow })} /></div>
           {l.glow && <div className="grid2 subfx"><Swatch label="Glow colour" value={l.glowC} onChange={glowC => set({ glowC })} /><NumIn k="B" label="Glow blur" min={0} max={200} value={l.glowB} onChange={v => set({ glowB: clamp(v ?? 0, 0, 200) })} /></div>}
         </div>
-        <GlowFxField l={l} />
+        <TextFxField l={l} />
         <div className="field">
           <div className="lbl fx"><span>Outline</span><Toggle label="Outline" on={l.stroke} onClick={() => setNow({ stroke: !l.stroke })} /></div>
           {l.stroke && <div className="grid2 subfx"><Swatch label="Outline colour" value={l.strokeC} onChange={strokeC => set({ strokeC })} /><NumIn k="W" label="Outline width" min={1} max={60} value={l.strokeW} onChange={v => set({ strokeW: clamp(v ?? 0, 0, 60) })} /></div>}

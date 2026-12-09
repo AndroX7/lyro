@@ -4,8 +4,9 @@ export type Tool = 'select' | 'text'
 export type ExportFormat = 'png' | 'gif' | 'mp4'
 export type ResetMode = 'keep-overlay' | 'blank'
 
-/** looping glow effect on text: none, swelling pulse, neon flicker or diamond shine */
-export type GlowFx = 'none' | 'pulse' | 'flicker' | 'shine'
+/** looping text effect (see lib/textfx.ts) */
+export type TextFx = 'none' | 'pulse' | 'flicker' | 'shine' | 'glitter' | 'fire' | 'blood' | 'electric'
+  | 'rainbow' | 'flow' | 'hologram' | 'chase' | 'wave' | 'shake' | 'heartbeat' | 'glitch'
 
 export type AnimType = 'fade' | 'fly-left' | 'fly-right' | 'fly-up' | 'fly-down' | 'zoom' | 'pop' | 'bounce' | 'wipe' | 'typewriter'
 export type AnimEasing = 'linear' | 'ease-out' | 'ease-in-out' | 'back'
@@ -63,10 +64,12 @@ export interface TextLayer extends LayerBase {
   glow: boolean
   glowC: string
   glowB: number
-  /** looping glow effect */
-  glowFx: GlowFx
-  /** seconds per glow effect cycle */
-  glowSpeed: number
+  /** looping text effect */
+  fx: TextFx
+  /** seconds per effect cycle */
+  fxSpeed: number
+  /** colour used by effects that have one (fire, blood, electric…) */
+  fxC: string
   stroke: boolean
   strokeC: string
   strokeW: number

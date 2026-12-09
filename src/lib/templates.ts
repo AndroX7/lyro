@@ -5,7 +5,7 @@ import { makeAsset, replayGroup } from './actions'
 import { canvasToBlob } from './files'
 import { ensureFonts, registerCustomFont } from './fonts'
 import { boundsOf, layerX, layerY } from './geometry'
-import { cloneLayer, layerAssetId, normalizeGroupFx, scaleLayer, uid } from './layers'
+import { cloneLayer, layerAssetId, normalizeGroupFx, normalizeLayer, scaleLayer, uid } from './layers'
 import { deleteRecord, getAllWithPrefix, getRecord, putRecord } from './persist'
 import type { StoredAsset } from './projectFile'
 import { drawScene } from './render'
@@ -153,7 +153,8 @@ export async function insertTemplate(id: string) {
   ox = Math.round(Math.min(Math.max(0, ox), W - w))
   oy = Math.round(Math.min(Math.max(0, oy), H - h))
   const group = uid('G')
-  const layers = rec.layers.map(l => {
+  // saved by older versions: fill in fields added since (text effects…) the same way projects are loaded
+  const layers = rec.layers.map((raw, i) => normalizeLayer(raw, i)).map(l => {
     const placed = scaleLayer(l, k, l.x ?? 0, l.y ?? 0, 0, 0)
     return cloneLayer(placed, { x: (placed.x ?? 0) + ox, y: (placed.y ?? 0) + oy, group })
   })

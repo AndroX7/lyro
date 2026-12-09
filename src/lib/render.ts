@@ -3,7 +3,7 @@ import { layerHeight, layerLines, layerX, layerY } from './geometry'
 import { applyKey } from './chroma'
 import { animState, groupFrames, type AnimState } from './anim'
 import { assetFrame } from './media'
-import { glowFxState, hasGlowFx, sparklesAt } from './glowfx'
+import { drawTextFx, hasFx, type Sprite } from './textfx'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -147,7 +147,6 @@ export function drawFrameLayer(ctx: CanvasRenderingContext2D, l: FrameLayer, W: 
  * exports and OBS redraw the same unchanged text every frame. Such a layer is drawn once into its
  * own bitmap, at the same pixel alignment, and copied from then on until its look changes.
  */
-interface Sprite { key: string; canvas: HTMLCanvasElement; ox: number; oy: number }
 const sprites = new Map<string, Sprite>()
 let fontEpoch = 0
 if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventListener('loadingdone', () => { fontEpoch++ })
@@ -189,105 +188,40 @@ function textSprite(l: TextLayer, X: number, Y: number, W: number, H: number, sl
   return s
 }
 
-/* ---------- looping glow effects ---------- */
+/* ---------- looping text effects ---------- */
 
-/** points on the letters (opaque pixels of the plain text bitmap), where diamond sparkles may appear */
-const spotCache = new WeakMap<HTMLCanvasElement, { key: string; spots: { x: number; y: number }[] }>()
-function letterSpots(s: Sprite) {
-  const hit = spotCache.get(s.canvas)
-  if (hit?.key === s.key) return hit.spots
-  const spots: { x: number; y: number }[] = []
-  try {
-    const { width: w, height: h } = s.canvas
-    const d = s.canvas.getContext('2d')!.getImageData(0, 0, w, h).data
-    const step = Math.max(2, Math.round(Math.sqrt((w * h) / 4000)))
-    for (let y = step; y < h - step; y += step) for (let x = step; x < w - step; x += step) {
-      // an edge pixel near the top-left of a stroke reads best as a glint
-      if (d[(y * w + x) * 4 + 3] > 200 && d[((y - step) * w + x) * 4 + 3] < 60) spots.push({ x, y })
-    }
-  } catch { /* tainted or too large: no sparkles */ }
-  spotCache.set(s.canvas, { key: s.key, spots })
-  return spots
-}
-
-let shineCanvas: HTMLCanvasElement | null = null
-
-/** a light band sweeping across the letters (diagonal, white), masked to the text, with a bloom so it reads on white text too */
-function drawSweep(ctx: CanvasRenderingContext2D, base: Sprite, x: number, y: number, sweep: number, size: number, bloom: string) {
-  const { width: w, height: h } = base.canvas
-  shineCanvas ??= document.createElement('canvas')
-  if (shineCanvas.width !== w) shineCanvas.width = w
-  if (shineCanvas.height !== h) shineCanvas.height = h
-  const s = shineCanvas.getContext('2d')!
-  s.globalCompositeOperation = 'copy'
-  s.drawImage(base.canvas, 0, 0)
-  s.globalCompositeOperation = 'source-in'
-  const band = Math.max(16, size * 0.55)
-  const cx = -band * 2 + (w + band * 4) * sweep, cy = h / 2
-  const dx = band, dy = -band * 0.45
-  const g = s.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy)
-  g.addColorStop(0, 'rgba(255,255,255,0)')
-  g.addColorStop(0.45, 'rgba(255,255,255,.55)')
-  g.addColorStop(0.5, 'rgba(255,255,255,.95)')
-  g.addColorStop(0.55, 'rgba(255,255,255,.55)')
-  g.addColorStop(1, 'rgba(255,255,255,0)')
-  s.fillStyle = g
-  s.fillRect(0, 0, w, h)
+/** Outline of the letters with a dash pattern (used by the neon chase effect). */
+function strokeTextDashed(ctx: Ctx, l: TextLayer, W: number, H: number, offset: number, dash: number[], color: string, width: number, alpha: number) {
+  const X = layerX(l, W), Y = layerY(l, H), lineH = l.size * l.lh
   ctx.save()
-  ctx.drawImage(shineCanvas, x, y)
-  ctx.globalCompositeOperation = 'lighter'
-  ctx.shadowColor = bloom
-  ctx.shadowBlur = Math.max(8, size * 0.45)
-  ctx.drawImage(shineCanvas, x, y)
+  ctx.globalAlpha *= alpha
+  ctx.font = fontSpec(l)
+  if (nativeLetterSpacing) ctx.letterSpacing = `${l.track}px`
+  ctx.textAlign = l.align
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  ctx.setLineDash(dash)
+  ctx.lineDashOffset = offset
+  ctx.lineWidth = width
+  ctx.strokeStyle = color
+  const ax = l.align === 'left' ? X : l.align === 'right' ? X + l.w : X + l.w / 2
+  layerLines(l).forEach((line, i) => paintLine(ctx, 'stroke', line, ax, Y + lineH * (i + 0.5), l))
   ctx.restore()
 }
 
-/** a four-pointed star glint */
-function drawSparkle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string) {
-  if (r < 0.5) return
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.globalCompositeOperation = 'lighter'
-  ctx.shadowColor = color
-  ctx.shadowBlur = r * 1.2
-  ctx.fillStyle = '#ffffff'
-  const k = r * 0.16
-  ctx.beginPath()
-  ctx.moveTo(0, -r)
-  ctx.quadraticCurveTo(k, -k, r, 0)
-  ctx.quadraticCurveTo(k, k, 0, r)
-  ctx.quadraticCurveTo(-k, k, -r, 0)
-  ctx.quadraticCurveTo(-k, -k, 0, -r)
-  ctx.fill()
-  ctx.beginPath()
-  ctx.arc(0, 0, r * 0.18, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.restore()
-}
-
-/**
- * Text with a looping glow effect: the plain letters, the glowing version on top at the effect's
- * strength, then the shine's light band and sparkles. Both versions are cached bitmaps.
- */
-function drawGlowFxText(ctx: CanvasRenderingContext2D, l: TextLayer, X: number, Y: number, W: number, H: number, clock: number) {
-  const st = glowFxState(l, clock)
+/** Text with a looping effect: the plain and glowing letters come from cached bitmaps, textfx adds the rest. */
+function drawFxText(ctx: Ctx, l: TextLayer, X: number, Y: number, W: number, H: number, clock: number) {
   const glowing = l.glow && l.glowB > 0
   const plain: TextLayer = { ...l, glow: false }
-  const base = textSprite(plain, X, Y, W, H, l.id + '|plain')
-  const full = glowing ? textSprite(l, X, Y, W, H) : null
-  ctx.save()
-  ctx.globalAlpha *= st.text
-  if (base) ctx.drawImage(base.canvas, X + base.ox, Y + base.oy)
-  else drawTextLayer(ctx, plain, W, H)
-  if (glowing && st.glow > 0.01) {
-    ctx.globalAlpha *= st.glow
-    if (full) ctx.drawImage(full.canvas, X + full.ox, Y + full.oy)
-    else drawTextLayer(ctx, l, W, H)
-  }
-  ctx.restore()
-  if (l.glowFx !== 'shine' || !base) return
-  if (st.sweep != null) drawSweep(ctx, base, X + base.ox, Y + base.oy, st.sweep, l.size, glowing ? l.glowC : '#ffffff')
-  for (const sp of sparklesAt(l, st, letterSpots(base))) drawSparkle(ctx, X + base.ox + sp.x, Y + base.oy + sp.y, sp.size, glowing ? l.glowC : '#ffffff')
+  drawTextFx(ctx, l, clock, {
+    base: textSprite(plain, X, Y, W, H, l.id + '|plain'),
+    full: glowing ? textSprite(l, X, Y, W, H) : null,
+    glowing,
+    box: { x: X, y: Y, w: l.w, h: layerHeight(l) },
+    plain: () => drawTextLayer(ctx, plain, W, H),
+    glow: () => drawTextLayer(ctx, l, W, H),
+    dashed: (offset, dash, color, width, alpha) => strokeTextDashed(ctx, l, W, H, offset, dash, color, width, alpha),
+  })
 }
 
 const hiddenBy = (a: AnimState | null | undefined) => !!a && (a.alpha <= 0 || a.reveal <= 0 || a.chars <= 0)
@@ -325,7 +259,7 @@ export interface SceneOptions {
   groupT?: Record<string, number>
   /** exports: frame-exact video / animation frames by asset id (default: what is playing now) */
   frames?: Record<string, CanvasImageSource>
-  /** seconds for looping effects (glow pulse / flicker / shine); default the wall clock */
+  /** seconds for looping text effects (fire, glitch, glow pulse…); default the wall clock */
   clock?: number
 }
 
@@ -350,8 +284,8 @@ export function drawScene(
     const a = animState(l, gf ? gf.t : opts.t, W, H)
     if (hiddenBy(gf?.state) || hiddenBy(a)) continue
     const X = layerX(l, W), Y = layerY(l, H)
-    // looping glow effects (not while the typewriter is still writing the text)
-    const fx = l.kind === 'text' && hasGlowFx(l) && (a?.chars ?? 1) >= 1
+    // looping text effects (not while the typewriter is still writing the text)
+    const fx = l.kind === 'text' && hasFx(l) && (a?.chars ?? 1) >= 1
     // the bitmap is used only where it gives the very same pixels: whole-pixel position, no scaling, all characters shown
     const sprite = !fx && l.kind === 'text' && needsSprite(l) && Number.isInteger(X) && Number.isInteger(Y)
       && (a?.chars ?? 1) >= 1 && (gf?.state?.scale ?? 1) === 1 && (a?.scale ?? 1) === 1
@@ -359,7 +293,7 @@ export function drawScene(
     ctx.save()
     if (gf?.state) applyAnim(ctx, gf.state, gf.box, !!sprite)
     if (a) applyAnim(ctx, a, { x: X, y: Y, w: l.w, h: layerHeight(l) }, !!sprite)
-    if (fx) drawGlowFxText(ctx, l as TextLayer, X, Y, W, H, clock)
+    if (fx) drawFxText(ctx, l as TextLayer, X, Y, W, H, clock)
     else if (sprite) ctx.drawImage(sprite.canvas, X + sprite.ox, Y + sprite.oy)
     else if (l.kind === 'image') drawImageLayer(ctx, l, W, H, assets[l.assetId], opts.frames?.[l.assetId])
     else if (l.kind === 'frame') drawFrameLayer(ctx, l, W, H, assets[l.assetId], !!opts.placeholders, opts.frames?.[l.assetId])

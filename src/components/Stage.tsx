@@ -10,7 +10,7 @@ import { animatingAt, groupAnimatingAt, groupPassLength, hasAnimations, timeline
 import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 import { movingAssets } from '../lib/media'
-import { docHasGlowFx } from '../lib/glowfx'
+import { docHasFx } from '../lib/textfx'
 
 type Handle = 'w' | 'e' | 's' | 'se'
 type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
@@ -171,16 +171,24 @@ function usePlayback(bg: Background | null, frameRef: React.RefObject<CanvasImag
   }, [bg, frameRef, redraw])
 }
 
-/** Video / animated GIF elements and looping glow effects run on their own, so keep redrawing while any is on the canvas. */
+/**
+ * Video / animated GIF elements and looping text effects run on their own, so keep redrawing while
+ * any is on the canvas: every frame for video, 30 fps when only text effects move (they are designed
+ * for it, and it halves the cost).
+ */
 function useMediaPlayback(redraw: () => void) {
-  const moving = useStore(s => movingAssets(s.doc, s.assets).length > 0 || docHasGlowFx(s.doc))
+  const media = useStore(s => movingAssets(s.doc, s.assets).length > 0)
+  const fx = useStore(s => docHasFx(s.doc))
   useEffect(() => {
-    if (!moving) return
-    let raf = 0
-    const loop = () => { redraw(); raf = requestAnimationFrame(loop) }
+    if (!media && !fx) return
+    let raf = 0, last = 0
+    const loop = (now: number) => {
+      if (media || now - last >= 1000 / 30 - 2) { last = now; redraw() }
+      raf = requestAnimationFrame(loop)
+    }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [moving, redraw])
+  }, [media, fx, redraw])
 }
 
 /** While previewing animations (all, or single replaying groups), redraw every frame; stop once nothing moves. */
