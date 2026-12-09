@@ -1,6 +1,7 @@
 /**
  * GET /obs/<id>/media (rewritten to /api/obs-media?id=<id>): redirects to the newest render of a
  * live link, so an OBS Media Source can keep one URL. Also used by the dev server (live.ts).
+ * Trigger deploy
  */
 export async function GET(request: Request): Promise<Response> {
   const url = process.env.VITE_SUPABASE_URL
