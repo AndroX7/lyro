@@ -42,6 +42,19 @@ export function sniffType(file: Blob, name = (file as File).name ?? ''): string 
   return ({ mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', gif: 'image/gif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' } as Record<string, string>)[ext ?? ''] ?? ''
 }
 
+/**
+ * A picked or dropped File is only a reference to the file on disk: once it is moved, deleted or
+ * Safari drops access, reading it fails ("The object can not be found here."), which broke live
+ * uploads and saving later on. Copy the bytes into memory right away, with the type set.
+ */
+export async function ownCopy(file: Blob, type: string): Promise<Blob> {
+  try {
+    return new Blob([await file.arrayBuffer()], { type: type || file.type })
+  } catch {
+    throw new Error('That file could not be read. Copy it to a normal folder (not a cloud or temporary one) and try again.')
+  }
+}
+
 function loadVideo(url: string): Promise<HTMLVideoElement> {
   return new Promise((resolve, reject) => {
     const v = document.createElement('video')
@@ -77,8 +90,9 @@ async function loadAnimated(blob: Blob, type: string): Promise<Omit<AnimBg, keyo
   return { decoder, frames, duration: t, width, height }
 }
 
-export async function loadBackground(blob: Blob, name: string): Promise<Background> {
-  const type = sniffType(blob, name)
+export async function loadBackground(file: Blob, name: string): Promise<Background> {
+  const type = sniffType(file, name)
+  const blob = await ownCopy(file, type)
   const url = URL.createObjectURL(blob)
   try {
     if (VIDEO_TYPES.includes(type)) {

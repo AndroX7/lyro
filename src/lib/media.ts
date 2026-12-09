@@ -1,6 +1,6 @@
 import type { Asset, Doc } from '../types'
 import { loadImage } from './files'
-import { VIDEO_TYPES, sniffType } from './background'
+import { VIDEO_TYPES, ownCopy, sniffType } from './background'
 import { layerAssetId } from './layers'
 
 /**
@@ -79,8 +79,9 @@ async function decodeAnim(blob: Blob, type: string): Promise<AnimMedia | null> {
 /** Load an image, GIF / WebP animation or video as an asset. */
 export async function loadAsset(file: Blob, name: string, id: string): Promise<Asset> {
   const type = sniffType(file, name)
-  // keep the type on the blob: saved projects and live uploads rely on it (.mov / .webm often have none)
-  const blob = file.type || !type ? file : new Blob([file], { type })
+  // an in-memory copy that keeps working when the original file goes away, with the type set
+  // (saved projects and live uploads rely on it; .mov / .webm often come without one)
+  const blob = await ownCopy(file, type)
   if (VIDEO_TYPES.includes(type)) {
     const src = URL.createObjectURL(blob)
     try {

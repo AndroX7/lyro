@@ -41,8 +41,14 @@ async function sha256(data: ArrayBuffer) {
 async function putFile(uid: string, key: object, data: Blob, name: string, type: string): Promise<string> {
   const known = uploaded.get(key)
   if (known) return known
+  let bytes: ArrayBuffer
+  try {
+    bytes = await data.arrayBuffer()
+  } catch {
+    throw new Error(`"${name}" can no longer be read. Add the file again (Replace…) and live updates continue.`)
+  }
   const ext = (name.split('.').pop() || type.split('/')[1] || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')
-  const path = `${uid}/blobs/${await sha256(await data.arrayBuffer())}.${ext}`
+  const path = `${uid}/blobs/${await sha256(bytes)}.${ext}`
   const bucket = supabase!.storage.from(RENDERS_BUCKET)
   // Already there from an earlier session? Then skip the upload (matters for big videos).
   const head = await fetch(bucket.getPublicUrl(path).data.publicUrl, { method: 'HEAD' }).catch(() => null)
