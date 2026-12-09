@@ -7,6 +7,7 @@ import { Inspector } from './components/Inspector'
 import { ResultModal } from './components/ResultModal'
 import { ResetDialog } from './components/ResetDialog'
 import { Toast } from './components/Toast'
+import { selectedGenerator, stepCounter } from './lib/generator'
 import { addImageElement, fillFrame, toggleMarked, toggleVisibility, pickAndOpenProject, restoreAutosave, saveProject, startAutosave } from './lib/actions'
 import { resumeLive } from './lib/liveScene'
 import { initAuth, useAuth } from './lib/auth'
@@ -61,6 +62,10 @@ function useShortcuts() {
       if (key === 't') s.setTool('text')
       if (!s.sel.length) return
       if (key === 'k') { e.preventDefault(); toggleMarked(s.sel); return }
+      // generator selected: − counts down, = / + counts up
+      const gen = selectedGenerator(s.doc, s.sel)
+      if (gen && (e.key === '-' || e.key === '_')) { e.preventDefault(); stepCounter(gen, -1); return }
+      if (gen && (e.key === '=' || e.key === '+')) { e.preventDefault(); stepCounter(gen, 1); return }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault()
         const n = s.sel.length
@@ -71,7 +76,9 @@ function useShortcuts() {
       if (e.key === 'Enter' && l?.kind === 'text' && !l.locked) { e.preventDefault(); s.setEditing(l.id) }
       const step = e.shiftKey ? 10 : 1
       const mv = ({ arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] } as Record<string, number[]>)[key]
-      if (mv) { e.preventDefault(); s.nudge(s.sel, mv[0], mv[1]) }
+      // arrows nudge only from the canvas: with the focus on a button in a side panel or menu (right after
+      // clicking the eye, a skull, a Replace field…) they scroll as usual instead of quietly moving the layer
+      if (mv && !target.closest('aside, .menu, [role="dialog"], .timeline')) { e.preventDefault(); s.nudge(s.sel, mv[0], mv[1]) }
     }
     // Arrow nudges are grouped into one undo step once the key is released.
     const onKeyUp = (e: KeyboardEvent) => { if (e.key.startsWith('Arrow')) useStore.getState().commit() }

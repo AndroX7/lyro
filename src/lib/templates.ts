@@ -155,7 +155,9 @@ export async function insertTemplate(id: string) {
   const group = uid('G')
   // saved by older versions: fill in fields added since (text effects…) the same way projects are loaded
   // a template always comes in fresh: an eliminated mark saved with it is dropped
-  const layers = rec.layers.map((raw, i) => { const { dead: _dead, ...l } = normalizeLayer(raw, i); return l as Layer }).map(l => {
+  // a generator inserted twice must not share its counter: fresh link ids per insert
+  const links = new Map<string, string>()
+  const layers = rec.layers.map((raw, i) => { const { dead: _dead, ...l } = normalizeLayer(raw, i); return (l.link ? { ...l, link: links.get(l.link) ?? links.set(l.link, uid('K')).get(l.link) } : l) as Layer }).map(l => {
     const placed = scaleLayer(l, k, l.x ?? 0, l.y ?? 0, 0, 0)
     return cloneLayer(placed, { x: (placed.x ?? 0) + ox, y: (placed.y ?? 0) + oy, group })
   })

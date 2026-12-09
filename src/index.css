@@ -430,5 +430,21 @@ b.inline{display:inline;color:var(--text)}
 .style-row .seg{flex:1}
 .style-row .bold-seg{flex:0 0 44px}
 /* eliminated mark */
-.lbtn.mark.active{color:var(--danger);opacity:1}
+/* always shown, right next to the eye (like it), not only on hover */
+.lbtn.mark{opacity:1}
+.lbtn.mark.active{color:var(--danger)}
 .btn.mark.on{color:var(--danger)}
+
+/* generator */
+.btn-img{width:18px;height:18px;border-radius:50%;object-fit:cover;background:#fff}
+.gfield-body,.gen-row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.gfield-body .fthumb{flex:0 0 auto}
+.gcount{min-width:44px;font:700 26px/1 var(--mono);text-align:center;color:var(--text)}
+.gcount.zero{color:var(--danger)}
+.gfield-body .btn,.gen-row .btn{height:32px}
+.btn.gminus{flex:1;justify-content:center;font-weight:700;background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.btn.gminus:disabled{opacity:.4}
+/* layer rows: buttons that only show on hover take no room until then, so names stay readable
+   (the eye, the skull and active toggles always show) */
+.lrow .lbtn:not(.eye):not(.mark):not(.active):not(.caret){display:none}
+.lrow:hover .lbtn:not(.eye):not(.mark):not(.active):not(.caret){display:grid}

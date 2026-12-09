@@ -252,6 +252,23 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
+    id: 'generator', title: 'Generator counter', group: 'Effects', keywords: 'generator counter count down countdown number icon linked 5 0 objective dead by daylight',
+    summary: 'A round generator icon and a linked number that counts down from 5 to 0.',
+    body: () => <>
+      <p><b>Add generator</b> (bottom of the left panel) places a round generator icon and its number, 5. They are linked but separate: put the icon in one corner and the number anywhere else.</p>
+      <div className="method-grid">
+        {[['Replace tab', 'Each generator gets a card with its count and big −1 / +1 / reset buttons.'], ['On the canvas', 'Double-click the icon to count down.'], ['Keyboard', <>With the icon or number selected: <Kbd>−</Kbd> counts down, <Kbd>=</Kbd> counts up.</>]].map(([t, d], i) => (
+          <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
+        ))}
+      </div>
+      <ul className="ticks">
+        <li>It stops at 0. <b>Reset</b> goes back to <b>Start from</b> (5 by default), in the inspector of the icon or the number.</li>
+        <li>The count is the last number in the text, so the number is a normal text layer: change its font, colour, glow or effect, or word it ("GEN 5").</li>
+        <li>Deleting the icon or the number removes both. Copying both gives a new, separate generator. Every change shows up live in OBS.</li>
+      </ul>
+    </>,
+  },
+  {
     id: 'eliminated', title: 'Eliminated mark', group: 'Effects', keywords: 'eliminated dead out knocked skull mark player card scoreboard grey dark tournament battle royale',
     summary: 'Tick a player off: their picture or card goes dark and a skull pops up on top.',
     body: () => <>

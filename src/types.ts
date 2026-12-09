@@ -49,6 +49,8 @@ interface LayerBase {
   anim: LayerAnim | null
   /** marked as eliminated: greyed out, nearly black, with a skull on top (absent = no) */
   dead?: boolean
+  /** generator counter: the icon (frame) and its count (text) share this id; each can sit anywhere */
+  link?: string
 }
 
 export interface TextLayer extends LayerBase {
@@ -56,6 +58,8 @@ export interface TextLayer extends LayerBase {
   text: string
   font: string
   weight: number
+  /** generator count: the value Reset goes back to (the count itself is the text's last number) */
+  countFrom?: number
   /** bold: the font's real bold weight when it has one, else a thickened outline in the fill colour */
   bold: boolean
   size: number

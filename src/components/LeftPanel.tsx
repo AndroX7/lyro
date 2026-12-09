@@ -5,6 +5,8 @@ import { Icon } from './icons'
 import { addFrame, markTargets, toggleMarked, pickAndAddImage, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
 import { assetLabel } from '../lib/media'
+import { DEFAULT_COUNT, addGenerator, countOf, counterIcon, counterText, generators, resetCounter, stepCounter } from '../lib/generator'
+import generatorUrl from '../assets/generator.png'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
 /** Eye toggle; hidden layers are left out of the canvas, renders and OBS. */
@@ -38,7 +40,8 @@ const ReplaceField = memo(function ReplaceField({ l, selected }: { l: TextLayer;
       <div className="rfield-top" onClick={() => select(l.id)}>
         <span className="dot" style={{ background: l.dot }} />
         <span className="rname">{l.name}</span>
-        <span className="rmeta">{l.visible ? `${l.font} · ${l.size}px` : 'Hidden'}</span>
+        <span className="rmeta">{l.dead ? 'Eliminated' : l.visible ? `${l.font} · ${l.size}px` : 'Hidden'}</span>
+        <MarkButton ids={markTargets(l.id)} dead={!!l.dead} label={l.group ? 'player' : undefined} />
         <EyeButton ids={[l.id]} visible={l.visible} />
       </div>
       <textarea
@@ -89,22 +92,56 @@ const ImageField = memo(function ImageField({ l, selected }: { l: FrameLayer | I
   )
 })
 
+/** A generator in the Replace tab: its icon, the current count, and big count-down / up / reset buttons. */
+function GeneratorCard({ link }: { link: string }) {
+  const icon = useStore(s => counterIcon(s.doc, link))
+  const text = useStore(s => counterText(s.doc, link))
+  const url = useStore(s => (icon?.kind === 'frame' ? s.assets[icon.assetId]?.url : undefined))
+  const sel = useStore(s => s.sel)
+  const { select } = useStore.getState()
+  const ids = [icon?.id, text?.id].filter(Boolean) as string[]
+  const count = text ? countOf(text) : null
+  const name = icon?.name ?? text?.name ?? 'Generator'
+  return (
+    <div className={'rfield gfield' + (ids.some(id => sel.includes(id)) ? ' sel' : '')} onClick={() => select(icon?.id ?? text?.id ?? null)}>
+      <div className="rfield-top">
+        <span className="dot" style={{ background: (icon ?? text)?.dot }} />
+        <span className="rname">{name}</span>
+        <span className="rmeta">{count === 0 ? 'Done' : 'Generator'}</span>
+        <MarkButton ids={ids} dead={ids.length > 0 && [icon, text].every(l => !l || l.dead)} />
+        <EyeButton ids={ids} visible={[icon, text].some(l => l?.visible)} label="generator" />
+      </div>
+      <div className="gfield-body">
+        <span className="fthumb circle">{url ? <img src={url} alt="" /> : <Icon.image />}</span>
+        <b className={'gcount' + (count === 0 ? ' zero' : '')} aria-live="polite">{count ?? '–'}</b>
+        <button className="btn gminus" disabled={!text || count === 0} onClick={e => { e.stopPropagation(); stepCounter(link, -1) }} title="Count down (−)" aria-label="Count down">−1</button>
+        <button className="btn" disabled={!text} onClick={e => { e.stopPropagation(); stepCounter(link, 1) }} title="Count up (=)" aria-label="Count up">+1</button>
+        <button className="btn icon" disabled={!text} onClick={e => { e.stopPropagation(); resetCounter(link) }} title={`Reset to ${text?.countFrom ?? DEFAULT_COUNT}`} aria-label="Reset count"><Icon.reset /></button>
+      </div>
+    </div>
+  )
+}
+
 function ReplaceList() {
   const all = useStore(s => s.doc.layers)
-  const layers = all.filter((l): l is TextLayer => l.kind === 'text')
-  const pictures = all.filter((l): l is FrameLayer | ImageLayer => l.kind !== 'text')
+  const doc = useStore(s => s.doc)
+  const gens = generators(doc)
+  // a generator's icon and number show up once, as its generator card
+  const layers = all.filter((l): l is TextLayer => l.kind === 'text' && !l.link)
+  const pictures = all.filter((l): l is FrameLayer | ImageLayer => l.kind !== 'text' && !l.link)
+  const genList = gens.map(g => <GeneratorCard key={g} link={g} />)
   const sel = useStore(s => s.sel)
   const hasBg = useStore(s => !!s.bg)
   const frameList = pictures.map(l => <ImageField key={l.id} l={l} selected={sel.includes(l.id)} />)
   if (!layers.length) {
-    if (pictures.length) return <>{frameList}</>
+    if (pictures.length || gens.length) return <>{genList}{frameList}</>
     return (
       <div className="empty-note"><b>No text yet</b>
         {all.length ? 'Only image layers so far. Add text to get live fields here.' : hasBg ? <>Press <kbd>T</kbd> and drag a box on the image, or use <b className="inline">Add text</b>.</> : 'Import an overlay image to begin.'}
       </div>
     )
   }
-  return <>{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} />)}{frameList}</>
+  return <>{genList}{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} />)}{frameList}</>
 }
 
 function LayerKind({ l }: { l: Layer }) {
@@ -301,6 +338,9 @@ export function LeftPanel() {
         </button>
         <button className="btn" disabled={!hasBg} title="A shaped slot: drop a photo on it and it fits the shape" onClick={addFrame}>
           <Icon.frame />Add frame
+        </button>
+        <button className="btn wide" disabled={!hasBg} title="A round generator icon with a linked count (5 → 0): place each anywhere, double-click the icon to count down" onClick={() => void addGenerator()}>
+          <img className="btn-img" src={generatorUrl} alt="" />Add generator
         </button>
       </div>
     </aside>

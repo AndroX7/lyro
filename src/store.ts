@@ -250,6 +250,9 @@ export const useStore = create<State>((set, get) => ({
   },
   addAsset: asset => set(s => ({ assets: { ...s.assets, [asset.id]: asset } })),
   removeLayers: ids => {
+    // a generator's icon and number go together: removing one removes its partner
+    const links = new Set(get().doc.layers.filter(l => ids.includes(l.id) && l.link).map(l => l.link))
+    if (links.size) ids = [...ids, ...get().doc.layers.filter(l => l.link && links.has(l.link)).map(l => l.id)]
     set(s => ({ doc: tidyGroups({ ...s.doc, layers: s.doc.layers.filter(l => !ids.includes(l.id)) }), sel: s.sel.filter(id => !ids.includes(id)), editing: null }))
     get().commit()
   },
@@ -267,7 +270,14 @@ export const useStore = create<State>((set, get) => ({
       groups[n] = `${s.doc.groups[g]} copy`
       if (s.doc.groupFx[g]) groupFx[n] = s.doc.groupFx[g]
     }
+    // a copied generator (icon and number together) gets a link of its own; a lone copied half becomes a plain layer
+    const relink = new Map<string, string | undefined>()
+    for (const l of picked) if (l.link && !relink.has(l.link)) {
+      const both = s.doc.layers.filter(x => x.link === l.link).every(x => ids.includes(x.id))
+      relink.set(l.link, both ? uid('K') : undefined)
+    }
     const copies = picked.map(l => cloneLayer(l, {
+      link: l.link ? relink.get(l.link) : undefined,
       name: picked.length === 1 ? `${l.name} copy` : l.name, x: layerX(l, W) + 24, y: layerY(l, H) + 24, locked: false,
       // a lone copy stays in its group; copied parts of a group become loose layers
       group: (l.group && newGroup.get(l.group)) || (picked.length === 1 ? l.group : null),

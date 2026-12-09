@@ -10,6 +10,7 @@ import { animatingAt, groupAnimatingAt, groupPassLength, hasAnimations, timeline
 import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 import { movingAssets } from '../lib/media'
+import { stepCounter } from '../lib/generator'
 import { hasEndlessLoops } from '../lib/loops'
 import { marksAnimating } from '../lib/marks'
 
@@ -448,7 +449,8 @@ export function Stage() {
       setDraft({ x: Math.min(p.x, d.sx), y: Math.min(p.y, d.sy), w: Math.abs(dx), h: Math.abs(dy) })
       return
     }
-    if (Math.abs(dx) + Math.abs(dy) > inv) d.moved = true
+    // a drag starts after 4 screen pixels: a slightly wobbly click must not move (or snap) the layer
+    if (Math.abs(dx) + Math.abs(dy) > 4 * inv) d.moved = true
     if (!d.moved) return
     if (d.kind === 'move') {
       const snapped = snapMove({ ...d.box, x: d.box.x + dx, y: d.box.y + dy }, new Set(d.orig.map(l => l.id)), useStore.getState().doc, 6 * inv)
@@ -496,6 +498,7 @@ export function Stage() {
     if (!l || tool !== 'select') return
     // first double-click steps into a group and picks that one layer
     if (l.group && !(sel.length === 1 && sel[0] === l.id)) { select(l.id); return }
+    if (l.kind === 'frame' && l.link) { stepCounter(l.link, -1); return } // generator icon: count down
     if (l.kind === 'frame') {
       if (!assets[l.assetId]) pickAndFillFrame(l.id)
       else setEditing(editing === l.id ? null : l.id)

@@ -11,6 +11,7 @@ import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import { assetLabel } from '../lib/media'
+import { DEFAULT_COUNT, countOf, counterIcon, counterText, resetCounter, setCounterStart, stepCounter } from '../lib/generator'
 import { TEXT_FX, fxInfo, fxNeedsGlow } from '../lib/textfx'
 import { DEFAULT_SNOW } from '../lib/snow'
 import type { Background } from '../lib/background'
@@ -414,6 +415,32 @@ function ParentBar({ group }: { group: string }) {
   )
 }
 
+/** On a generator's icon or number: the count, count down / up / reset, and where Reset starts from. */
+function GeneratorSection({ link }: { link: string }) {
+  const text = useStore(s => counterText(s.doc, link))
+  const icon = useStore(s => counterIcon(s.doc, link))
+  const { select } = useStore.getState()
+  const count = text ? countOf(text) : null
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Generator</span><span className="pill auto">Linked</span></div>
+      {text ? <>
+        <div className="gen-row">
+          <b className={'gcount' + (count === 0 ? ' zero' : '')}>{count ?? '–'}</b>
+          <button className="btn gminus" disabled={count === 0} onClick={() => stepCounter(link, -1)} title="Count down (−)">−1</button>
+          <button className="btn" onClick={() => stepCounter(link, 1)} title="Count up (=)">+1</button>
+          <button className="btn" onClick={() => resetCounter(link)} title="Back to the start count"><Icon.reset />Reset</button>
+        </div>
+        <div className="field grid2">
+          <div><div className="lbl">Start from</div><NumIn k="#" label="Start count" min={0} max={999} value={text.countFrom ?? DEFAULT_COUNT} onChange={v => v != null && setCounterStart(link, v)} /></div>
+          <div><div className="lbl">&nbsp;</div><button className="btn tall" onClick={() => select([icon?.id, text.id].filter(Boolean) as string[])}>Select both</button></div>
+        </div>
+        <p className="help sub">The icon and the number move independently but stay linked. Double-click the icon on the canvas (or press <kbd>−</kbd>) to count down. The count is the number in the text, so style or word it freely ("GEN 5").</p>
+      </> : <p className="help sub">This generator's number was removed. Add a new generator to get a counter again.</p>}
+    </div>
+  )
+}
+
 function InspectorHead({ l }: { l: Layer }) {
   const { removeLayers, duplicateLayers } = useStore.getState()
   return (
@@ -428,6 +455,7 @@ function InspectorHead({ l }: { l: Layer }) {
       <button className="btn icon ghost danger" onClick={() => removeLayers([l.id])} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
     </div>
     {l.group && <ParentBar group={l.group} />}
+    {l.link && <GeneratorSection link={l.link} />}
     </>
   )
 }

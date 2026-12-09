@@ -102,6 +102,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     group: typeof r.group === 'string' && r.group ? r.group : null,
     anim: normalizeAnim(r.anim),
     ...(r.dead === true ? { dead: true } : {}),
+    ...(typeof r.link === 'string' && r.link ? { link: r.link } : {}),
   }
   if (r.kind === 'frame') {
     const d = FRAME_DEFAULTS
@@ -141,6 +142,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     font: str(r.font, d.font),
     weight: num(r.weight, d.weight, 100, 900),
     bold: bool(r.bold, d.bold),
+    ...(typeof r.countFrom === 'number' && Number.isFinite(r.countFrom) ? { countFrom: Math.max(0, Math.min(999, Math.round(r.countFrom))) } : {}),
     size: num(r.size, d.size, 4, 2000),
     lh: num(r.lh, d.lh, 0.5, 3),
     track: num(r.track, d.track, -50, 200),
