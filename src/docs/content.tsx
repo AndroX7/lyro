@@ -251,6 +251,18 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
+    id: 'snow', title: 'Falling snow', group: 'Effects', keywords: 'snow snowflake winter christmas weather particles falling overlay effect wind',
+    summary: 'Snowflakes drifting down over the whole overlay, whatever it is.',
+    body: () => <>
+      <p>Turn on snow with <b>File → Add falling snow</b>, or <b>Show snow</b> in the Canvas panel (click an empty spot so nothing is selected). It falls over any overlay: image, GIF or video.</p>
+      <ul className="ticks">
+        <li><b>Amount</b>, <b>Flake size</b>, <b>Fall speed</b> and <b>Wind</b> (left or right) shape the snowfall. Far flakes are smaller, dimmer and slower than near ones.</li>
+        <li><b>In front of text</b>: on, flakes fall over everything; off, only over the background, behind your text and elements.</li>
+        <li>It loops in the editor and in OBS. The snowfall repeats exactly every 8 seconds, so GIF / MP4 exports loop seamlessly.</li>
+      </ul>
+    </>,
+  },
+  {
     id: 'animations', title: 'Animations', group: 'Effects', keywords: 'animation entrance fade fly zoom pop bounce wipe typewriter duration delay easing speed curve loop exit stay powerpoint stagger preview',
     summary: 'Ten PowerPoint-style entrances with duration, delay, speed curve and loop.',
     body: () => <>

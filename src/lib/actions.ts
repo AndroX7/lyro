@@ -11,7 +11,8 @@ import { PROJECT_EXT, ProjectError, normalizeDoc, packProject, unpackProject, ty
 import { clearAutosave, readAutosave, writeAutosave } from './persist'
 import { SAMPLE_LAYERS, sampleOverlay } from './sample'
 import { MEDIA_ACCEPT, MEDIA_TYPES, loadAsset, movingAssets } from './media'
-import { docHasFx } from './textfx'
+import { hasEndlessLoops } from './loops'
+import { DEFAULT_SNOW } from './snow'
 
 export const PROJECT_ACCEPT = `${PROJECT_EXT},.zip,.json,application/json,application/zip`
 export const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2'
@@ -187,7 +188,7 @@ export async function openProject(file: Blob) {
       // Layout-only template: keep the current image, apply the text layers.
       const doc = s.bg ? { ...p.doc, width: s.doc.width, height: s.doc.height } : p.doc
       // keep the image elements and frames already in this project
-      useStore.setState({ doc: tidyGroups({ ...doc, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups, bgKey: s.doc.bgKey, groupFx: s.doc.groupFx }), sel: [], editing: null })
+      useStore.setState({ doc: tidyGroups({ ...doc, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups, bgKey: s.doc.bgKey, groupFx: s.doc.groupFx, snow: s.doc.snow }), sel: [], editing: null })
       s.commit()
       return toast(`Loaded ${doc.layers.length} text layers from the template.`)
     }
@@ -279,9 +280,9 @@ export const FORMAT_INFO: Record<ExportFormat, { label: string; ext: string; mim
   mp4: { label: 'MP4', ext: 'mp4', mime: 'video/mp4', note: 'H.264 video with smooth colours and small files. MP4 has no transparency, so empty areas get the fill colour.' },
 }
 
-/** Formats offered: still overlays export PNG; animated overlays, layer animations, video / GIF elements or text effects export GIF or MP4. */
+/** Formats offered: still overlays export PNG; animated overlays, layer animations, video / GIF elements, text effects or snow export GIF or MP4. */
 export const formatsFor = (bg: Background | null, doc: Doc, assets: Record<string, Asset>): ExportFormat[] =>
-  (isAnimated(bg) || hasAnimations(doc) || movingAssets(doc, assets).length || docHasFx(doc) ? ['mp4', 'gif'] : ['png'])
+  (isAnimated(bg) || hasAnimations(doc) || movingAssets(doc, assets).length || hasEndlessLoops(doc) ? ['mp4', 'gif'] : ['png'])
 
 /** Render the still composite at native resolution with the shared renderer. */
 export async function renderComposite(canvas: HTMLCanvasElement) {
@@ -361,4 +362,13 @@ export function startAutosave() {
     clearTimeout(timer)
     timer = setTimeout(flush, 700)
   })
+}
+
+/** File → Snow: turns snow on (or keeps it) and shows its settings in the Canvas panel. */
+export function openSnowSettings() {
+  const s = useStore.getState()
+  if (!s.bg) return
+  const had = !!s.doc.snow
+  useStore.setState(st => ({ doc: { ...st.doc, snow: st.doc.snow ?? { ...DEFAULT_SNOW } }, sel: [], editing: null, tool: 'select' }))
+  if (!had) { useStore.getState().commit(); toast('Snow is on. Fine-tune it in the Canvas panel on the right.') }
 }

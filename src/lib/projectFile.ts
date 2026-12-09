@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { CustomFont, Doc } from '../types'
+import { normalizeSnow } from './snow'
 import { layerAssetId, normalizeGroupFx, normalizeKey, normalizeLayer, tidyGroups } from './layers'
 
 /**
@@ -82,6 +83,7 @@ export function normalizeDoc(raw: unknown): Doc {
     groups,
     bgKey: normalizeKey(r.bgKey),
     groupFx,
+    snow: normalizeSnow(r.snow),
   })
 }
 

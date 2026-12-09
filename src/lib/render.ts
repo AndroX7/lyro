@@ -4,6 +4,7 @@ import { applyKey } from './chroma'
 import { animState, groupFrames, type AnimState } from './anim'
 import { assetFrame } from './media'
 import { drawTextFx, hasFx, type Sprite } from './textfx'
+import { drawSnow } from './snow'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -276,6 +277,9 @@ export function drawScene(
   if (bg) ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey) : bg, 0, 0, W, H)
   const groups = groupFrames(doc, opts.t, opts.groupT)
   const clock = opts.clock ?? performance.now() / 1000
+  // snow falls either just over the background, or over everything (after the layers, below)
+  const snow = doc.snow && doc.snow.amount > 0 ? doc.snow : null
+  if (snow && !snow.front) drawSnow(ctx, W, H, snow, clock)
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue
@@ -300,4 +304,5 @@ export function drawScene(
     else drawTextLayer(ctx, l, W, H, a?.chars ?? 1)
     ctx.restore()
   }
+  if (snow?.front) drawSnow(ctx, W, H, snow, clock)
 }

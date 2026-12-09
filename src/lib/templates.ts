@@ -81,7 +81,7 @@ async function renderThumb(layers: Layer[], x: number, y: number, w: number, h: 
   await ensureFonts(layers)
   ctx.scale(k, k)
   ctx.translate(-x, -y)
-  drawScene(ctx, { ...doc, layers }, null, assets, { placeholders: true })
+  drawScene(ctx, { ...doc, layers, snow: null }, null, assets, { placeholders: true })
   return canvasToBlob(c, 'image/png')
 }
 

@@ -7,7 +7,7 @@
 import './fontFaces'
 import { createFrameReader, disposeBackground, loadBackground, type Background, type FrameReader } from './lib/background'
 import { loadAsset, movingAssets } from './lib/media'
-import { docHasFx } from './lib/textfx'
+import { hasEndlessLoops } from './lib/loops'
 import { ensureFonts, registerCustomFont } from './lib/fonts'
 import { drawScene } from './lib/render'
 import { animatingAt, groupAnimatingAt } from './lib/anim'
@@ -105,7 +105,7 @@ function startDrawing() {
   let lastDraw = 0, fxOnly = false
   const frame = async (stamp?: number) => {
     if (!drawing || gen !== drawGen) return
-    // looping text effects alone are drawn at 30 fps (they are designed for it), saving OBS half the work
+    // looping text effects / snow alone are drawn at 30 fps (they are designed for it), saving OBS half the work
     if (fxOnly && stamp != null && stamp - lastDraw < 1000 / 30 - 2) { raf = requestAnimationFrame(frame); return }
     lastDraw = stamp ?? performance.now()
     const { bg, reader } = bgState
@@ -121,7 +121,7 @@ function startDrawing() {
     // keep drawing while the background moves or something is still animating
     const groupMoving = Object.entries(groupT).some(([g, gt]) => groupAnimatingAt(doc, g, gt))
     const busy = (bg && bg.kind !== 'image') || groupMoving || animatingAt(doc, t) || movingAssets(doc, drawing.assets).length > 0
-    fxOnly = !busy && docHasFx(doc)
+    fxOnly = !busy && hasEndlessLoops(doc)
     if (busy || fxOnly) raf = requestAnimationFrame(frame)
   }
   void frame()

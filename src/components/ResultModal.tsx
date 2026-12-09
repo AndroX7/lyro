@@ -6,7 +6,7 @@ import { CopyRow } from './CopyRow'
 import { FORMAT_INFO, copyResult, downloadResult, formatsFor, outputName, renderComposite } from '../lib/actions'
 import { isAnimated, formatTime } from '../lib/background'
 import { movingAssets } from '../lib/media'
-import { docHasFx } from '../lib/textfx'
+import { hasEndlessLoops } from '../lib/loops'
 import { ExportCancelled, exportAnimation, exportDuration } from '../lib/exportAnim'
 import { hasAnimations } from '../lib/anim'
 import { canvasToBlob, downloadBlob } from '../lib/files'
@@ -254,7 +254,7 @@ function ResultHead({ close, chip, state, labels }: { close: () => void; chip: s
 
 export function ResultModal() {
   const open = useStore(s => s.resultOpen)
-  const animated = useStore(s => isAnimated(s.bg) || hasAnimations(s.doc) || movingAssets(s.doc, s.assets).length > 0 || docHasFx(s.doc))
+  const animated = useStore(s => isAnimated(s.bg) || hasAnimations(s.doc) || movingAssets(s.doc, s.assets).length > 0 || hasEndlessLoops(s.doc))
   const setResultOpen = useStore.getState().setResultOpen
   if (!open) return null
   const close = () => setResultOpen(false)

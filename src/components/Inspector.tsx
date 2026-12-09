@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useStore, selectedGroup, selectedLayer } from '../store'
-import type { Align, AnimType, ChromaKey, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
+import type { Align, AnimType, ChromaKey, Snow, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
 import { Icon } from './icons'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
@@ -11,6 +11,7 @@ import { EyeButton } from './LeftPanel'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import { assetLabel } from '../lib/media'
 import { TEXT_FX, fxInfo, fxNeedsGlow } from '../lib/textfx'
+import { DEFAULT_SNOW } from '../lib/snow'
 import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
 
@@ -315,6 +316,50 @@ function BulkAnimation({ layers, title, group }: { layers: Layer[]; title: strin
   )
 }
 
+const SNOW_SLIDERS: [keyof Omit<Snow, 'front'>, string, number, number, (v: number) => string][] = [
+  ['amount', 'Amount', 0.05, 1, v => `${Math.round(v * 100)}%`],
+  ['size', 'Flake size', 0.3, 3, v => `${v.toFixed(1)}×`],
+  ['speed', 'Fall speed', 0.2, 3, v => `${v.toFixed(1)}×`],
+  ['wind', 'Wind', -1, 1, v => (Math.abs(v) < 0.05 ? 'none' : `${v < 0 ? '←' : '→'} ${Math.round(Math.abs(v) * 100)}%`)],
+]
+
+/** Snow falling over the whole overlay: on/off, density, size, speed, wind, in front of or behind the layers. */
+function SnowSection() {
+  const snow = useStore(s => s.doc.snow ?? null)
+  const bg = useStore(s => s.bg)
+  const commit = useStore.getState().commit
+  if (!bg) return null
+  const put = (next: Snow | null, now = false) => {
+    useStore.setState(s => ({ doc: { ...s.doc, snow: next } }))
+    if (now) commit()
+  }
+  const set = (patch: Partial<Snow>, now = false) => snow && put({ ...snow, ...patch }, now)
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Snow</span>{snow && <span className="pill auto">Loops</span>}</div>
+      <div className="field">
+        <div className="lbl fx"><span>Show snow</span><Toggle label="Show snow" on={!!snow} onClick={() => put(snow ? null : { ...DEFAULT_SNOW }, true)} /></div>
+        {!snow && <p className="help sub">Snowflakes drift down over the overlay, whatever it is (image, GIF or video). They loop in the editor, in GIF / MP4 exports and in OBS.</p>}
+      </div>
+      {snow && <>
+        {SNOW_SLIDERS.map(([k, label, min, max, fmt]) => (
+          <div className="field" key={k}>
+            <div className="lbl fx"><span>{label}</span><span className="mono dim">{fmt(snow[k])}</span></div>
+            <div className="range-row">
+              <input type="range" min={min * 100} max={max * 100} value={Math.round(snow[k] * 100)} aria-label={label}
+                onChange={e => set({ [k]: Number(e.target.value) / 100 })} onPointerUp={() => commit()} onKeyUp={() => commit()} />
+            </div>
+          </div>
+        ))}
+        <div className="field">
+          <div className="lbl fx"><span>In front of text</span><Toggle label="In front of text" on={snow.front} onClick={() => set({ front: !snow.front }, true)} /></div>
+          <p className="help sub">{snow.front ? 'Flakes fall over everything, text included.' : 'Flakes fall over the background only, behind your text and elements.'}</p>
+        </div>
+      </>}
+    </div>
+  )
+}
+
 function CanvasInfo() {
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
@@ -327,6 +372,7 @@ function CanvasInfo() {
         <div className="kv"><span>Background</span><span className="ellipsis">{bg ? (bg.name.startsWith('transparent-') ? 'Transparent (blank)' : bg.name) : 'None'}</span></div>
       </div>
       <BackgroundKey />
+      <SnowSection />
       <div className="no-sel">
         <div className="tip"><Icon.text /><div><b>No coordinates needed.</b> Pick the Text tool (<kbd>T</kbd>) and drag a box over the spot on your overlay. The box height sets the font size.</div></div>
         <div className="tip"><Icon.image /><div><b>Decorate the frame.</b> Drop a logo, sticker, GIF or video onto the canvas (or use <b>Add media</b>, or paste with <kbd>Ctrl V</kbd>). It becomes a layer you can drag and resize, with green-screen removal if you need it.</div></div>

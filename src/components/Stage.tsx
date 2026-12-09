@@ -10,7 +10,7 @@ import { animatingAt, groupAnimatingAt, groupPassLength, hasAnimations, timeline
 import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 import { movingAssets } from '../lib/media'
-import { docHasFx } from '../lib/textfx'
+import { hasEndlessLoops } from '../lib/loops'
 
 type Handle = 'w' | 'e' | 's' | 'se'
 type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
@@ -172,13 +172,13 @@ function usePlayback(bg: Background | null, frameRef: React.RefObject<CanvasImag
 }
 
 /**
- * Video / animated GIF elements and looping text effects run on their own, so keep redrawing while
- * any is on the canvas: every frame for video, 30 fps when only text effects move (they are designed
+ * Video / animated GIF elements, looping text effects and snow run on their own, so keep redrawing while
+ * any is on the canvas: every frame for video, 30 fps when only text effects / snow move (they are designed
  * for it, and it halves the cost).
  */
 function useMediaPlayback(redraw: () => void) {
   const media = useStore(s => movingAssets(s.doc, s.assets).length > 0)
-  const fx = useStore(s => docHasFx(s.doc))
+  const fx = useStore(s => hasEndlessLoops(s.doc))
   useEffect(() => {
     if (!media && !fx) return
     let raf = 0, last = 0

@@ -4,13 +4,14 @@ import { Icon } from './icons'
 import { LiveButton } from './LiveButton'
 import { loginRequired, logout, useAuth, usernameOf } from '../lib/auth'
 import { setLive } from '../lib/liveScene'
-import { pickAndAddImage, startBlank, pickAndImportBackground, pickAndOpenProject, saveProject } from '../lib/actions'
+import { openSnowSettings, pickAndAddImage, startBlank, pickAndImportBackground, pickAndOpenProject, saveProject } from '../lib/actions'
 
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved on this device', error: 'Autosave failed' } as const
 
 export function TopBar() {
   const name = useStore(s => s.doc.name)
   const hasBg = useStore(s => !!s.bg)
+  const hasSnow = useStore(s => !!s.doc.snow)
   const size = useStore(s => `${s.doc.width} × ${s.doc.height}`)
   const canUndo = useStore(s => s.past.length > 0 || s.doc !== s.committedDoc)
   const canRedo = useStore(s => s.future.length > 0)
@@ -54,6 +55,7 @@ export function TopBar() {
             <button role="menuitem" onClick={run(pickAndImportBackground)}><Icon.image />{hasBg ? 'Replace background…' : 'Import overlay image…'}</button>
             {!hasBg && <button role="menuitem" onClick={run(() => startBlank(1920, 1080))}><Icon.file />Start blank canvas<span className="hint">1920×1080</span></button>}
             {hasBg && <button role="menuitem" onClick={run(pickAndAddImage)}><Icon.plus />Add image, GIF or video…<span className="hint">Ctrl V</span></button>}
+            {hasBg && <button role="menuitem" onClick={run(openSnowSettings)}><span className="menu-ico" aria-hidden="true">❄</span>{hasSnow ? 'Snow settings…' : 'Add falling snow'}</button>}
             {loginRequired && user && <>
               <div className="menu-sep" />
               <div className="menu-user">Logged in as <b>{usernameOf(user)}</b></div>

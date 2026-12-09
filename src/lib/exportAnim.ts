@@ -5,7 +5,7 @@ import { createFrameReader, isAnimated, type Background } from './background'
 import { timelineLength } from './anim'
 import type { Asset, Doc } from '../types'
 import { createMediaClock, mediaDuration } from './media'
-import { fxLength } from './textfx'
+import { endlessLoopLength } from './loops'
 import { ensureFonts } from './fonts'
 import { prepareGifFrame } from './gif'
 import { drawScene } from './render'
@@ -38,7 +38,7 @@ async function pickAvcConfig(width: number, height: number, fps: number): Promis
 
 /** Length of a GIF/MP4 export: the animated overlay's length, or longer if the layer animations or a video / GIF element need it. */
 export function exportDuration(bg: Background | null, doc: Doc, assets: Record<string, Asset>) {
-  return Math.max(isAnimated(bg) ? bg.duration : 0, timelineLength(doc), mediaDuration(doc, assets), fxLength(doc))
+  return Math.max(isAnimated(bg) ? bg.duration : 0, timelineLength(doc), mediaDuration(doc, assets), endlessLoopLength(doc))
 }
 
 /** Render every frame of the animated overlay / layer animations, and encode GIF or MP4. */

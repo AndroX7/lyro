@@ -142,6 +142,22 @@ export interface Doc {
   bgKey: ChromaKey | null
   /** group id → group animation / loop (absent = none) */
   groupFx: Record<string, GroupFx>
+  /** falling snow over the overlay (absent / null = off) */
+  snow?: Snow | null
+}
+
+/** Falling snow settings. */
+export interface Snow {
+  /** 0..1 how many flakes */
+  amount: number
+  /** flake size multiplier */
+  size: number
+  /** fall speed multiplier */
+  speed: number
+  /** -1..1 sideways drift (negative = to the left) */
+  wind: number
+  /** true = over the text and elements, false = only over the background */
+  front: boolean
 }
 
 export interface Asset {
