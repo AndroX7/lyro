@@ -195,7 +195,8 @@ function useMediaPlayback(redraw: () => void) {
 
 /** An eliminated mark switching on / off animates (darken + skull pop): keep redrawing until it settles. */
 function useMarkAnim(redraw: () => void) {
-  const layers = useStore(s => s.doc.layers)
+  // only marks switching matter (not every move while dragging, which re-ran this before)
+  const marks = useStore(s => s.doc.layers.filter(l => l.dead).map(l => l.id).join())
   useEffect(() => {
     let raf = 0, frames = 0
     const loop = () => {
@@ -205,7 +206,7 @@ function useMarkAnim(redraw: () => void) {
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [layers, redraw])
+  }, [marks, redraw])
 }
 
 /** While previewing animations (all, or single replaying groups), redraw every frame; stop once nothing moves. */
@@ -440,7 +441,25 @@ export function Stage() {
     startDrag(e, { kind: 'move', orig: moving.map(x => resolved(x, W, H)), box: boundsOf(moving, W, H), sx: p.x, sy: p.y, moved: false })
   }
 
+  /**
+   * Pointer moves are applied at most once per screen frame, with the latest position: Safari fires
+   * several per frame (Chrome already coalesces them), and each one updated the store, re-rendered the
+   * panels and redrew the canvas, which made dragging stutter.
+   */
+  const pendingMove = useRef<{ clientX: number; clientY: number; shiftKey: boolean } | null>(null)
+  const moveFrame = useRef(0)
   const onPointerMove = (e: React.PointerEvent) => {
+    if (!dragRef.current) return
+    pendingMove.current = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey }
+    if (!moveFrame.current) moveFrame.current = requestAnimationFrame(flushMove)
+  }
+  const flushMove = () => {
+    moveFrame.current = 0
+    const e = pendingMove.current
+    pendingMove.current = null
+    if (e) applyMove(e)
+  }
+  const applyMove = (e: { clientX: number; clientY: number; shiftKey: boolean }) => {
     const d = dragRef.current
     if (!d) return
     const p = toBoard(e)
@@ -472,6 +491,8 @@ export function Stage() {
   }
 
   const onPointerUp = (e: React.PointerEvent) => {
+    // apply the last move first, so the layer ends exactly where the pointer was released
+    if (moveFrame.current) { cancelAnimationFrame(moveFrame.current); flushMove() }
     const d = dragRef.current
     if (!d) return
     dragRef.current = null

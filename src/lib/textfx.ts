@@ -80,7 +80,12 @@ let probe: HTMLCanvasElement | null = null
 /** keep at most `max` evenly spread items */
 const thin = <T,>(a: T[], max: number) => (a.length <= max ? a : a.filter((_, i) => i % Math.ceil(a.length / max) === 0))
 
-function spotsOf(s: Sprite, size: number): Spots {
+/**
+ * `paint` draws the plain letters in overlay coordinates; `origin` is where the bitmap's top-left sits.
+ * The letters are drawn again, small, straight into a CPU canvas and read there: reading the cached
+ * bitmap itself would pull it back from the GPU (measured ~6 ms per text change, now well under 1 ms).
+ */
+function spotsOf(s: Sprite, size: number, paint?: (c: CanvasRenderingContext2D) => void, origin?: { x: number; y: number }): Spots {
   const hit = spotCache.get(s.canvas)
   if (hit?.key === s.key) return hit.spots
   const spots: Spots = { top: [], bottom: [], edge: [], inside: [] }
@@ -92,7 +97,11 @@ function spotsOf(s: Sprite, size: number): Spots {
     probe.width = w
     probe.height = h
     const pctx = probe.getContext('2d', { willReadFrequently: true })!
-    pctx.drawImage(s.canvas, 0, 0, w, h)
+    if (paint && origin) {
+      pctx.setTransform(1 / step, 0, 0, 1 / step, -origin.x / step, -origin.y / step)
+      paint(pctx)
+      pctx.setTransform(1, 0, 0, 1, 0, 0)
+    } else pctx.drawImage(s.canvas, 0, 0, w, h)
     const d = pctx.getImageData(0, 0, w, h).data
     const a = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : d[(y * w + x) * 4 + 3])
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -272,6 +281,8 @@ export interface FxHooks {
   box: { x: number; y: number; w: number; h: number }
   plain(): void
   glow(): void
+  /** draw the plain letters into another context, in overlay coordinates (for the edge analysis) */
+  plainInto(c: CanvasRenderingContext2D): void
   /** stroke the outline of the letters with a dash pattern (neon chase) */
   dashed(offset: number, dash: number[], color: string, width: number, alpha: number): void
 }
@@ -286,6 +297,7 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
   const bx = base ? box.x + base.ox : box.x, by = base ? box.y + base.oy : box.y
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2
   const color = l.fxC
+  const edges = (sp: Sprite) => spotsOf(sp, size, h.plainInto, { x: box.x + sp.ox, y: box.y + sp.oy })
 
   /** the letters, then the glowing version on top at `glowA` */
   const text = (textA = 1, glowA = 1, dx = 0, dy = 0) => {
@@ -335,7 +347,7 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
         })
         bloom(ctx, m, bx, by, 0.9)
       }
-      const spots = spotsOf(base, size).top
+      const spots = edges(base).top
       if (!spots.length) return
       ctx.save()
       ctx.globalCompositeOperation = 'lighter'
@@ -353,7 +365,7 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
     case 'glitter': {
       text()
       if (!base) return
-      const sp = spotsOf(base, size)
+      const sp = edges(base)
       const spots = sp.inside.length > 8 ? sp.inside : sp.edge
       if (!spots.length) return
       const n = clamp(Math.round(spots.length / 10), 8, 40)
@@ -373,7 +385,7 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
     case 'fire': {
       // white-hot core → yellow → effect colour → deep red, fading out as the flame rises
       const pal = [mix(color, '#fffbe6', 0.85), mix(color, '#ffd23f', 0.55), color, mix(color, '#8a0a00', 0.55)]
-      const spots = base ? spotsOf(base, size).top : []
+      const spots = base ? edges(base).top : []
       /** flame tongues born on the letter tops: overlapping, upward-stretched soft particles */
       const flames = (n: number, alpha: number, reach: number) => {
         if (!spots.length) return
@@ -389,13 +401,14 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
           const rise = size * reach * (0.6 + 0.6 * hash(i * 2.1 + gen * 0.7))
           const x = bx + s.x + Math.sin(age * 6 + hi * 20) * size * 0.08 * age
           const y = by + s.y + size * 0.05 - age * rise
-          const r = size * (0.13 + 0.12 * hi) * (1 - age * 0.65)
+          const r = size * (0.15 + 0.13 * hi) * (1 - age * 0.65)
           ctx.globalAlpha = a0 * alpha * (age < 0.1 ? age / 0.1 : (1 - age) ** 1.1)
           ctx.drawImage(ember(pal[age < 0.2 ? 0 : age < 0.45 ? 1 : age < 0.72 ? 2 : 3]), x - r, y - r * 1.5, r * 2, r * 3)
         }
         ctx.restore()
       }
-      const n = base ? Math.min(220, Math.max(50, Math.round(base.canvas.width / (size * 0.05)))) : 0
+      // capped: every particle is a draw call (they were up to ~290 per layer for big text); slightly bigger ones keep it full
+      const n = base ? Math.min(120, Math.max(40, Math.round(base.canvas.width / (size * 0.075)))) : 0
       flames(n, 0.75, 0.9) // behind the letters
       // letters glowing with flickering heat, hottest at the bottom
       text(1, 0.82 + 0.18 * Math.sin(clock * 23 + seed) * Math.sin(clock * 7.3))
@@ -412,7 +425,7 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
         }), bx, by)
         ctx.restore()
       }
-      flames(Math.round(n / 3), 0.35, 0.45) // a few licking over the front
+      flames(Math.round(n / 4), 0.35, 0.45) // a few licking over the front
       return
     }
     case 'blood': {
@@ -429,7 +442,7 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
         m.fillRect(0, 0, w, hh)
       }), bx, by)
       ctx.restore()
-      const spots = spotsOf(base, size).bottom
+      const spots = edges(base).bottom
       if (!spots.length) return
       const k = clamp(Math.round(base.canvas.width / (size * 0.75)), 3, 14)
       const dark = mix(color, '#000000', 0.35), shine = mix(color, '#ffffff', 0.45)
@@ -475,7 +488,7 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
       const tick = Math.floor(clock * 14)
       text(1, hash(tick * 1.7 + seed) > 0.3 ? 1 : 0.45)
       if (!base) return
-      const spots = spotsOf(base, size).edge
+      const spots = edges(base).edge
       if (!spots.length) return
       const bolts = clamp(Math.round(base.canvas.width / (size * 2)), 2, 6)
       ctx.save()

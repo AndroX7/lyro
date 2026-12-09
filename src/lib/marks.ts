@@ -18,15 +18,19 @@ export const isMarked = (l: Layer) => !!l.dead
 /* ---------- transitions ---------- */
 
 const states = new Map<string, { on: boolean; at: number }>()
+const bootAt = typeof performance !== 'undefined' ? performance.now() : 0
 
-/** 0..1 how far `key` is into its marked look; the first time a key is seen it starts settled (no animation on load) */
+/**
+ * 0..1 how far `key` is into its marked look. A key first seen while the page is still loading starts
+ * settled (no animation on load); one first seen later (a group just marked) animates in.
+ */
 export function markProgress(key: string, on: boolean, instant: boolean): number {
   if (instant) return on ? 1 : 0
   const now = performance.now()
   let s = states.get(key)
   if (!s) {
     if (states.size > 2000) states.clear()
-    s = { on, at: -Infinity }
+    s = { on, at: on && now - bootAt > 1500 ? now : -Infinity }
     states.set(key, s)
   } else if (s.on !== on) {
     // reversing halfway continues from where it was

@@ -124,8 +124,8 @@ function GeneratorCard({ link }: { link: string }) {
 
 function ReplaceList() {
   const all = useStore(s => s.doc.layers)
-  const doc = useStore(s => s.doc)
-  const gens = generators(doc)
+  // a string, so the list does not re-render for every move while dragging
+  const gens = useStore(s => generators(s.doc).join()).split(',').filter(Boolean)
   // a generator's icon and number show up once, as its generator card
   const layers = all.filter((l): l is TextLayer => l.kind === 'text' && !l.link)
   const pictures = all.filter((l): l is FrameLayer | ImageLayer => l.kind !== 'text' && !l.link)

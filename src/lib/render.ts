@@ -6,7 +6,7 @@ import { assetFrame } from './media'
 import { drawTextFx, hasFx, type Sprite } from './textfx'
 import { drawSnow } from './snow'
 import { realBoldWeight } from './fontList'
-import { drawMarked, drawSkull, markProgress, skullSpots } from './marks'
+import { docHasMarks, drawMarked, drawSkull, markProgress, marksAnimating, skullSpots } from './marks'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -179,8 +179,21 @@ if (typeof document !== 'undefined' && document.fonts) document.fonts.addEventLi
 const needsSprite = (l: TextLayer) => (l.glow && l.glowB > 0) || (l.stroke && l.strokeW > 0) || fauxBold(l)
 
 /** everything that changes how the text looks, but not where it sits */
-const spriteKey = (l: TextLayer) =>
+const buildSpriteKey = (l: TextLayer) =>
   `${fontEpoch}|${l.text}|${l.font}|${l.weight}|${l.bold ? 'b' : ''}|${l.size}|${l.lh}|${l.track}|${l.align}|${l.w}|${l.fill}|${l.c1}|${l.c2}|${l.glow ? `${l.glowC}/${l.glowB}` : ''}|${l.stroke ? `${l.strokeC}/${l.strokeW}` : ''}`
+
+/**
+ * The key is a long string; building it for every text on every frame showed up as garbage-collection
+ * time while dragging. Layers are immutable (any edit makes a new object), so it is kept per object.
+ */
+const spriteKeys = new WeakMap<TextLayer, { epoch: number; key: string }>()
+function spriteKey(l: TextLayer) {
+  const hit = spriteKeys.get(l)
+  if (hit?.epoch === fontEpoch) return hit.key
+  const key = buildSpriteKey(l)
+  spriteKeys.set(l, { epoch: fontEpoch, key })
+  return key
+}
 
 function textSprite(l: TextLayer, X: number, Y: number, W: number, H: number, slot = l.id): Sprite | null {
   const key = spriteKey(l)
@@ -235,15 +248,20 @@ function strokeTextDashed(ctx: Ctx, l: TextLayer, W: number, H: number, offset: 
 }
 
 /** Text with a looping effect: the plain and glowing letters come from cached bitmaps, textfx adds the rest. */
+/** the same layer without glow, one object per layer (so its sprite key is cached too) */
+const plainOf = new WeakMap<TextLayer, TextLayer>()
+
 function drawFxText(ctx: Ctx, l: TextLayer, X: number, Y: number, W: number, H: number, clock: number) {
   const glowing = l.glow && l.glowB > 0
-  const plain: TextLayer = { ...l, glow: false }
+  let plain = plainOf.get(l)
+  if (!plain) { plain = { ...l, glow: false }; plainOf.set(l, plain) }
   drawTextFx(ctx, l, clock, {
     base: textSprite(plain, X, Y, W, H, l.id + '|plain'),
     full: glowing ? textSprite(l, X, Y, W, H) : null,
     glowing,
     box: { x: X, y: Y, w: l.w, h: layerHeight(l) },
     plain: () => drawTextLayer(ctx, plain, W, H),
+    plainInto: c => drawTextLayer(c as Ctx, plain, W, H),
     glow: () => drawTextLayer(ctx, l, W, H),
     dashed: (offset, dash, color, width, alpha) => strokeTextDashed(ctx, l, W, H, offset, dash, color, width, alpha),
   })
@@ -343,9 +361,11 @@ export function drawScene(
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
   }
   if (snow?.front) drawSnow(ctx, W, H, snow, clock)
-  // skulls on eliminated layers / groups: in front of everything
-  for (const s of skullSpots(doc)) {
-    const p = markProgress(s.key, s.on, !!opts.instantMarks)
-    if (p > 0) drawSkull(ctx, s.box, p)
+  // skulls on eliminated layers / groups: in front of everything (skipped outright when nothing is marked)
+  if (docHasMarks(doc) || marksAnimating()) {
+    for (const s of skullSpots(doc)) {
+      const p = markProgress(s.key, s.on, !!opts.instantMarks)
+      if (p > 0) drawSkull(ctx, s.box, p)
+    }
   }
 }
