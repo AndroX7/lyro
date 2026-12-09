@@ -5,7 +5,7 @@ import { Icon } from './icons'
 import { addFrame, markTargets, toggleMarked, pickAndAddImage, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
 import { assetLabel } from '../lib/media'
-import { DEFAULT_COUNT, HOOK_MAX, addGenerator, addHookCounter, countOf, counterIcon, counterText, eliminateNow, generators, isHook, resetCounter, stepCounter, toRoman } from '../lib/generator'
+import { DEFAULT_COUNT, HOOK_MAX, addGenerator, addHookCounter, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, generators, isHook, resetCounter, setPlayerName, stepCounter, toRoman } from '../lib/generator'
 import generatorUrl from '../assets/generator.png'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
@@ -99,24 +99,30 @@ const ImageField = memo(function ImageField({ l, selected }: { l: FrameLayer | I
 function GeneratorCard({ link }: { link: string }) {
   const icon = useStore(s => counterIcon(s.doc, link))
   const text = useStore(s => counterText(s.doc, link))
+  const player = useStore(s => counterName(s.doc, link))
   const url = useStore(s => (icon?.kind === 'frame' ? s.assets[icon.assetId]?.url : undefined))
   const sel = useStore(s => s.sel)
-  const { select } = useStore.getState()
+  const { select, commit } = useStore.getState()
   const ids = [icon?.id, text?.id].filter(Boolean) as string[]
+  const all = [...ids, ...(player ? [player.id] : [])]
   const count = text ? countOf(text) : null
   const hook = isHook(text)
   const out = hook && count === HOOK_MAX
-  const name = icon?.name ?? text?.name ?? (hook ? 'Hook counter' : 'Generator')
+  const name = (hook && player?.text.trim()) || icon?.name || text?.name || (hook ? 'Hook counter' : 'Generator')
   const stop = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); fn() }
   return (
-    <div className={'rfield gfield' + (ids.some(id => sel.includes(id)) ? ' sel' : '')} onClick={() => select(icon?.id ?? text?.id ?? null)}>
+    <div className={'rfield gfield' + (all.some(id => sel.includes(id)) ? ' sel' : '')} onClick={() => select(icon?.id ?? text?.id ?? null)}>
       <div className="rfield-top">
         <span className="dot" style={{ background: (icon ?? text)?.dot }} />
         <span className="rname">{name}</span>
         <span className="rmeta">{hook ? (out ? 'Eliminated' : count ? `Hook ${count}/${HOOK_MAX}` : 'No hooks') : count === 0 ? 'Done' : 'Generator'}</span>
         <MarkButton ids={ids} dead={ids.length > 0 && [icon, text].every(l => !l || l.dead)} />
-        <EyeButton ids={ids} visible={[icon, text].some(l => l?.visible)} label={hook ? 'hook counter' : 'generator'} />
+        <EyeButton ids={all} visible={[icon, text, player].some(l => l?.visible)} label={hook ? 'hook counter' : 'generator'} />
       </div>
+      {hook && (player
+        ? <input className="in gname" value={player.text} placeholder="Player name" aria-label="Player name" spellCheck={false}
+            onClick={e => e.stopPropagation()} onChange={e => setPlayerName(link, e.target.value)} onBlur={() => commit()} />
+        : <button className="btn gname" onClick={stop(() => addPlayerName(link))}><Icon.plus />Player name</button>)}
       <div className="gfield-body">
         <span className={'fthumb circle' + (out ? ' out' : '')}>{url ? <img src={url} alt="" /> : <Icon.image />}</span>
         {hook ? <>

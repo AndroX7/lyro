@@ -11,7 +11,7 @@ import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import { assetLabel } from '../lib/media'
-import { DEFAULT_COUNT, HOOK_MAX, countOf, counterIcon, counterText, eliminateNow, isHook, resetCounter, setCounterStart, stepCounter, toRoman } from '../lib/generator'
+import { DEFAULT_COUNT, HOOK_MAX, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, isHook, resetCounter, setCounterStart, setPlayerName, stepCounter, toRoman } from '../lib/generator'
 import { TEXT_FX, fxInfo, fxNeedsGlow } from '../lib/textfx'
 import { DEFAULT_SNOW } from '../lib/snow'
 import type { Background } from '../lib/background'
@@ -419,11 +419,12 @@ function ParentBar({ group }: { group: string }) {
 function GeneratorSection({ link }: { link: string }) {
   const text = useStore(s => counterText(s.doc, link))
   const icon = useStore(s => counterIcon(s.doc, link))
-  const { select, setLayer } = useStore.getState()
+  const player = useStore(s => counterName(s.doc, link))
+  const { select, setLayer, commit } = useStore.getState()
   const count = text ? countOf(text) : null
   const hook = isHook(text)
   const out = hook && count === HOOK_MAX
-  const both = <button className="btn tall" onClick={() => text && select([icon?.id, text.id].filter(Boolean) as string[])}>Select both</button>
+  const both = <button className="btn tall" onClick={() => text && select([icon?.id, text.id, player?.id].filter(Boolean) as string[])}>{player ? 'Select all' : 'Select both'}</button>
   return (
     <div className="sec">
       <div className="sec-h"><span className="eyebrow">{hook ? 'Hook counter' : 'Generator'}</span><span className="pill auto">Linked</span></div>
@@ -437,11 +438,17 @@ function GeneratorSection({ link }: { link: string }) {
           <button className="btn tall danger-btn" disabled={out} onClick={() => eliminateNow(link)}><Icon.skull />Eliminate now</button>
           <button className="btn tall" onClick={() => resetCounter(link)}><Icon.reset />Reset</button>
         </div>
+        <div className="field">
+          <div className="lbl">Player name</div>
+          {player
+            ? <input className="in" value={player.text} placeholder="Player name" aria-label="Player name" spellCheck={false} onChange={e => setPlayerName(link, e.target.value)} onBlur={() => commit()} />
+            : <button className="btn tall" onClick={() => addPlayerName(link)}><Icon.plus />Add a player name</button>}
+        </div>
         <div className="field grid2">
           <div><div className="lbl">Claw colour</div><Swatch label="Claw colour" value={text.clawC ?? '#a3000f'} onChange={clawC => setLayer(text.id, { clawC })} /></div>
           <div><div className="lbl">&nbsp;</div>{both}</div>
         </div>
-        <p className="help sub">It starts empty; +1 counts I → II → III. At III the numeral turns into blood-red claw marks and the picture gets the eliminated look; Eliminate now jumps straight there, Reset empties it again. Double-click the picture on the canvas for +1. Swap the picture with Replace in the frame settings below.</p>
+        <p className="help sub">It starts empty; +1 counts I → II → III. At III the numeral turns into blood-red claw marks and the picture gets the eliminated look; Eliminate now jumps straight there, Reset empties it again. The player name is never changed by counting or resetting. Double-click the picture on the canvas for +1. Swap the picture with Replace in the frame settings below.</p>
       </> : <>
         <div className="gen-row">
           <b className={'gcount' + (count === 0 ? ' zero' : '')}>{count ?? '–'}</b>

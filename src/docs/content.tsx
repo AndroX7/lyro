@@ -272,14 +272,15 @@ export const SECTIONS: Section[] = [
     id: 'hook-counter', title: 'Hook counter', group: 'Effects', keywords: 'hook counter survivor roman numeral I II III claw claws scratch blood eliminated dead by daylight count up picture',
     summary: 'Your own picture with a Roman-numeral count, empty → I → III; at III it turns into claw marks and the picture is eliminated.',
     body: () => <>
-      <p><b>Hook counter</b> (bottom of the left panel) asks for a picture and places it as it is (its own proportions, no frame or outline), with its count next to it, empty to begin with. The picture and the numeral are linked but can sit anywhere.</p>
+      <p><b>Hook counter</b> (bottom of the left panel) asks for a picture and places it as it is (its own proportions, no frame or outline), with its count next to it (empty to begin with) and a player name under it. All three are linked but can sit anywhere; type the name in the hook counter's card in the Replace tab.</p>
       <div className="method-grid">
         {[['+1', 'Counts empty → I → II → III (Replace tab card, inspector, double-click the picture, or =).'], ['Eliminate now', 'Jumps straight to III.'], ['Reset', 'Empty again: the claw marks and the eliminated look are cleared.']].map(([t, d], i) => (
           <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
         ))}
       </div>
       <ul className="ticks">
-        <li>At III the numeral turns into three blood-red claw marks (in the same spot, nothing moves) and the picture turns grey and nearly black with a skull, animated, live in OBS too.</li>
+        <li>The player name is never touched by +1, Eliminate now or Reset.</li>
+        <li>At III the numeral turns into three blood-red claw marks (upright, in the same spot, nothing moves) and the picture turns grey and nearly black with a skull, animated, live in OBS too.</li>
         <li>The claw colour is set in the inspector (Claw colour); before III the numeral is a normal text layer, so its font, colour, glow and effects are yours to change.</li>
         <li><Kbd>−</Kbd> undoes one hook; <Kbd>{MOD} Z</Kbd> undoes an elimination in one step. Swap the picture any time with Replace in the frame settings.</li>
       </ul>

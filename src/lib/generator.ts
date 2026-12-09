@@ -58,7 +58,16 @@ const startOf = (t: TextLayer) => (isHook(t) ? 0 : t.countFrom ?? DEFAULT_COUNT)
 /* ---------- finding counters ---------- */
 
 export const linkedLayers = (doc: Doc, link: string) => doc.layers.filter(l => l.link === link)
-export const counterText = (doc: Doc, link: string) => doc.layers.find((l): l is TextLayer => l.link === link && l.kind === 'text')
+/** the number: the linked text that carries a counter (a hook counter can also have a player-name text) */
+const isCountText = (l: Layer): l is TextLayer => l.kind === 'text' && (l.countMode != null || l.countFrom != null)
+export const counterText = (doc: Doc, link: string) =>
+  doc.layers.find((l): l is TextLayer => l.link === link && isCountText(l))
+  ?? doc.layers.find((l): l is TextLayer => l.link === link && l.kind === 'text') // older generators
+/** a hook counter's player name: any other linked text. Counting, eliminating and resetting never touch it. */
+export const counterName = (doc: Doc, link: string) => {
+  const count = counterText(doc, link)
+  return doc.layers.find((l): l is TextLayer => l.link === link && l.kind === 'text' && l !== count)
+}
 export const counterIcon = (doc: Doc, link: string) => doc.layers.find(l => l.link === link && l.kind === 'frame')
 
 /** every counter (generators and hook counters) in the project, top-most first */
@@ -96,7 +105,7 @@ function slot(n: number) {
   }
 }
 
-function placePair(icon: Parameters<typeof newFrameLayer>[0], text: Parameters<typeof newTextLayer>[0], n: number) {
+function placePair(icon: Parameters<typeof newFrameLayer>[0], text: Parameters<typeof newTextLayer>[0], n: number, name?: string) {
   const s = useStore.getState()
   const { side, x, y } = slot(n)
   const size = Math.round(side * 0.82)
@@ -107,7 +116,14 @@ function placePair(icon: Parameters<typeof newFrameLayer>[0], text: Parameters<t
     x: x + side + Math.round(side * 0.18), y: y + Math.round((side - size * 1.1) / 2),
     stroke: true, strokeC: '#000000', strokeW: Math.max(2, Math.round(size * 0.05)), ...text,
   }, s.doc.layers.length + 1)
-  s.insertLayers([textL, iconL], {})
+  // a player name under the picture (hook counters): linked like the rest, but counting leaves it alone
+  const nameSize = Math.round(side * 0.3)
+  const nameL = name == null ? null : newTextLayer({
+    link, name: `${icon.name ?? 'Player'} name`, text: name, font: 'Bebas Neue', size: nameSize, align: 'left',
+    w: Math.round(side * 2.4), x, y: y + (iconL.h ?? side) + Math.round(side * 0.1),
+    stroke: true, strokeC: '#000000', strokeW: Math.max(2, Math.round(nameSize * 0.08)),
+  }, s.doc.layers.length + 2)
+  s.insertLayers(nameL ? [nameL, textL, iconL] : [textL, iconL], {})
   // select just the icon: dragging it then moves only the icon (the number stays where it is)
   useStore.getState().select(iconL.id)
 }
@@ -153,6 +169,7 @@ export async function addHookCounter() {
     { name: `Survivor ${k}`, assetId, shape: 'rect', border: false, w: Math.round(ar >= 1 ? side : side * ar), h: Math.round(ar >= 1 ? side / ar : side) },
     { name: `Survivor ${k} hooks`, text: '', countFrom: 0, countMode: 'roman', clawC: '#a3000f' },
     n,
+    `Player ${k}`,
   )
   toast('Hook counter added (no hooks yet). +1 counts I → II → III; at III it turns into claw marks and the picture is eliminated.')
 }
@@ -210,6 +227,30 @@ export function resetCounter(link: string) {
   const t = counterText(useStore.getState().doc, link)
   if (!t) return
   setCount(link, startOf(t))
+}
+
+/** Set a hook counter's player name (adds the name text if this counter has none yet). */
+export function setPlayerName(link: string, text: string, commit = false) {
+  const s = useStore.getState()
+  const name = counterName(s.doc, link)
+  if (name) s.setLayer(name.id, { text })
+  if (commit) s.commit()
+}
+
+/** Older hook counters had no name text: add one under the picture. */
+export function addPlayerName(link: string) {
+  const s = useStore.getState()
+  const icon = counterIcon(s.doc, link)
+  if (!icon || counterName(s.doc, link)) return
+  const { side } = slot(1)
+  const size = Math.round(side * 0.3)
+  const l = newTextLayer({
+    link, name: `${icon.name} name`, text: 'Player', font: 'Bebas Neue', size, align: 'left',
+    w: Math.round(side * 2.4), x: icon.x ?? 0, y: (icon.y ?? 0) + (icon.kind === 'frame' ? icon.h : side) + Math.round(side * 0.1),
+    stroke: true, strokeC: '#000000', strokeW: Math.max(2, Math.round(size * 0.08)),
+  }, s.doc.layers.length)
+  s.insertLayers([l], {})
+  useStore.getState().select(icon.id)
 }
 
 /** Generator: set the starting count (and show it). */

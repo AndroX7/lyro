@@ -456,3 +456,7 @@ b.inline{display:inline;color:var(--text)}
 .btn.danger-btn{color:var(--danger)}
 .btn.danger-btn:not(:disabled):hover{background:color-mix(in srgb,var(--danger) 16%,transparent)}
 .gen-row .btn.tall{flex:1;justify-content:center}
+
+/* hook counter: player name in its card */
+.gfield .gname{width:100%;margin-top:8px;height:32px}
+button.gname{justify-content:center}

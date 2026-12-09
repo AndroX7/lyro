@@ -115,8 +115,7 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, char
 const hash01 = (n: number) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v) }
 
 /**
- * Three claw marks in blood red (a hook counter at III): tapered, slightly ragged scratches leaning
- * like a swipe, darker towards their tips, with a dark edge and a couple of drops. They span the
+ * Three claw marks in blood red (a hook counter at III): tapered, slightly ragged upright scratches, darker towards their tips, with a dark edge and a couple of drops. They span the
  * letters' own width (at least a claw's) inside the text box, so the layer's box and position stay
  * exactly the same. Same shape every frame (seeded by the text); cached with the text bitmap.
  */
@@ -136,10 +135,11 @@ function drawClaws(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
   const m0 = ctx.measureText(lines[0] || 'I'), m1 = ctx.measureText(lines[lines.length - 1] || 'I')
   const inkTop = Y + lineH * 0.5 - (m0.actualBoundingBoxAscent || l.size * 0.36)
   const inkBot = Y + lineH * (lines.length - 0.5) + (m1.actualBoundingBoxDescent || l.size * 0.36)
-  const pad = (inkBot - inkTop) * 0.04
+  // a little longer than the letters, reaching above and below them
+  const pad = (inkBot - inkTop) * 0.14
   const top = inkTop - pad, bottom = inkBot + pad, tall = bottom - top
   void h
-  const lean = tall * 0.24
+  const lean = 0 // upright
   const color = l.clawC ?? '#a3000f'
   let seed = 0
   for (const c of l.text + l.id) seed = (seed * 31 + c.charCodeAt(0)) % 9973
