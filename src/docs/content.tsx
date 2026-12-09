@@ -118,7 +118,7 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'text', title: 'Text layers', group: 'Building', keywords: 'font typography gradient glow outline stroke size letter spacing line height replace fields edit',
+    id: 'text', title: 'Text layers', group: 'Building', keywords: 'font typography gradient glow outline stroke size letter spacing line height replace fields edit pulse flicker neon shine sparkle diamond glow animation',
     summary: 'Place text, style it with stream fonts, gradients, glow and outline.',
     body: () => <>
       <p>Text layers are the live part of an overlay: names, scores, titles. There are three ways to add one:</p>
@@ -128,6 +128,14 @@ export const SECTIONS: Section[] = [
         <li>Double-click a text on the canvas (or press <Kbd>Enter</Kbd>) to edit it in place. <Kbd>Esc</Kbd> or <Kbd>{MOD} Enter</Kbd> finishes.</li>
       </ul>
       <TextFxDemo />
+      <h3>Glow animation</h3>
+      <p>Under <b>Fill &amp; effects</b>, <b>Glow animation</b> makes the glow move on a loop, set by <b>Seconds per cycle</b>:</p>
+      <ul className="ticks">
+        <li><b>Pulse</b>: the glow swells up, then fades out.</li>
+        <li><b>Neon flicker</b>: stutters off and on like a neon sign.</li>
+        <li><b>Diamond shine</b>: a glint sweeps across the letters and sparkles twinkle on them. Works with or without glow; with glow on, the sparkles take the glow colour.</li>
+      </ul>
+      <p>It keeps looping in the editor and in OBS, and a GIF / MP4 export lasts at least one full cycle.</p>
       <h3>The Replace tab</h3>
       <p>The <b>Replace</b> tab lists every text layer as a simple field, so you can update all the values (team names, scores, the song title) without touching the canvas. <Kbd>Enter</Kbd> jumps to the next field (<Kbd>Shift Enter</Kbd> adds a new line). Frames and images get a slot there too, to swap their picture. In live mode every change appears in OBS.</p>
       <Callout title="Auto-centred text.">A layer with an empty X or Y stays centred on that axis even when its text gets longer. Use <b>Centre H</b> / <b>Centre V</b> in the Position section to switch back to centring.</Callout>

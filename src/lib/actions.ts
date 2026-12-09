@@ -11,6 +11,7 @@ import { PROJECT_EXT, ProjectError, normalizeDoc, packProject, unpackProject, ty
 import { clearAutosave, readAutosave, writeAutosave } from './persist'
 import { SAMPLE_LAYERS, sampleOverlay } from './sample'
 import { MEDIA_ACCEPT, MEDIA_TYPES, loadAsset, movingAssets } from './media'
+import { docHasGlowFx } from './glowfx'
 
 export const PROJECT_ACCEPT = `${PROJECT_EXT},.zip,.json,application/json,application/zip`
 export const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2'
@@ -278,9 +279,9 @@ export const FORMAT_INFO: Record<ExportFormat, { label: string; ext: string; mim
   mp4: { label: 'MP4', ext: 'mp4', mime: 'video/mp4', note: 'H.264 video with smooth colours and small files. MP4 has no transparency, so empty areas get the fill colour.' },
 }
 
-/** Formats offered: still overlays export PNG; animated overlays, layer animations or video / GIF elements export GIF or MP4. */
+/** Formats offered: still overlays export PNG; animated overlays, layer animations, video / GIF elements or glow effects export GIF or MP4. */
 export const formatsFor = (bg: Background | null, doc: Doc, assets: Record<string, Asset>): ExportFormat[] =>
-  (isAnimated(bg) || hasAnimations(doc) || movingAssets(doc, assets).length ? ['mp4', 'gif'] : ['png'])
+  (isAnimated(bg) || hasAnimations(doc) || movingAssets(doc, assets).length || docHasGlowFx(doc) ? ['mp4', 'gif'] : ['png'])
 
 /** Render the still composite at native resolution with the shared renderer. */
 export async function renderComposite(canvas: HTMLCanvasElement) {

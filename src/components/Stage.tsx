@@ -10,6 +10,7 @@ import { animatingAt, groupAnimatingAt, groupPassLength, hasAnimations, timeline
 import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 import { movingAssets } from '../lib/media'
+import { docHasGlowFx } from '../lib/glowfx'
 
 type Handle = 'w' | 'e' | 's' | 'se'
 type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
@@ -170,9 +171,9 @@ function usePlayback(bg: Background | null, frameRef: React.RefObject<CanvasImag
   }, [bg, frameRef, redraw])
 }
 
-/** Video and animated GIF elements play on their own, so keep redrawing while any is on the canvas. */
+/** Video / animated GIF elements and looping glow effects run on their own, so keep redrawing while any is on the canvas. */
 function useMediaPlayback(redraw: () => void) {
-  const moving = useStore(s => movingAssets(s.doc, s.assets).length > 0)
+  const moving = useStore(s => movingAssets(s.doc, s.assets).length > 0 || docHasGlowFx(s.doc))
   useEffect(() => {
     if (!moving) return
     let raf = 0

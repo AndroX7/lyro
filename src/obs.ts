@@ -7,6 +7,7 @@
 import './fontFaces'
 import { createFrameReader, disposeBackground, loadBackground, type Background, type FrameReader } from './lib/background'
 import { loadAsset, movingAssets } from './lib/media'
+import { docHasGlowFx } from './lib/glowfx'
 import { ensureFonts, registerCustomFont } from './lib/fonts'
 import { drawScene } from './lib/render'
 import { animatingAt, groupAnimatingAt } from './lib/anim'
@@ -115,7 +116,7 @@ function startDrawing() {
     drawScene(ctx, doc, src, drawing.assets, { t, groupT })
     // keep drawing while the background moves or something is still animating
     const groupMoving = Object.entries(groupT).some(([g, gt]) => groupAnimatingAt(doc, g, gt))
-    if ((bg && bg.kind !== 'image') || groupMoving || animatingAt(doc, t) || movingAssets(doc, drawing.assets).length) raf = requestAnimationFrame(frame)
+    if ((bg && bg.kind !== 'image') || groupMoving || animatingAt(doc, t) || movingAssets(doc, drawing.assets).length || docHasGlowFx(doc)) raf = requestAnimationFrame(frame)
   }
   void frame()
 }

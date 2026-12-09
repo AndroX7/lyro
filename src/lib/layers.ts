@@ -1,5 +1,5 @@
 import type { GroupFx as GroupFxT, LayerAnim as LayerAnimT } from '../types'
-import type { Align, AnimAfter, AnimEasing, AnimType, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, ChromaKey, Doc, Fill, GlowFx, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
 
 export const DOTS = ['#ff6b3d', '#ffb547', '#4da3ff', '#3ddc97', '#c084fc', '#ff5d8f', '#5eead4']
 
@@ -10,7 +10,7 @@ const TEXT_DEFAULTS: Omit<TextLayer, 'id' | 'name' | 'dot'> = {
   text: 'TEXT', x: null, y: null, w: 400,
   font: 'Bebas Neue', weight: 400, size: 72, lh: 1.1, track: 0,
   align: 'center', fill: 'solid', c1: '#ffffff', c2: '#ffb547',
-  glow: false, glowC: '#ffb547', glowB: 18,
+  glow: false, glowC: '#ffb547', glowB: 18, glowFx: 'none', glowSpeed: 2,
   stroke: false, strokeC: '#000000', strokeW: 3,
   visible: true, locked: false, group: null, anim: null,
 }
@@ -145,6 +145,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     fill: oneOf<Fill>(r.fill, ['solid', 'gradient'], d.fill),
     c1: color(r.c1, d.c1), c2: color(r.c2, d.c2),
     glow: bool(r.glow, d.glow), glowC: color(r.glowC, d.glowC), glowB: num(r.glowB, d.glowB, 0, 200),
+    glowFx: oneOf<GlowFx>(r.glowFx, ['none', 'pulse', 'flicker', 'shine'], d.glowFx), glowSpeed: num(r.glowSpeed, d.glowSpeed, 0.3, 20),
     stroke: bool(r.stroke, d.stroke), strokeC: color(r.strokeC, d.strokeC), strokeW: num(r.strokeW, d.strokeW, 0, 60),
   }
 }

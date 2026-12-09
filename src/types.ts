@@ -4,6 +4,9 @@ export type Tool = 'select' | 'text'
 export type ExportFormat = 'png' | 'gif' | 'mp4'
 export type ResetMode = 'keep-overlay' | 'blank'
 
+/** looping glow effect on text: none, swelling pulse, neon flicker or diamond shine */
+export type GlowFx = 'none' | 'pulse' | 'flicker' | 'shine'
+
 export type AnimType = 'fade' | 'fly-left' | 'fly-right' | 'fly-up' | 'fly-down' | 'zoom' | 'pop' | 'bounce' | 'wipe' | 'typewriter'
 export type AnimEasing = 'linear' | 'ease-out' | 'ease-in-out' | 'back'
 /** after the entrance: stay on screen, leave again after `hold`, or keep repeating in → hold → out */
@@ -60,6 +63,10 @@ export interface TextLayer extends LayerBase {
   glow: boolean
   glowC: string
   glowB: number
+  /** looping glow effect */
+  glowFx: GlowFx
+  /** seconds per glow effect cycle */
+  glowSpeed: number
   stroke: boolean
   strokeC: string
   strokeW: number

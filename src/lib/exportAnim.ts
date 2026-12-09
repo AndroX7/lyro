@@ -5,6 +5,7 @@ import { createFrameReader, isAnimated, type Background } from './background'
 import { timelineLength } from './anim'
 import type { Asset, Doc } from '../types'
 import { createMediaClock, mediaDuration } from './media'
+import { glowFxLength } from './glowfx'
 import { ensureFonts } from './fonts'
 import { prepareGifFrame } from './gif'
 import { drawScene } from './render'
@@ -37,7 +38,7 @@ async function pickAvcConfig(width: number, height: number, fps: number): Promis
 
 /** Length of a GIF/MP4 export: the animated overlay's length, or longer if the layer animations or a video / GIF element need it. */
 export function exportDuration(bg: Background | null, doc: Doc, assets: Record<string, Asset>) {
-  return Math.max(isAnimated(bg) ? bg.duration : 0, timelineLength(doc), mediaDuration(doc, assets))
+  return Math.max(isAnimated(bg) ? bg.duration : 0, timelineLength(doc), mediaDuration(doc, assets), glowFxLength(doc))
 }
 
 /** Render every frame of the animated overlay / layer animations, and encode GIF or MP4. */
@@ -73,7 +74,7 @@ export async function exportAnimation(o: AnimExportOptions): Promise<Blob> {
       for (let i = 0; i < total; i++) {
         if (o.signal.aborted) throw new ExportCancelled()
         const src = await reader.get(bgTime(i / o.fps))
-        drawScene(fctx, doc, src, assets, { t: i / o.fps, frames: await media.at(i / o.fps) })
+        drawScene(fctx, doc, src, assets, { t: i / o.fps, clock: i / o.fps, frames: await media.at(i / o.fps) })
         octx.clearRect(0, 0, outW, outH)
         octx.drawImage(full, 0, 0, outW, outH)
         const f = prepareGifFrame(octx.getImageData(0, 0, outW, outH), o.matte)
@@ -103,7 +104,7 @@ export async function exportAnimation(o: AnimExportOptions): Promise<Blob> {
         if (o.signal.aborted) throw new ExportCancelled()
         if (failure) throw failure
         const src = await reader.get(bgTime(i / o.fps))
-        drawScene(fctx, doc, src, assets, { matte: o.matte, t: i / o.fps, frames: await media.at(i / o.fps) })
+        drawScene(fctx, doc, src, assets, { matte: o.matte, t: i / o.fps, clock: i / o.fps, frames: await media.at(i / o.fps) })
         octx.drawImage(full, 0, 0, outW, outH)
         const frame = new VideoFrame(out, { timestamp: Math.round(i * 1e6 / o.fps), duration: Math.round(1e6 / o.fps) })
         encoder.encode(frame, { keyFrame: i % (o.fps * 2) === 0 })
