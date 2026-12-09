@@ -9,6 +9,7 @@ import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, replayGroup, reset
 import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
+import { assetLabel } from '../lib/media'
 import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
 
@@ -124,7 +125,7 @@ function LayerKey({ l }: { l: ImageLayer | FrameLayer }) {
   const asset = useStore(s => s.assets[l.assetId])
   const { setLayer, commit } = useStore.getState()
   if (!asset) return null
-  return <ChromaControls value={l.key} what="image" sample={async () => asset.img}
+  return <ChromaControls value={l.key} what={assetLabel(asset).toLowerCase()} sample={async () => asset.img}
     onChange={(key, now) => { setLayer(l.id, { key }); if (now) commit() }} />
 }
 
@@ -425,17 +426,17 @@ function ImageInspector({ l }: { l: ImageLayer }) {
     <>
       <InspectorHead l={l} />
       <div className="sec">
-        <div className="sec-h"><span className="eyebrow">Image</span></div>
+        <div className="sec-h"><span className="eyebrow">{assetLabel(asset)}</span>{asset?.media && <span className="pill auto">Loops</span>}</div>
         <div className="img-preview">
           <div className="thumb">{asset ? <img src={asset.url} alt="" /> : <Icon.warn />}</div>
           <div className="meta">
-            <b>{asset?.name ?? 'Missing image'}</b>
-            {asset ? `${asset.img.naturalWidth} × ${asset.img.naturalHeight} original` : 'Pick the file again to restore it.'}
+            <b>{asset?.name ?? 'Missing file'}</b>
+            {asset ? `${asset.img.naturalWidth} × ${asset.img.naturalHeight} original${asset.media ? ` · ${asset.media.duration.toFixed(1)}s` : ''}` : 'Pick the file again to restore it.'}
           </div>
         </div>
         <div className="mini-btns">
-          <button className="btn" onClick={() => replaceLayerImage(l.id)}><Icon.image />Replace image…</button>
-          <button className="btn" disabled={!asset} onClick={() => resetImageSize(l.id)} title="Reset to the image's original pixel size">Original size</button>
+          <button className="btn" onClick={() => replaceLayerImage(l.id)}><Icon.image />Replace…</button>
+          <button className="btn" disabled={!asset} onClick={() => resetImageSize(l.id)} title="Reset to the original pixel size">Original size</button>
         </div>
       </div>
       <div className="sec">
@@ -476,12 +477,12 @@ function FrameInspector({ l }: { l: FrameLayer }) {
     <>
       <InspectorHead l={l} />
       <div className="sec">
-        <div className="sec-h"><span className="eyebrow">Image in frame</span></div>
+        <div className="sec-h"><span className="eyebrow">{asset ? `${assetLabel(asset)} in frame` : 'Image in frame'}</span></div>
         <div className="img-preview">
           <div className="thumb">{asset ? <img src={asset.url} alt="" /> : <Icon.image />}</div>
           <div className="meta">
             <b>{asset?.name ?? (l.assetId ? 'Missing image' : 'Empty frame')}</b>
-            {asset ? 'Fills the frame. Double-click the frame to move the image inside.' : 'Drop an image on the frame, paste one, or pick a file.'}
+            {asset ? 'Fills the frame. Double-click the frame to move the picture inside.' : 'Drop an image, GIF or video on the frame, paste one, or pick a file.'}
           </div>
         </div>
         <div className="mini-btns">

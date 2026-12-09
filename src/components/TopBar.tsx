@@ -53,7 +53,7 @@ export function TopBar() {
             <div className="menu-sep" />
             <button role="menuitem" onClick={run(pickAndImportBackground)}><Icon.image />{hasBg ? 'Replace background…' : 'Import overlay image…'}</button>
             {!hasBg && <button role="menuitem" onClick={run(() => startBlank(1920, 1080))}><Icon.file />Start blank canvas<span className="hint">1920×1080</span></button>}
-            {hasBg && <button role="menuitem" onClick={run(pickAndAddImage)}><Icon.plus />Add image element…<span className="hint">Ctrl V</span></button>}
+            {hasBg && <button role="menuitem" onClick={run(pickAndAddImage)}><Icon.plus />Add image, GIF or video…<span className="hint">Ctrl V</span></button>}
             {loginRequired && user && <>
               <div className="menu-sep" />
               <div className="menu-user">Logged in as <b>{usernameOf(user)}</b></div>

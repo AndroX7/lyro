@@ -5,6 +5,7 @@ import { Icon } from './icons'
 import { CopyRow } from './CopyRow'
 import { FORMAT_INFO, copyResult, downloadResult, formatsFor, outputName, renderComposite } from '../lib/actions'
 import { isAnimated, formatTime } from '../lib/background'
+import { movingAssets } from '../lib/media'
 import { ExportCancelled, exportAnimation, exportDuration } from '../lib/exportAnim'
 import { hasAnimations } from '../lib/anim'
 import { canvasToBlob, downloadBlob } from '../lib/files'
@@ -107,6 +108,7 @@ function StillResult({ close }: { close: () => void }) {
 function AnimatedResult({ close }: { close: () => void }) {
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
+  const assets = useStore(s => s.assets)
   const fmtRaw = useStore(s => s.exportFormat)
   const matte = useStore(s => s.gifMatte)
   const { setExportFormat, setGifMatte, showToast } = useStore.getState()
@@ -115,15 +117,15 @@ function AnimatedResult({ close }: { close: () => void }) {
   const [scale, setScale] = useState(1)
   const [matteDraft, setMatteDraft] = useState(matte)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-  const [rendered, setRendered] = useState<{ blob: Blob; url: string; fmt: 'gif' | 'mp4'; key: string; doc: unknown; bg: unknown } | null>(null)
+  const [rendered, setRendered] = useState<{ blob: Blob; url: string; fmt: 'gif' | 'mp4'; key: string; doc: unknown; bg: unknown; assets: unknown } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const posterRef = useRef<HTMLCanvasElement>(null)
-  const duration = exportDuration(bg, doc)
+  const duration = exportDuration(bg, doc, assets)
 
   // Any change to the settings or the project makes the rendered file stale.
   const key = `${fmt}|${fps}|${scale}|${matte}`
-  const result = rendered && rendered.key === key && rendered.doc === doc && rendered.bg === bg ? rendered : null
+  const result = rendered && rendered.key === key && rendered.doc === doc && rendered.bg === bg && rendered.assets === assets ? rendered : null
   useEffect(() => () => { if (rendered) URL.revokeObjectURL(rendered.url) }, [rendered])
   useEffect(() => () => { abortRef.current?.abort() }, [])
   useEffect(() => { if (!result) renderComposite(posterRef.current!).catch(() => {}) }, [result, doc])
@@ -140,7 +142,7 @@ function AnimatedResult({ close }: { close: () => void }) {
     setProgress({ done: 0, total: frames })
     try {
       const blob = await exportAnimation({ format: fmt, fps, scale, matte, signal: ctrl.signal, onProgress: (done, total) => setProgress({ done, total }) })
-      setRendered({ blob, url: URL.createObjectURL(blob), fmt, key, doc, bg })
+      setRendered({ blob, url: URL.createObjectURL(blob), fmt, key, doc, bg, assets })
     } catch (e) {
       if (!(e instanceof ExportCancelled)) setError(key + '::' + (e instanceof Error ? e.message : 'Export failed.'))
     } finally {
@@ -189,7 +191,7 @@ function AnimatedResult({ close }: { close: () => void }) {
           <div>
             <div className="lbl">Format</div>
             <div className="seg">
-              {formatsFor(bg, doc).map(f => <button key={f} disabled={rendering} className={fmt === f ? 'on' : ''} onClick={() => switchFormat(f)}>{FORMAT_INFO[f].label}</button>)}
+              {formatsFor(bg, doc, assets).map(f => <button key={f} disabled={rendering} className={fmt === f ? 'on' : ''} onClick={() => switchFormat(f)}>{FORMAT_INFO[f].label}</button>)}
             </div>
             <p className="help note">{FORMAT_INFO[fmt].note}</p>
           </div>
@@ -251,7 +253,7 @@ function ResultHead({ close, chip, state, labels }: { close: () => void; chip: s
 
 export function ResultModal() {
   const open = useStore(s => s.resultOpen)
-  const animated = useStore(s => isAnimated(s.bg) || hasAnimations(s.doc))
+  const animated = useStore(s => isAnimated(s.bg) || hasAnimations(s.doc) || movingAssets(s.doc, s.assets).length > 0)
   const setResultOpen = useStore.getState().setResultOpen
   if (!open) return null
   const close = () => setResultOpen(false)

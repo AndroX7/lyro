@@ -4,6 +4,7 @@ import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
 import { addFrame, pickAndAddImage, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
+import { assetLabel } from '../lib/media'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
 /** Eye toggle; hidden layers are left out of the canvas, renders and OBS. */
@@ -54,7 +55,8 @@ const ReplaceField = memo(function ReplaceField({ l, selected }: { l: TextLayer;
 
 /** An image slot in the Replace list: one per frame and per image element. */
 const ImageField = memo(function ImageField({ l, selected }: { l: FrameLayer | ImageLayer; selected: boolean }) {
-  const url = useStore(s => s.assets[l.assetId]?.url)
+  const asset = useStore(s => s.assets[l.assetId])
+  const url = asset?.url
   const { select } = useStore.getState()
   const isFrame = l.kind === 'frame'
   return (
@@ -62,13 +64,13 @@ const ImageField = memo(function ImageField({ l, selected }: { l: FrameLayer | I
       <div className="rfield-top">
         <span className="dot" style={{ background: l.dot }} />
         <span className="rname">{l.name}</span>
-        <span className="rmeta">{l.visible ? (isFrame ? 'Frame' : 'Image') : 'Hidden'}</span>
+        <span className="rmeta">{l.visible ? (isFrame ? 'Frame' : assetLabel(asset)) : 'Hidden'}</span>
         <EyeButton ids={[l.id]} visible={l.visible} />
       </div>
       <div className="ffield-body">
         <span className={'fthumb ' + (isFrame ? l.shape : 'contain')}>{url ? <img src={url} alt="" /> : <Icon.image />}</span>
         <button className="btn" onClick={e => { e.stopPropagation(); if (isFrame) pickAndFillFrame(l.id); else replaceLayerImage(l.id) }}>
-          {url ? 'Change image…' : 'Choose image…'}
+          {url ? `Change ${asset?.media ? assetLabel(asset).toLowerCase() : 'image'}…` : 'Choose file…'}
         </button>
       </div>
     </div>
@@ -94,10 +96,11 @@ function ReplaceList() {
 }
 
 function LayerKind({ l }: { l: Layer }) {
-  const url = useStore(s => (l.kind === 'text' ? undefined : s.assets[l.assetId]?.url))
+  const asset = useStore(s => (l.kind === 'text' ? undefined : s.assets[l.assetId]))
+  const url = asset?.url
   if (l.kind === 'text') return <span className="kind" title="Text"><Icon.text /></span>
   if (l.kind === 'frame' && !l.assetId) return <span className="kind" title="Frame"><Icon.frame /></span>
-  return <span className={'kind' + (l.kind === 'frame' ? ' round' : '')} title={l.kind === 'frame' ? 'Frame' : 'Image'}>{url ? <img src={url} alt="" /> : <Icon.warn />}</span>
+  return <span className={'kind' + (l.kind === 'frame' ? ' round' : '')} title={l.kind === 'frame' ? 'Frame' : assetLabel(asset)}>{url ? <img src={url} alt="" /> : <Icon.warn />}</span>
 }
 
 /** Ctrl/Cmd/Shift-click adds to the selection, a plain click picks just this. */
@@ -279,8 +282,8 @@ export function LeftPanel() {
           onClick={() => setTool(tool === 'text' ? 'select' : 'text')}>
           <Icon.text />Draw box <kbd>T</kbd>
         </button>
-        <button className="btn" disabled={!hasBg} title="Add a logo, badge or decoration on top of the overlay (or drop / paste an image)" onClick={pickAndAddImage}>
-          <Icon.image />Add image
+        <button className="btn" disabled={!hasBg} title="Add a logo, sticker, GIF animation or video on top of the overlay (or drop / paste a file)" onClick={pickAndAddImage}>
+          <Icon.image />Add media
         </button>
         <button className="btn" disabled={!hasBg} title="A shaped slot: drop a photo on it and it fits the shape" onClick={addFrame}>
           <Icon.frame />Add frame

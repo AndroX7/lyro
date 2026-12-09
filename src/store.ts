@@ -3,6 +3,7 @@ import type { Asset, Background, CustomFont, Doc, ExportFormat, FrameLayer, Grou
 import { cloneLayer, layerUnits, newFrameLayer, newImageLayer, newTextLayer, tidyGroups, uid } from './lib/layers'
 import { layerX, layerY } from './lib/geometry'
 import { disposeBackground, isAnimated } from './lib/background'
+import { disposeAsset } from './lib/media'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
@@ -350,7 +351,7 @@ export const useStore = create<State>((set, get) => ({
   replaceProject: (doc, bg, fonts, assets) => {
     const prev = get()
     if (prev.bg && prev.bg !== bg) disposeBackground(prev.bg)
-    for (const a of Object.values(prev.assets)) if (assets[a.id]?.url !== a.url) URL.revokeObjectURL(a.url)
+    for (const a of Object.values(prev.assets)) if (assets[a.id] !== a) disposeAsset(a)
     set({ doc, bg, fonts, assets, sel: [], editing: null, zoom: null, tool: 'select', playhead: 0, playing: isAnimated(bg), exportFormat: isAnimated(bg) ? 'mp4' : 'png' })
     get().resetHistory()
   },

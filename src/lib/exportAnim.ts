@@ -3,7 +3,8 @@ import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
 import { useStore } from '../store'
 import { createFrameReader, isAnimated, type Background } from './background'
 import { timelineLength } from './anim'
-import type { Doc } from '../types'
+import type { Asset, Doc } from '../types'
+import { createMediaClock, mediaDuration } from './media'
 import { ensureFonts } from './fonts'
 import { prepareGifFrame } from './gif'
 import { drawScene } from './render'
@@ -34,15 +35,15 @@ async function pickAvcConfig(width: number, height: number, fps: number): Promis
   throw new Error(`This device can't encode H.264 MP4 at ${width}×${height}. Try a smaller size.`)
 }
 
-/** Length of a GIF/MP4 export: the animated overlay's length, or longer if the layer animations need it. */
-export function exportDuration(bg: Background | null, doc: Doc) {
-  return Math.max(isAnimated(bg) ? bg.duration : 0, timelineLength(doc))
+/** Length of a GIF/MP4 export: the animated overlay's length, or longer if the layer animations or a video / GIF element need it. */
+export function exportDuration(bg: Background | null, doc: Doc, assets: Record<string, Asset>) {
+  return Math.max(isAnimated(bg) ? bg.duration : 0, timelineLength(doc), mediaDuration(doc, assets))
 }
 
 /** Render every frame of the animated overlay / layer animations, and encode GIF or MP4. */
 export async function exportAnimation(o: AnimExportOptions): Promise<Blob> {
   const { doc, bg, assets } = useStore.getState()
-  const duration = exportDuration(bg, doc)
+  const duration = exportDuration(bg, doc, assets)
   if (!bg || duration <= 0) throw new Error('Nothing is animated.')
   // a video / GIF overlay shorter than the layer animations loops underneath them
   const bgTime = (t: number) => (isAnimated(bg) ? t % bg.duration : 0)
@@ -63,6 +64,7 @@ export async function exportAnimation(o: AnimExportOptions): Promise<Blob> {
 
   const total = Math.max(1, Math.round(duration * o.fps))
   const reader = createFrameReader(bg)
+  const media = createMediaClock(doc, assets)
   const frameMs = 1000 / o.fps
 
   try {
@@ -71,7 +73,7 @@ export async function exportAnimation(o: AnimExportOptions): Promise<Blob> {
       for (let i = 0; i < total; i++) {
         if (o.signal.aborted) throw new ExportCancelled()
         const src = await reader.get(bgTime(i / o.fps))
-        drawScene(fctx, doc, src, assets, { t: i / o.fps })
+        drawScene(fctx, doc, src, assets, { t: i / o.fps, frames: await media.at(i / o.fps) })
         octx.clearRect(0, 0, outW, outH)
         octx.drawImage(full, 0, 0, outW, outH)
         const f = prepareGifFrame(octx.getImageData(0, 0, outW, outH), o.matte)
@@ -101,7 +103,7 @@ export async function exportAnimation(o: AnimExportOptions): Promise<Blob> {
         if (o.signal.aborted) throw new ExportCancelled()
         if (failure) throw failure
         const src = await reader.get(bgTime(i / o.fps))
-        drawScene(fctx, doc, src, assets, { matte: o.matte, t: i / o.fps })
+        drawScene(fctx, doc, src, assets, { matte: o.matte, t: i / o.fps, frames: await media.at(i / o.fps) })
         octx.drawImage(full, 0, 0, outW, outH)
         const frame = new VideoFrame(out, { timestamp: Math.round(i * 1e6 / o.fps), duration: Math.round(1e6 / o.fps) })
         encoder.encode(frame, { keyFrame: i % (o.fps * 2) === 0 })
@@ -119,5 +121,6 @@ export async function exportAnimation(o: AnimExportOptions): Promise<Blob> {
     return new Blob([muxer.target.buffer], { type: 'video/mp4' })
   } finally {
     reader.dispose()
+    media.dispose()
   }
 }

@@ -2,6 +2,7 @@ import type { Asset, Doc, FrameLayer, FrameShape, ImageLayer, TextLayer } from '
 import { layerHeight, layerLines, layerX, layerY } from './geometry'
 import { applyKey } from './chroma'
 import { animState, groupFrames, type AnimState } from './anim'
+import { assetFrame } from './media'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -82,12 +83,13 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, char
   ctx.restore()
 }
 
-export function drawImageLayer(ctx: CanvasRenderingContext2D, l: ImageLayer, W: number, H: number, asset: Asset | undefined) {
-  if (!asset || l.opacity <= 0) return
+/** `src`: the asset's frame to draw (video / animation frame), default its live frame */
+export function drawImageLayer(ctx: CanvasRenderingContext2D, l: ImageLayer, W: number, H: number, asset: Asset | undefined, src = asset && assetFrame(asset)) {
+  if (!asset || !src || l.opacity <= 0) return
   ctx.save()
   ctx.globalAlpha *= l.opacity
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(l.key ? applyKey(asset.img, l.key) : asset.img, layerX(l, W), layerY(l, H), l.w, l.h)
+  ctx.drawImage(l.key ? applyKey(src, l.key) : src, layerX(l, W), layerY(l, H), l.w, l.h)
   ctx.restore()
 }
 
@@ -113,17 +115,17 @@ export function frameImageRect(l: FrameLayer, x: number, y: number, iw: number, 
   return { x: x + (l.w - dw) * (1 - l.panX) / 2, y: y + (l.h - dh) * (1 - l.panY) / 2, w: dw, h: dh }
 }
 
-export function drawFrameLayer(ctx: CanvasRenderingContext2D, l: FrameLayer, W: number, H: number, asset: Asset | undefined, placeholder: boolean) {
+export function drawFrameLayer(ctx: CanvasRenderingContext2D, l: FrameLayer, W: number, H: number, asset: Asset | undefined, placeholder: boolean, src = asset && assetFrame(asset)) {
   if (l.opacity <= 0) return
   const X = layerX(l, W), Y = layerY(l, H)
   ctx.save()
   ctx.globalAlpha *= l.opacity
   traceShape(ctx, l.shape, X, Y, l.w, l.h, l.radius)
   ctx.clip()
-  if (asset) {
+  if (asset && src) {
     const r = frameImageRect(l, X, Y, asset.img.naturalWidth, asset.img.naturalHeight)
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(l.key ? applyKey(asset.img, l.key) : asset.img, r.x, r.y, r.w, r.h)
+    ctx.drawImage(l.key ? applyKey(src, l.key) : src, r.x, r.y, r.w, r.h)
   } else if (placeholder) {
     ctx.fillStyle = 'rgba(150,156,168,.35)'
     ctx.fill()
@@ -219,6 +221,8 @@ export interface SceneOptions {
   t?: number
   /** groups replaying on their own clock: group id → seconds since its replay */
   groupT?: Record<string, number>
+  /** exports: frame-exact video / animation frames by asset id (default: what is playing now) */
+  frames?: Record<string, CanvasImageSource>
 }
 
 export function drawScene(
@@ -249,8 +253,8 @@ export function drawScene(
     if (gf?.state) applyAnim(ctx, gf.state, gf.box, !!sprite)
     if (a) applyAnim(ctx, a, { x: X, y: Y, w: l.w, h: layerHeight(l) }, !!sprite)
     if (sprite) ctx.drawImage(sprite.canvas, X + sprite.ox, Y + sprite.oy)
-    else if (l.kind === 'image') drawImageLayer(ctx, l, W, H, assets[l.assetId])
-    else if (l.kind === 'frame') drawFrameLayer(ctx, l, W, H, assets[l.assetId], !!opts.placeholders)
+    else if (l.kind === 'image') drawImageLayer(ctx, l, W, H, assets[l.assetId], opts.frames?.[l.assetId])
+    else if (l.kind === 'frame') drawFrameLayer(ctx, l, W, H, assets[l.assetId], !!opts.placeholders, opts.frames?.[l.assetId])
     else drawTextLayer(ctx, l, W, H, a?.chars ?? 1)
     ctx.restore()
   }

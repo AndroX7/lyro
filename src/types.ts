@@ -77,7 +77,7 @@ export interface ChromaKey {
   spill: number
 }
 
-/** A decorative image placed on top of the background (logo, badge, frame piece…). */
+/** A picture, video or animated GIF placed on top of the background (logo, badge, sticker…). */
 export interface ImageLayer extends LayerBase {
   kind: 'image'
   /** key into the asset library; the binary lives outside the (undoable) doc */
@@ -138,8 +138,11 @@ export interface Asset {
   id: string
   name: string
   blob: Blob
+  /** still picture: the image itself, or the first frame of a video / animation */
   url: string
   img: HTMLImageElement
+  /** set for videos and animated GIF / WebP */
+  media?: Media
 }
 
 export interface CustomFont {
@@ -149,3 +152,4 @@ export interface CustomFont {
 }
 
 export type { Background } from './lib/background'
+import type { Media } from './lib/media'

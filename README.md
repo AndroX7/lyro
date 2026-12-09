@@ -1,6 +1,6 @@
 # Lyro: overlay text editor
 
-Import an overlay image, drag text and image elements (logos, badges, decorations) onto it, replace the values, and export the edited image.
+Import an overlay image, drag text, image, GIF and video elements (logos, badges, stickers, animations) onto it, replace the values, and export the edited image.
 
 ```bash
 npm install

@@ -6,7 +6,7 @@
  */
 import './fontFaces'
 import { createFrameReader, disposeBackground, loadBackground, type Background, type FrameReader } from './lib/background'
-import { loadImage } from './lib/files'
+import { loadAsset, movingAssets } from './lib/media'
 import { ensureFonts, registerCustomFont } from './lib/fonts'
 import { drawScene } from './lib/render'
 import { animatingAt, groupAnimatingAt } from './lib/anim'
@@ -68,8 +68,7 @@ async function showScene(scene: Scene) {
     let a = assetCache.get(f.path)
     if (!a) {
       const blob = await fetchBlob(f.path)
-      const { img, url } = await loadImage(blob)
-      a = { id: assetId, name: f.name, blob, url, img }
+      a = await loadAsset(blob, f.name, assetId)
       assetCache.set(f.path, a)
     }
     assets[assetId] = a
@@ -116,7 +115,7 @@ function startDrawing() {
     drawScene(ctx, doc, src, drawing.assets, { t, groupT })
     // keep drawing while the background moves or something is still animating
     const groupMoving = Object.entries(groupT).some(([g, gt]) => groupAnimatingAt(doc, g, gt))
-    if ((bg && bg.kind !== 'image') || groupMoving || animatingAt(doc, t)) raf = requestAnimationFrame(frame)
+    if ((bg && bg.kind !== 'image') || groupMoving || animatingAt(doc, t) || movingAssets(doc, drawing.assets).length) raf = requestAnimationFrame(frame)
   }
   void frame()
 }

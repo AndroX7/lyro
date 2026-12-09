@@ -9,6 +9,7 @@ import { scaleLayer } from '../lib/layers'
 import { animatingAt, groupAnimatingAt, groupPassLength, hasAnimations, timelineLength } from '../lib/anim'
 import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
+import { movingAssets } from '../lib/media'
 
 type Handle = 'w' | 'e' | 's' | 'se'
 type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
@@ -167,6 +168,18 @@ function usePlayback(bg: Background | null, frameRef: React.RefObject<CanvasImag
       reader.dispose()
     }
   }, [bg, frameRef, redraw])
+}
+
+/** Video and animated GIF elements play on their own, so keep redrawing while any is on the canvas. */
+function useMediaPlayback(redraw: () => void) {
+  const moving = useStore(s => movingAssets(s.doc, s.assets).length > 0)
+  useEffect(() => {
+    if (!moving) return
+    let raf = 0
+    const loop = () => { redraw(); raf = requestAnimationFrame(loop) }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [moving, redraw])
 }
 
 /** While previewing animations (all, or single replaying groups), redraw every frame; stop once nothing moves. */
@@ -341,6 +354,7 @@ export function Stage() {
   useEffect(redraw, [redraw, doc, assets, editing, fontTick])
   usePlayback(bg, frameRef, redraw)
   useAnimPreview(redraw)
+  useMediaPlayback(redraw)
 
   const toBoard = (e: { clientX: number; clientY: number }) => {
     const r = boardRef.current!.getBoundingClientRect()
@@ -571,7 +585,7 @@ export function Stage() {
                     )}
                     {missing && <span className="missing-label">Missing image</span>}
                     {l.kind === 'frame' && !l.assetId && (
-                      <span className="frame-hint" style={{ clipPath: frameClip(l) }}><span>{l.id === dropFrame ? 'Drop to fill' : 'Drop image'}</span></span>
+                      <span className="frame-hint" style={{ clipPath: frameClip(l) }}><span>{l.id === dropFrame ? 'Drop to fill' : 'Drop image or video'}</span></span>
                     )}
                     {single && !l.locked && !panning && <>
                       <i className="handle h-w" data-handle="w" />
@@ -596,7 +610,7 @@ export function Stage() {
         )}
         {bg ? (
           <div className="drop-split">
-            <div className={'drop-zone el' + (dragOver === 'element' ? ' on' : '')}><div className="drop-card"><Icon.image /><b>Add as element</b><span>Lands where you drop it</span></div></div>
+            <div className={'drop-zone el' + (dragOver === 'element' ? ' on' : '')}><div className="drop-card"><Icon.image /><b>Add as element</b><span>Image, GIF or video · lands where you drop it</span></div></div>
             <div className={'drop-zone bgz' + (dragOver === 'background' ? ' on' : '')}><div className="drop-card"><Icon.image /><b>Replace background</b><span>Text and elements are kept</span></div></div>
           </div>
         ) : <div className="drop-veil">Drop an image, GIF or MP4 to use as the overlay, or a .lyro project to open it.</div>}

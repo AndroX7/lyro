@@ -53,7 +53,7 @@ export const SECTIONS: Section[] = [
       <Steps items={[
         { title: 'Log in', body: <>Use the username (or full email) and password you were given. See <A to="login">Logging in</A>.</> },
         { title: 'Bring in an overlay, or start blank', body: <>Drag a PNG, JPG, WebP, GIF or MP4 onto the page, use <b>Browse files</b>, or choose a canvas size to start blank. Also in <b>File</b> → <i>Import overlay image…</i></> },
-        { title: 'Add your elements', body: <>Press <Kbd>T</Kbd> and drag a box to place text, or use <b>Add text</b>, <b>Add image</b> and <b>Add frame</b> at the bottom of the left panel. Drop pictures straight onto the canvas.</> },
+        { title: 'Add your elements', body: <>Press <Kbd>T</Kbd> and drag a box to place text, or use <b>Add text</b>, <b>Add media</b> and <b>Add frame</b> at the bottom of the left panel. Drop pictures straight onto the canvas.</> },
         { title: 'Style and animate', body: <>Select an element and use the inspector on the right: font, colours, glow, green screen, animation. Press <b>▶ Animations</b> on the toolbar to preview.</> },
         { title: 'Go live', body: <>Click <b>Go live</b> in the top bar, copy the <b>Browser Source</b> URL and add it to OBS. From now on every edit shows up on stream. See <A to="live">Live in OBS</A>.</> },
       ]} />
@@ -135,19 +135,20 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'images', title: 'Image layers', group: 'Building', keywords: 'logo badge sticker paste drop add image opacity original size proportions',
-    summary: 'Logos, badges and stickers on top of the overlay.',
+    id: 'images', title: 'Images, GIFs & video', group: 'Building', keywords: 'logo badge sticker paste drop add image media gif video mp4 webm animation opacity original size proportions',
+    summary: 'Logos, stickers, GIF animations and videos on top of the overlay.',
     body: () => <>
-      <p>Images are layers too: logos, sponsor badges, stickers, decorations. PNG, JPG, WebP and GIF all work.</p>
+      <p>Images are layers too: logos, sponsor badges, stickers, decorations. PNG, JPG and WebP stay still; <b>animated GIF / WebP</b> and <b>video</b> (MP4, WebM, MOV) keep looping on top of the overlay, in the editor, in GIF / MP4 exports and in OBS.</p>
       <div className="method-grid">
-        {[['Drop', 'Drag a picture onto the canvas. It lands where you drop it.'], ['Paste', <>Copy an image anywhere and press <Kbd>{MOD} V</Kbd> in the editor.</>], ['Button', <><b>Add image</b> in the left panel, or File → <i>Add image element…</i></>]].map(([t, d], i) => (
+        {[['Drop', 'Drag a picture, GIF or video onto the canvas. It lands where you drop it.'], ['Paste', <>Copy an image anywhere and press <Kbd>{MOD} V</Kbd> in the editor.</>], ['Button', <><b>Add media</b> in the left panel, or File → <i>Add image, GIF or video…</i></>]].map(([t, d], i) => (
           <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
         ))}
       </div>
       <ul className="ticks">
         <li>Drag a corner to resize. <b>Keep proportions</b> is on by default; turn it off to stretch.</li>
         <li><b>Opacity</b> fades the image; <b>Original size</b> resets it to its real pixel size.</li>
-        <li>Pictures shot on a green screen can be cleaned up with <A to="green-screen">Remove green screen</A>.</li>
+        <li>Pictures, GIFs and videos shot on a green screen can be cleaned up with <A to="green-screen">Remove green screen</A>, per layer.</li>
+        <li>Videos play muted. A GIF / MP4 export lasts at least as long as the longest video or animation on it.</li>
       </ul>
     </>,
   },
@@ -155,7 +156,7 @@ export const SECTIONS: Section[] = [
     id: 'frames', title: 'Frames', group: 'Building', keywords: 'shape circle hexagon diamond rounded square photo crop fit zoom pan border canva',
     summary: 'Shaped photo slots: whatever you drop in is cropped to fit, like Canva frames.',
     body: () => <>
-      <p>A <b>frame</b> is a shaped slot. Drop a photo on it and the photo is scaled to cover the frame and cropped to its shape, whatever size the photo is. Perfect for webcam borders, player cards and guest photos.</p>
+      <p>A <b>frame</b> is a shaped slot. Drop a photo (or a GIF or video) on it and the photo is scaled to cover the frame and cropped to its shape, whatever size the photo is. Perfect for webcam borders, player cards and guest photos.</p>
       <FrameDemo />
       <Steps items={[
         { title: 'Add a frame', body: <>Click <b>Add frame</b> in the left panel. An empty frame shows as a grey shape (only in the editor; empty frames are invisible in exports and OBS).</> },

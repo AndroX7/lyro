@@ -2,18 +2,16 @@ import { emptyDoc, selectedLayer, useStore } from '../store'
 import type { Asset, CustomFont, Doc, ExportFormat, ResetMode } from '../types'
 import { groupHasAnimation, hasAnimations } from './anim'
 import { replayGroupLive } from './liveScene'
-import { BACKGROUND_ACCEPT, BACKGROUND_TYPES, STATIC_TYPES, createFrameReader, isAnimated, loadBackground, sniffType, type Background } from './background'
+import { BACKGROUND_ACCEPT, BACKGROUND_TYPES, createFrameReader, isAnimated, loadBackground, sniffType, type Background } from './background'
 import { layerAssetId, newTextLayer, tidyGroups, uid } from './layers'
-import { canvasToBlob, downloadBlob, loadImage, pickFile, slug } from './files'
+import { canvasToBlob, downloadBlob, pickFile, slug } from './files'
 import { ensureFonts, fontFamilyFromFile, registerCustomFont } from './fonts'
 import { drawScene } from './render'
 import { PROJECT_EXT, ProjectError, normalizeDoc, packProject, unpackProject, type StoredAsset } from './projectFile'
 import { clearAutosave, readAutosave, writeAutosave } from './persist'
 import { SAMPLE_LAYERS, sampleOverlay } from './sample'
+import { MEDIA_ACCEPT, MEDIA_TYPES, loadAsset, movingAssets } from './media'
 
-const MAX_SIDE = 16384
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
-export const IMAGE_ACCEPT = IMAGE_TYPES.join(',')
 export const PROJECT_ACCEPT = `${PROJECT_EXT},.zip,.json,application/json,application/zip`
 export const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2'
 
@@ -22,19 +20,13 @@ const errMsg = (e: unknown, fallback: string) => (e instanceof ProjectError || e
 
 const makeBackground = (blob: Blob, name: string): Promise<Background> => loadBackground(blob, name)
 
-export async function makeAsset(blob: Blob, name: string, id = uid('A')): Promise<Asset> {
-  const { img, url } = await loadImage(blob)
-  if (!img.naturalWidth || img.naturalWidth > MAX_SIDE || img.naturalHeight > MAX_SIDE) {
-    URL.revokeObjectURL(url)
-    throw new Error(`Image is too large (${img.naturalWidth}×${img.naturalHeight}). Max ${MAX_SIDE}px per side.`)
-  }
-  return { id, name, blob, url, img }
-}
+/** Image, video or animated GIF / WebP as an asset for image layers and frames. */
+export const makeAsset = (blob: Blob, name: string, id = uid('A')): Promise<Asset> => loadAsset(blob, name, id)
 
 async function makeAssets(stored: StoredAsset[]): Promise<Record<string, Asset>> {
   const out: Record<string, Asset> = {}
   for (const a of stored) {
-    try { out[a.id] = await makeAsset(a.blob, a.name, a.id) } catch { toast(`Image "${a.name}" in this project could not be loaded.`) }
+    try { out[a.id] = await makeAsset(a.blob, a.name, a.id) } catch { toast(`"${a.name}" in this project could not be loaded.`) }
   }
   return out
 }
@@ -42,32 +34,32 @@ async function makeAssets(stored: StoredAsset[]): Promise<Record<string, Asset>>
 const storedAssets = (assets: Record<string, Asset>): StoredAsset[] =>
   Object.values(assets).map(({ id, name, blob }) => ({ id, name, blob }))
 
-/** Add an image on top of the overlay as a draggable element (logo, badge, frame piece…). */
+/**
+ * Add an image, video or animated GIF on top of the overlay as a draggable element (logo, badge,
+ * sticker, animation…). Without an overlay yet, the file becomes the overlay instead.
+ */
 export async function addImageElement(file: Blob, name: string, at?: { x: number; y: number }) {
   const type = sniffType(file, name)
-  if (!useStore.getState().bg || !STATIC_TYPES.includes(type)) {
-    // GIF / video can only be the (animated) overlay, never a decoration
-    if (useStore.getState().bg && BACKGROUND_TYPES.includes(type)) toast('GIF and video files are used as the overlay background.')
-    return importBackground(file, name)
-  }
+  if (!useStore.getState().bg || !MEDIA_TYPES.includes(type)) return importBackground(file, name)
   try {
     const asset = await makeAsset(file, name)
     const s = useStore.getState()
     s.addImageLayer(asset, at)
-    toast('Image added. Drag it into place, and use the corner to resize.')
+    const what = asset.media?.kind === 'video' ? 'Video' : asset.media ? 'Animation' : 'Image'
+    toast(`${what} added. Drag it into place, and use the corner to resize.`)
   } catch (e) {
-    toast(errMsg(e, 'That image could not be read.'))
+    toast(errMsg(e, 'That file could not be read.'))
   }
 }
 
 export async function pickAndAddImage() {
-  const f = await pickFile(IMAGE_ACCEPT)
+  const f = await pickFile(MEDIA_ACCEPT)
   if (f) await addImageElement(f, f.name)
 }
 
 /** Swap the picture of an existing image layer, keeping its width and position. */
 export async function replaceLayerImage(layerId: string) {
-  const f = await pickFile(IMAGE_ACCEPT)
+  const f = await pickFile(MEDIA_ACCEPT)
   if (!f) return
   try {
     const asset = await makeAsset(f, f.name)
@@ -77,9 +69,9 @@ export async function replaceLayerImage(layerId: string) {
     s.addAsset(asset)
     s.setLayer(l.id, { assetId: asset.id, h: Math.max(1, Math.round(l.w * asset.img.naturalHeight / asset.img.naturalWidth)) })
     s.commit()
-    toast('Image replaced.')
+    toast('Replaced.')
   } catch (e) {
-    toast(errMsg(e, 'That image could not be read.'))
+    toast(errMsg(e, 'That file could not be read.'))
   }
 }
 
@@ -115,7 +107,7 @@ export function toggleVisibility(ids: string[]) {
 
 /** Put an image into a frame: it is scaled to cover the frame, centred. */
 export async function fillFrame(layerId: string, file: Blob, name: string) {
-  if (!STATIC_TYPES.includes(sniffType(file, name))) return toast('Frames take a PNG, JPG or WebP image.')
+  if (!MEDIA_TYPES.includes(sniffType(file, name))) return toast('Frames take an image (PNG, JPG, WebP), an animated GIF or a video (MP4, WebM, MOV).')
   try {
     const asset = await makeAsset(file, name)
     const s = useStore.getState()
@@ -125,14 +117,14 @@ export async function fillFrame(layerId: string, file: Blob, name: string) {
     s.setLayer(l.id, { assetId: asset.id, zoom: 1, panX: 0, panY: 0 })
     s.commit()
     s.select(l.id)
-    toast('Image placed in the frame. Double-click it to move the image inside.')
+    toast('Placed in the frame. Double-click it to move the picture inside.')
   } catch (e) {
-    toast(errMsg(e, 'That image could not be read.'))
+    toast(errMsg(e, 'That file could not be read.'))
   }
 }
 
 export async function pickAndFillFrame(layerId: string) {
-  const f = await pickFile(IMAGE_ACCEPT)
+  const f = await pickFile(MEDIA_ACCEPT)
   if (f) await fillFrame(layerId, f, f.name)
 }
 
@@ -178,7 +170,7 @@ export async function importBackground(file: Blob, name: string) {
 
 /** Route any dropped/picked file to the right importer. Images become elements unless `asBackground`. */
 export async function openAnyFile(file: File, opts: { asBackground?: boolean; at?: { x: number; y: number }; frame?: string } = {}) {
-  if (opts.frame && STATIC_TYPES.includes(sniffType(file))) return fillFrame(opts.frame, file, file.name)
+  if (opts.frame && MEDIA_TYPES.includes(sniffType(file))) return fillFrame(opts.frame, file, file.name)
   if (BACKGROUND_TYPES.includes(sniffType(file))) {
     return opts.asBackground || !useStore.getState().bg ? importBackground(file, file.name) : addImageElement(file, file.name, opts.at)
   }
@@ -286,8 +278,9 @@ export const FORMAT_INFO: Record<ExportFormat, { label: string; ext: string; mim
   mp4: { label: 'MP4', ext: 'mp4', mime: 'video/mp4', note: 'H.264 video with smooth colours and small files. MP4 has no transparency, so empty areas get the fill colour.' },
 }
 
-/** Formats offered: still overlays export PNG; animated overlays or layer animations export GIF or MP4. */
-export const formatsFor = (bg: Background | null, doc: Doc): ExportFormat[] => (isAnimated(bg) || hasAnimations(doc) ? ['mp4', 'gif'] : ['png'])
+/** Formats offered: still overlays export PNG; animated overlays, layer animations or video / GIF elements export GIF or MP4. */
+export const formatsFor = (bg: Background | null, doc: Doc, assets: Record<string, Asset>): ExportFormat[] =>
+  (isAnimated(bg) || hasAnimations(doc) || movingAssets(doc, assets).length ? ['mp4', 'gif'] : ['png'])
 
 /** Render the still composite at native resolution with the shared renderer. */
 export async function renderComposite(canvas: HTMLCanvasElement) {
