@@ -161,6 +161,14 @@ export function drawGore(ctx: Ctx, o: GoreOpts): boolean {
         // a lit streak: the middle of the splash art stretched down
         const spr = paint(s.art, s.size, s.size, { color: o.color, rot: (s.variant % 8) * Math.PI / 4, flip: s.variant >= 8 })
         if (spr) ctx.drawImage(spr.canvas, spr.pad + spr.w * 0.48, spr.pad + spr.h * 0.42, spr.w * 0.04, spr.h * 0.16, x - width / 2, y - width * 0.5, width, len + width * 0.5)
+        // round and wet: shade on the far side, a glint down the lit side
+        ctx.globalAlpha = a0 * fade * 0.3
+        ctx.fillStyle = '#000'
+        ctx.fillRect(x + width * 0.18, y, width * 0.32, len)
+        ctx.globalAlpha = a0 * fade * 0.45
+        ctx.fillStyle = '#fff'
+        ctx.fillRect(x - width * 0.3, y + width * 0.3, Math.max(0.8, width * 0.12), Math.max(0, len - width * 0.6))
+        ctx.globalAlpha = a0 * fade
         drop3d(ctx, x, y + len, width * (0.55 + 0.25 * gi), o.color, 1.2)
       }
     }
