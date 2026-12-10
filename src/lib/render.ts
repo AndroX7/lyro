@@ -8,7 +8,8 @@ import { drawSnow } from './snow'
 import { realBoldWeight } from './fontList'
 import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, marksAnimating, skullSpots } from './marks'
-import { SHADOW, drop3d, mixHex, tones } from './blood3d'
+import { SHADOW, drawSprite, drop3d, mixHex, tones } from './blood3d'
+import { BLOOD_CLAW, bloodSprite, type Sprite3d } from './gl3d'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -167,6 +168,18 @@ function drawClaws(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
       side1.push([px + nx * (w / 2 + j), py + ny * (w / 2 + j)])
       side2.push([px - nx * (w / 2 - j), py - ny * (w / 2 - j)])
     }
+    // real 3D (WebGL): a blood-filled slash, ridged at the edges with a deep groove
+    const sw = Math.round(width * 1.15 / 2) * 2, sh = Math.round((t1 - t0) / 2) * 2
+    const spr = bloodSprite(BLOOD_CLAW, sw, sh, color, seed + k)
+    if (spr) {
+      if (l.stroke && l.strokeW > 0) outlineSprite(ctx, spr, cx - sw / 2, t0, sw, sh, l.strokeC, Math.max(1.5, l.strokeW * 0.6))
+      ctx.save()
+      if (l.glow && l.glowB > 0) { ctx.shadowColor = l.glowC; ctx.shadowBlur = l.glowB }
+      drawSprite(ctx, spr, cx - sw / 2, t0, sw, sh)
+      ctx.restore()
+      if (k !== 1) drop3d(ctx, bx - lean * 0.04, t1 + width * 0.6, width * (0.22 + 0.1 * hash01(seed + k * 5)), color, 1.15)
+      continue
+    }
     const outline = [...side1, ...[...side2].reverse()]
     const trace = (dx = 0, dy = 0) => {
       ctx.beginPath()
@@ -231,6 +244,21 @@ function drawClaws(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
     if (k !== 1) drop3d(ctx, bx - lean * 0.04, t1 + width * 0.6, width * (0.22 + 0.1 * hash01(seed + k * 5)), color, 1.15)
   }
   ctx.restore()
+}
+
+/** An outline around a 3D sprite's shape: its silhouette in `color`, stamped in a ring `w` px wide. */
+function outlineSprite(ctx: Ctx, s: Sprite3d, x: number, y: number, w: number, h: number, color: string, r: number) {
+  const sil = Object.assign(document.createElement('canvas'), { width: s.canvas.width, height: s.canvas.height })
+  const g = sil.getContext('2d')!
+  g.drawImage(s.canvas, 0, 0)
+  g.globalCompositeOperation = 'source-in'
+  g.fillStyle = color
+  g.fillRect(0, 0, sil.width, sil.height)
+  const flat = { ...s, canvas: sil }
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2
+    drawSprite(ctx, flat, x + Math.cos(a) * r, y + Math.sin(a) * r, w, h)
+  }
 }
 
 /** `src`: the asset's frame to draw (video / animation frame), default its live frame */

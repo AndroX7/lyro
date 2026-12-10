@@ -1,5 +1,6 @@
 import type { Doc, Layer } from '../types'
 import { boundsOf, layerRect, type Rect } from './geometry'
+import { skullSprite3d } from './gl3d'
 
 /**
  * "Eliminated" marks: a marked layer (picture, frame, text) or a whole group / template turns grey
@@ -251,10 +252,17 @@ export function drawSkull(ctx: CanvasRenderingContext2D, box: Rect, p: number) {
   const size = Math.max(28, Math.min(420, Math.min(box.w, box.h) * 0.78))
   const k = size * backOut(Math.min(1, p))
   const turn = (1 - Math.min(1, p * 1.25)) ** 2 * 1.35 // radians from facing front
-  const sx = Math.max(0.08, Math.cos(turn))
   ctx.save()
   ctx.globalAlpha *= Math.min(1, p * 1.8)
   ctx.translate(box.x + box.w / 2, box.y + box.h / 2)
+  // real 3D (WebGL): the model itself turns round
+  const real = skullSprite3d(turn)
+  if (real) {
+    ctx.drawImage(real, -k / 2, -k / 2, k, k)
+    ctx.restore()
+    return
+  }
+  const sx = Math.max(0.08, Math.cos(turn))
   ctx.scale(sx, 1)
   ctx.drawImage(skullSprite(), -k / 2, -k / 2, k, k)
   if (sx < 0.98) {
