@@ -361,7 +361,7 @@ export function LeftPanel() {
         <button className="btn" disabled={!hasBg} title="A round generator icon with a linked count (5 → 0): place each anywhere, double-click the icon to count down" onClick={() => void addGenerator()}>
           <img className="btn-img" src={generatorUrl} alt="" />Generator
         </button>
-        <button className="btn" disabled={!hasBg} title="Your own picture with a linked hook count (empty → I → III): at III it turns into claw marks and the picture is eliminated" onClick={() => void addHookCounter()}>
+        <button className="btn" disabled={!hasBg} title="Your own picture with a linked hook count shown as claw marks (white at I and II, bloody at III, when the picture is eliminated)" onClick={() => void addHookCounter()}>
           <Icon.hook />Hook counter
         </button>
       </div>

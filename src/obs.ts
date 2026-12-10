@@ -5,6 +5,7 @@
  * New versions arrive through a realtime ping, with a slow poll as a safety net.
  */
 import './fontFaces'
+import { ensureFxAssets } from './lib/gl3d'
 import { createFrameReader, disposeBackground, loadBackground, type Background, type FrameReader } from './lib/background'
 import { loadAsset, movingAssets } from './lib/media'
 import { hasEndlessLoops } from './lib/loops'
@@ -82,6 +83,7 @@ async function showScene(scene: Scene) {
     fontPaths.set(f.family, f.path)
   }
   await ensureFonts(scene.doc.layers)
+  await ensureFxAssets()
 
   if (!canvas) { canvas = document.createElement('canvas'); mount(canvas) }
   if (canvas.width !== scene.doc.width) canvas.width = scene.doc.width

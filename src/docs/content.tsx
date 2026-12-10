@@ -290,7 +290,7 @@ export const SECTIONS: Section[] = [
   },
   {
     id: 'hook-counter', title: 'Hook counter', group: 'Effects', keywords: 'hook counter survivor roman numeral I II III claw claws scratch blood eliminated dead by daylight count up picture',
-    summary: 'Your own picture with a Roman-numeral count, empty → I → III; at III it turns into claw marks and the picture is eliminated.',
+    summary: 'Your own picture with a hook count shown as claw marks: white at I and II, bloody at III, when the picture is eliminated.',
     body: () => <>
       <p><b>Hook counter</b> (bottom of the left panel) asks for a picture and places it as it is (its own proportions, no frame or outline), with its count next to it (empty to begin with) and a player name under it. All three are linked but can sit anywhere; type the name in the hook counter's card in the Replace tab.</p>
       <div className="method-grid">
@@ -300,8 +300,9 @@ export const SECTIONS: Section[] = [
       </div>
       <ul className="ticks">
         <li>The player name is never touched by +1, Eliminate now or Reset.</li>
-        <li>At III the numeral turns into three blood-red claw marks (upright, in the same spot, nothing moves) and the picture turns grey and nearly black with a skull, animated, live in OBS too.</li>
-        <li>The claw colour is set in the inspector (Claw colour); before III the numeral is a normal text layer, so its font, colour, glow and effects are yours to change.</li>
+        <li>Each hook is a 3D claw mark, standing upright side by side where the numeral is: one white mark at I, two at II. A new one slashes in from the top.</li>
+        <li>At III the marks fill with blood and a third tears in, and the picture turns grey and nearly black with a 3D skull turning in, animated, live in OBS too.</li>
+        <li>The blood colour is set in the inspector (Claw colour); the text's size and alignment set the marks' size and place, and its glow glows around them.</li>
         <li><Kbd>−</Kbd> undoes one hook; <Kbd>{MOD} Z</Kbd> undoes an elimination in one step. Swap the picture any time with Replace in the frame settings.</li>
       </ul>
     </>,

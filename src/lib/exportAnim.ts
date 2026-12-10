@@ -1,4 +1,5 @@
 import { GIFEncoder } from 'gifenc'
+import { ensureFxAssets } from './gl3d'
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
 import { useStore } from '../store'
 import { createFrameReader, isAnimated, type Background } from './background'
@@ -48,6 +49,7 @@ export async function exportAnimation(o: AnimExportOptions): Promise<Blob> {
   // a video / GIF overlay shorter than the layer animations loops underneath them
   const bgTime = (t: number) => (isAnimated(bg) ? t % bg.duration : 0)
   await ensureFonts(doc.layers)
+  await ensureFxAssets()
 
   // H.264 needs even dimensions
   const even = (n: number) => Math.max(2, Math.round(n / 2) * 2)

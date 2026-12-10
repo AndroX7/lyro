@@ -449,7 +449,7 @@ function GeneratorSection({ link }: { link: string }) {
           <div><div className="lbl">Claw colour</div><Swatch label="Claw colour" value={text.clawC ?? '#a3000f'} onChange={clawC => setLayer(text.id, { clawC })} /></div>
           <div><div className="lbl">&nbsp;</div>{both}</div>
         </div>
-        <p className="help sub">It starts empty; +1 counts I → II → III. At III the numeral turns into blood-red claw marks and the picture gets the eliminated look; Eliminate now jumps straight there, Reset empties it again. The player name is never changed by counting or resetting. Double-click the picture on the canvas for +1. Swap the picture with Replace in the frame settings below.</p>
+        <p className="help sub">It starts empty; each +1 adds a claw mark: white at I and II, bloody at III, when the picture gets the eliminated look; Eliminate now jumps straight there, Reset empties it again. The player name is never changed by counting or resetting. Double-click the picture on the canvas for +1. Swap the picture with Replace in the frame settings below.</p>
       </> : <>
         <div className="gen-row">
           <b className={'gcount' + (count === 0 ? ' zero' : '')}>{count ?? '–'}</b>

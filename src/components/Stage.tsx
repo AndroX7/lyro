@@ -13,6 +13,7 @@ import { movingAssets } from '../lib/media'
 import { advanceCounter } from '../lib/generator'
 import { hasEndlessLoops } from '../lib/loops'
 import { marksAnimating } from '../lib/marks'
+import { onFxReady } from '../lib/gl3d'
 
 type Handle = 'w' | 'e' | 's' | 'se'
 type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
@@ -198,7 +199,7 @@ function useMediaPlayback(redraw: () => void) {
 /** An eliminated mark switching on / off animates (darken + skull pop): keep redrawing until it settles. */
 function useMarkAnim(redraw: () => void) {
   // only marks switching matter (not every move while dragging, which re-ran this before)
-  const marks = useStore(s => s.doc.layers.filter(l => l.dead).map(l => l.id).join())
+  const marks = useStore(s => s.doc.layers.filter(l => l.dead || (l.kind === 'text' && (l.countMode === 'roman' || l.claw))).map(l => l.id + (l.dead ? '!' : '') + (l.kind === 'text' ? l.text : '')).join())
   useEffect(() => {
     let raf = 0, frames = 0
     const loop = () => {
@@ -385,6 +386,8 @@ export function Stage() {
   useAnimPreview(redraw)
   useMediaPlayback(redraw)
   useMarkAnim(redraw)
+  // the 3D effect art loads in the background: draw again once it is there
+  useEffect(() => onFxReady(redraw), [redraw])
 
   const toBoard = (e: { clientX: number; clientY: number }) => {
     const r = boardRef.current!.getBoundingClientRect()

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { ensureFxAssets } from './gl3d'
 import { useStore } from '../store'
 import type { CustomFont, GroupFx, Layer } from '../types'
 import { makeAsset, replayGroup } from './actions'
@@ -79,6 +80,7 @@ async function renderThumb(layers: Layer[], x: number, y: number, w: number, h: 
   c.height = Math.max(1, Math.round(h * k))
   const ctx = c.getContext('2d')!
   await ensureFonts(layers)
+  await ensureFxAssets()
   ctx.scale(k, k)
   ctx.translate(-x, -y)
   drawScene(ctx, { ...doc, layers, snow: null }, null, assets, { placeholders: true, instantMarks: true })

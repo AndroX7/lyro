@@ -1,22 +1,66 @@
+import dripUrl from '../assets/fx/drip.png'
+import splatterUrl from '../assets/fx/splatter.png'
+import claw1Url from '../assets/fx/claw1.png'
+import claw2Url from '../assets/fx/claw2.png'
+import claw3Url from '../assets/fx/claw3.png'
+import skullUrl from '../assets/fx/skull.png'
+
 /**
- * Real 3D for the blood effects and the "eliminated" skull, rendered with WebGL2 into small sprites
- * that the 2D renderer then just copies (so the editor, exports and OBS keep one canvas pipeline).
+ * Real 3D for the blood effects, the hook-counter claw marks and the "eliminated" skull, rendered
+ * with WebGL2 into sprites that the 2D renderer then only copies: the editor, exports and OBS keep
+ * one canvas pipeline, and a frame costs a few drawImage calls.
  *
- *  - blood (drops, drips, splats, claw marks): a liquid surface. Each shape is a height field seen
- *    from the front; normals come from its slopes, and it is lit as wet blood: diffuse from the
- *    top-left, a sharp specular glint, fresnel at the rim, lighter where it is thin.
- *  - skull: a signed-distance model (cranium, cheekbones, jaw, sockets, nose, teeth), ray-marched
- *    with soft shadows and ambient occlusion, so it can really turn in 3D.
+ *  - blood art (drip, splatter, claws; baked by scripts/bake-fx.mjs from ../asset): each map holds the
+ *    paint's brightness, its painted highlights, a height field and coverage. The shader rebuilds the
+ *    surface normals from the height and lights it as wet blood (diffuse from the top-left, a sharp
+ *    glint, fresnel rim, lighter where thin), recoloured with the effect colour. Claws below III are
+ *    lit as white paint instead.
+ *  - skull: the skullhead silhouette as two distance fields (with / without its holes), extruded into
+ *    a rounded solid and ray-marched with soft shadows and ambient occlusion, so it turns in real 3D;
+ *    the sockets are a dark recessed plate with a faint red ember.
  *
- * Every sprite is rendered once per look (shape, size bucket, colour) and cached, with its cast
- * shadow added in 2D. Without WebGL2 (some OBS setups) everything returns null and the callers fall
- * back to the 2D-shaded versions.
+ * Cost: a sprite is lit once per look (art, size bucket, colour, variant) and cached under a pixel
+ * budget (least recently used dropped first); sizes snap to steps of √2 so resizing a layer does not
+ * re-render on every pixel. Without WebGL2 (some OBS setups) the art is drawn flat, tinted in 2D;
+ * until it has loaded, callers draw the 2D fallbacks in blood3d.ts / marks.ts.
  */
+
+export type ArtName = 'drip' | 'splatter' | 'claw1' | 'claw2' | 'claw3'
+type Asset = ArtName | 'skull'
+const URLS: Record<Asset, string> = { drip: dripUrl, splatter: splatterUrl, claw1: claw1Url, claw2: claw2Url, claw3: claw3Url, skull: skullUrl }
+
+/* ---------- loading the art ---------- */
+
+const images: Partial<Record<Asset, HTMLImageElement>> = {}
+let loading: Promise<void> | null = null
+const readyListeners = new Set<() => void>()
+
+/** Load the art (once). Resolves when it is decoded; a file that fails just keeps its fallback. */
+export function ensureFxAssets(): Promise<void> {
+  if (loading) return loading
+  if (typeof Image === 'undefined') return (loading = Promise.resolve())
+  loading = Promise.all(Object.entries(URLS).map(async ([k, url]) => {
+    const img = new Image()
+    img.src = url
+    try { await img.decode(); images[k as Asset] = img } catch { /* stays on the fallback */ }
+  })).then(() => { for (const f of readyListeners) f() })
+  return loading
+}
+/** `f` runs once the art is ready (the editor and OBS redraw then); returns an unsubscribe */
+export function onFxReady(f: () => void) { readyListeners.add(f); return () => { readyListeners.delete(f) } }
+export const artReady = (name: Asset) => !!images[name]
+/** the loaded art (for measuring it), or null */
+export const artImage = (name: Asset) => images[name] ?? null
+if (typeof window !== 'undefined') void ensureFxAssets()
+
+/* ---------- WebGL ---------- */
 
 let gl: WebGL2RenderingContext | null | undefined
 let glCanvas: HTMLCanvasElement
 let quad: WebGLBuffer | null = null
-const programs: Record<string, { prog: WebGLProgram; loc: Record<string, WebGLUniformLocation | null> } | null> = {}
+const textures = new Map<Asset, WebGLTexture>()
+type Prog = { prog: WebGLProgram; loc: Record<string, WebGLUniformLocation | null> }
+const programs: Record<string, Prog | null> = {}
 
 function context(): WebGL2RenderingContext | null {
   if (gl !== undefined) return gl
@@ -29,213 +73,178 @@ function context(): WebGL2RenderingContext | null {
     quad = g.createBuffer()
     g.bindBuffer(g.ARRAY_BUFFER, quad)
     g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), g.STATIC_DRAW)
-    glCanvas.addEventListener('webglcontextlost', () => { gl = null; for (const k in programs) delete programs[k]; cache.clear() })
+    // a lost context (GPU reset) is rebuilt on the next render; cached sprites are plain canvases and survive
+    glCanvas.addEventListener('webglcontextlost', e => { e.preventDefault(); gl = undefined; textures.clear(); for (const k in programs) delete programs[k] })
     gl = g
   } catch { gl = null }
   return gl
+}
+
+function texture(name: Asset): WebGLTexture | null {
+  const g = gl!, img = images[name]
+  if (!img) return null
+  let t = textures.get(name)
+  if (t) return t
+  t = g.createTexture()!
+  g.bindTexture(g.TEXTURE_2D, t)
+  // the maps are data, not colour: no premultiplying, no colour management
+  g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+  g.pixelStorei(g.UNPACK_COLORSPACE_CONVERSION_WEBGL, g.NONE)
+  g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, img)
+  const data = name === 'skull' // packed 16-bit distances: never averaged
+  if (!data) g.generateMipmap(g.TEXTURE_2D)
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, data ? g.LINEAR : g.LINEAR_MIPMAP_LINEAR)
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR)
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE)
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE)
+  textures.set(name, t)
+  return t
 }
 
 const VERT = `#version 300 es
 in vec2 a;
 void main() { gl_Position = vec4(a, 0., 1.); }`
 
-const COMMON = `#version 300 es
+/** blood art lit as a wet 3D surface, or as white paint (claws below III) */
+const PAINT = `#version 300 es
 precision highp float;
-uniform vec2 uSize;
+uniform sampler2D uMap;
+uniform vec2 uSize;     // output pixels
+uniform vec2 uTex;      // map pixels
 uniform vec3 uColor;
-uniform vec4 uP;
-uniform float uSeed;
-uniform int uKind;
+uniform float uDepth;   // height of the surface, in map pixels
+uniform float uRot;     // variants: the art turns under a fixed light
+uniform float uFlip;
+uniform int uMode;      // 0 blood, 1 white
 out vec4 o;
-float hash(float n) { return fract(sin(n * 127.1 + 311.7 + uSeed * 17.31) * 43758.5453); }
-float noise(float x) { float i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(hash(i), hash(i + 1.), f); }
-float smin(float a, float b, float k) { float h = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, h) - k * h * (1. - h); }
-float smax(float a, float b, float k) { return -smin(-a, -b, k); }
-`
 
-/* ---------- blood: height fields ---------- */
-
-const BLOOD = COMMON + `
-// tapered capsule from a (radius ra) to b (radius rb), 2D
-float sdCap(vec2 p, vec2 a, vec2 b, float ra, float rb) {
-  vec2 pa = p - a, ba = b - a;
-  float h = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.);
-  return length(pa - ba * h) - mix(ra, rb, h);
+vec2 mapUv(vec2 q) {
+  q -= .5;
+  q.x *= uFlip;
+  float c = cos(uRot), s = sin(uRot);
+  return vec2(c * q.x - s * q.y, s * q.x + c * q.y) + .5;
 }
-
-// x: height in pixels, y: 0..1 relative height (thin -> thick), z: extra darkness, w: inside (>0)
-vec4 F(vec2 px) {
-  vec2 q = px / uSize;
-  float W = uSize.x;
-  if (uKind == 0) {            // drop: a bead of liquid
-    vec2 c = q * 2. - 1.;
-    float f = 1. - dot(c, c);
-    float s = sqrt(max(f, 0.));
-    return vec4(s * W * .42, s, 0., f);
-  }
-  if (uKind == 1) {            // a run of blood: round across, the same all the way down
-    float x = q.x * 2. - 1.;
-    float f = 1. - x * x;
-    float s = sqrt(max(f, 0.));
-    return vec4(s * W * .5, s, 0., f);
-  }
-  if (uKind == 2) {            // where a run leaves the edge: a fillet flowing out of it, narrowing into the run
-    float y = q.y;
-    float hw = .52 + .48 * pow(1. - y, 3.);
-    float x = (q.x * 2. - 1.) / hw;
-    float f = 1. - x * x;
-    // thin where it leaves the edge, swelling as it gathers into the run
-    float s = sqrt(max(f, 0.)) * hw * mix(.12, 1., smoothstep(0., .7, y));
-    // relative thickness on the run's scale (its centre = 1), so the two meet without a seam
-    return vec4(s * W * .5, s / .52, 0., f * smoothstep(0., .12, y) * 4.);
-  }
-  if (uKind == 3) {            // splat: an uneven pool, pointed streaks with beads, drops around
-    vec2 c = (q * 2. - 1.) * 3.75;
-    float ang = atan(c.y, c.x) / 6.2831853 + .5;
-    float rr = .82 + .3 * noise(ang * 16.) ;
-    rr *= 1. + .28 * smoothstep(.62, .9, noise(ang * 9. + 50.));
-    float d = length(c) - rr;
-    for (int j = 0; j < 4; j++) {
-      float fj = float(j);
-      float a = hash(fj * 5.7 + 40.) * 6.2831853, far = 1.7 + hash(fj + 41.) * 1.4, w = .16 + .12 * hash(fj * 2.2 + 42.);
-      vec2 dir = vec2(cos(a), sin(a));
-      d = smin(d, sdCap(c, dir * .6, dir * far, w, .03), .12);
-      d = smin(d, length(c - dir * far) - w * .55, .08);
-    }
-    for (int j = 0; j < 7; j++) {
-      float fj = float(j);
-      float a = hash(fj * 1.9) * 6.2831853, dist = 1.4 + 1.6 * hash(fj * 2.3), r = .07 + .16 * hash(fj * 3.1);
-      d = min(d, length(c - vec2(cos(a), sin(a)) * dist) - r);
-    }
-    float s = sqrt(clamp(-d / .32, 0., 1.));
-    return vec4(s * .3 * W / 7.5, s, 0., -d);
-  }
-  // 4: claw mark: a ragged slash filled with blood, ridged at both edges with a deeper groove
-  float y = q.y;
-  float w = pow(max(sin(3.14159 * pow(y, .75)), 0.), .8) * (.82 + .36 * noise(y * 14.)) / 1.18;
-  float x = (q.x * 2. - 1.) + (noise(y * 20. + 7.) - .5) * .12;
-  float u = abs(x) / max(w, 1e-3);
-  float f = (1. - u * u) * step(.002, w);
-  float s = sqrt(max(f, 0.)) * (.45 + .55 * smoothstep(.1, .75, u));
-  float dark = smoothstep(.62, 1., y) * .45 + (1. - smoothstep(0., .4, u)) * .3;
-  return vec4(s * w * W * .5 * .9, s, dark, f);
-}
+vec4 tap(vec2 uv) { return any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.))) ? vec4(0.) : texture(uMap, uv); }
 
 void main() {
-  vec2 px = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y);
-  vec4 c = F(px);
-  float e = .75;
-  float hx = F(px + vec2(e, 0.)).x - F(px - vec2(e, 0.)).x;
-  float hy = F(px + vec2(0., e)).x - F(px - vec2(0., e)).x;
-  vec3 n = normalize(vec3(-hx / (2. * e), -hy / (2. * e), 1.));
-  // screen space, y down: the light comes from the top-left, in front
+  vec2 q = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) / uSize;
+  vec2 uv = mapUv(q);
+  vec4 m = tap(uv);
+  if (m.a < .004) { o = vec4(0.); return; }
+  // normal from the height field, one output pixel apart, in map pixels (screen space, y down)
+  vec2 ex = mapUv(q + vec2(1. / uSize.x, 0.)) - uv, ey = mapUv(q + vec2(0., 1. / uSize.y)) - uv;
+  float hx = tap(uv + ex).b - tap(uv - ex).b;
+  float hy = tap(uv + ey).b - tap(uv - ey).b;
+  float sx = max(length(ex * uTex), 1e-3), sy = max(length(ey * uTex), 1e-3);
+  vec3 n = normalize(vec3(-hx * uDepth / (2. * sx), -hy * uDepth / (2. * sy), 1.));
   vec3 L = normalize(vec3(-.45, -.6, .68));
   vec3 V = vec3(0., 0., 1.);
-  vec3 H = normalize(L + V);
   float dif = max(dot(n, L), 0.);
-  float spec = pow(max(dot(n, H), 0.), 80.);
+  float spec = pow(max(dot(n, normalize(L + V)), 0.), 70.);
   float fres = pow(1. - max(n.z, 0.), 3.);
-  vec3 thin = min(uColor * 1.45 + .03, vec3(1.));
-  vec3 thick = uColor * .5;
-  vec3 alb = mix(thin, thick, clamp(c.y, 0., 1.)) * (1. - c.z);
-  vec3 col = alb * (.2 + .95 * dif);
-  // light passing through the blood and bouncing back from below-right
-  col += uColor * .3 * pow(max(dot(n, normalize(vec3(.6, .7, .35))), 0.), 2.);
-  // a soft window reflection, then the sharp glint
-  vec3 r = reflect(-V, n);
-  col += vec3(1., .92, .92) * .22 * smoothstep(.25, .9, -r.y) * smoothstep(-.2, .6, -r.x) * fres;
-  col += vec3(1.) * spec * 1.1;
-  float aa = max(fwidth(c.w), 1e-4) * 1.2;
-  float alpha = smoothstep(0., aa, c.w);
-  o = vec4(min(col, vec3(1.)) * alpha, alpha);
+  float bright = m.r, white = m.g, h = m.b;
+  vec3 col;
+  if (uMode == 1) {
+    // white paint: soft sheen, cool in the shade, the art's detail kept as light / shade
+    vec3 alb = mix(vec3(.78, .8, .85), vec3(1.), smoothstep(.1, .85, bright));
+    col = alb * (.4 + .68 * dif) + vec3(1.) * spec * .35;
+  } else {
+    // the art's own shading, recoloured: its brightness carries the detail
+    vec3 alb = uColor * clamp(pow(bright / .72, 1.15), .12, 1.6);
+    alb = mix(alb, min(uColor * 1.4 + .05, vec3(1.)), (1. - h) * .3);           // thin blood is lighter
+    col = alb * (.25 + .9 * dif);
+    col += uColor * .3 * pow(max(dot(n, normalize(vec3(.6, .7, .35))), 0.), 2.); // light through the blood
+    col += vec3(1., .9, .9) * smoothstep(.55, .95, white) * .45;                  // highlights painted in the art
+    col += vec3(1.) * spec * 1.05 + vec3(1., .85, .85) * fres * .12;
+  }
+  o = vec4(clamp(col, 0., 1.) * m.a, m.a);
 }`
 
-/* ---------- skull: ray-marched distance field ---------- */
-
-const SKULL = COMMON + `
+/** the skull silhouette extruded into a rounded solid, ray-marched */
+const SKULL = `#version 300 es
+precision highp float;
+uniform sampler2D uMap;
+uniform vec2 uSize;
 uniform float uAng;
-float sdE(vec3 p, vec3 r) { float k0 = length(p / r), k1 = length(p / (r * r)); return k0 * (k0 - 1.) / k1; }
-float sdRB(vec3 p, vec3 b, float r) { vec3 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.) - r; }
-float socket(vec3 q) { return sdE(q - vec3(.21, -.03, .5), vec3(.15, .165, .24)); }
+out vec4 o;
 
-float map(vec3 p) {
-  vec3 q = vec3(abs(p.x), p.yz);
-  float d = sdE(p - vec3(0., .2, -.06), vec3(.66, .62, .72));                     // cranium
-  d = smin(d, sdRB(p - vec3(0., -.2, .13), vec3(.4, .22, .36), .15), .18);        // face
-  d = smin(d, sdE(q - vec3(.33, -.17, .27), vec3(.17, .11, .17)), .08);           // cheekbones
-  d = smin(d, sdRB(p - vec3(0., -.53, .15), vec3(.27, .15, .27), .09), .12);      // jaw
-  d = smax(d, -sdE(q - vec3(.7, -.03, .02), vec3(.12, .2, .26)), .1);             // temples
-  d = smax(d, -socket(q), .05);                                                   // eye sockets
-  d = smax(d, -sdE(p - vec3(0., -.25, .5), vec3(.06, .1, .2)), .025);             // nose
-  // teeth: a slit between the rows and gaps between the teeth, on the front of the jaw
-  float front = -(p.z - .28);
-  float slit = max(max(abs(p.y + .47) - .011, abs(p.x) - .25), front);
-  float gx = abs(mod(p.x + .04, .08) - .04) - .007;
-  float gaps = max(max(gx, abs(p.y + .47) - .11), max(abs(p.x) - .25, front));
-  d = max(d, -min(slit, gaps));
-  return d;
+// the 16-bit distance (R high, G low byte) at one texel, in map pixels
+float texel(ivec2 c) {
+  vec4 t = texelFetch(uMap, clamp(c, ivec2(0), ivec2(511)), 0);
+  return (t.r * 255. * 256. + t.g * 255.) / 256. - 128.;
 }
-
+// signed distance in object units (2 units = the 512 px map); x: with the holes, y: holes filled
+vec2 sd2(vec2 p) {
+  vec2 uv = vec2(p.x, -p.y) * .5 + .5;
+  // bilinear by hand: the two bytes of a 16-bit value cannot be filtered by the hardware
+  vec2 f = uv * 512. - .5, i = floor(f), w = f - i;
+  ivec2 c = ivec2(i);
+  float d = mix(mix(texel(c), texel(c + ivec2(1, 0)), w.x), mix(texel(c + ivec2(0, 1)), texel(c + ivec2(1, 1)), w.x), w.y);
+  float filled = (texture(uMap, uv).b * 255. - 128.) / 2.;
+  return vec2(d, filled) / 256. + length(max(abs(p) - 1., 0.));
+}
+const float DEPTH = .2, BEVEL = .13;
+// x: distance, y: 0 bone / 1 socket plate
+vec2 map(vec3 p) {
+  vec2 d = sd2(p.xy);
+  float body = max(d.x, abs(p.z) - DEPTH * sqrt(clamp(-d.x / BEVEL, 0., 1.))) * .6;
+  float plate = max(d.y, abs(p.z + .04) - .07) * .6;
+  return body < plate ? vec2(body, 0.) : vec2(plate, 1.);
+}
 vec3 normal(vec3 p) {
-  vec2 e = vec2(.0015, 0.);
-  return normalize(vec3(map(p + e.xyy) - map(p - e.xyy), map(p + e.yxy) - map(p - e.yxy), map(p + e.yyx) - map(p - e.yyx)));
+  vec2 e = vec2(.004, 0.);
+  return normalize(vec3(map(p + e.xyy).x - map(p - e.xyy).x, map(p + e.yxy).x - map(p - e.yxy).x, map(p + e.yyx).x - map(p - e.yyx).x));
 }
 float shadow(vec3 ro, vec3 rd) {
   float res = 1., t = .02;
-  for (int i = 0; i < 32; i++) {
-    float h = map(ro + rd * t);
-    res = min(res, 10. * h / t);
-    t += clamp(h, .01, .15);
-    if (res < .01 || t > 2.5) break;
+  for (int i = 0; i < 20; i++) {
+    float h = map(ro + rd * t).x;
+    res = min(res, 8. * h / t);
+    t += clamp(h, .015, .12);
+    if (res < .02 || t > 1.5) break;
   }
   return clamp(res, 0., 1.);
 }
 float ao(vec3 p, vec3 n) {
   float occ = 0., sca = 1.;
-  for (int i = 0; i < 5; i++) {
-    float h = .01 + .07 * float(i);
-    occ += (h - map(p + n * h)) * sca;
-    sca *= .8;
-  }
-  return clamp(1. - 2.2 * occ, 0., 1.);
+  for (int i = 0; i < 4; i++) { float h = .02 + .05 * float(i); occ += (h - map(p + n * h).x) * sca; sca *= .7; }
+  return clamp(1. - 3. * occ, 0., 1.);
 }
-
 void main() {
   vec2 uv = (gl_FragCoord.xy / uSize) * 2. - 1.;
   float ca = cos(uAng), sa = sin(uAng);
-  mat3 rot = mat3(ca, 0., -sa, 0., 1., 0., sa, 0., ca);   // turns the skull about its vertical axis
-  vec3 ro = vec3(0., -.06, 3.2);
-  vec3 rd = normalize(vec3(uv * .33, -1.));
-  float t = 1.8;
-  bool hit = false;
-  for (int i = 0; i < 110; i++) {
-    float h = map(rot * (ro + rd * t));
-    if (h < .0008) { hit = true; break; }
-    t += h * .9;
-    if (t > 4.6) break;
+  mat3 rot = mat3(ca, 0., -sa, 0., 1., 0., sa, 0., ca);   // object space = rot * world
+  vec3 ro = vec3(0., 0., 3.2), rd = normalize(vec3(uv * .36, -1.));
+  float t = 2.4;
+  vec2 h = vec2(1.);
+  for (int i = 0; i < 96; i++) {
+    h = map(rot * (ro + rd * t));
+    if (h.x < .0006) break;
+    t += h.x;
+    if (t > 4.2) break;
   }
-  if (!hit) { o = vec4(0.); return; }
-  vec3 pw = ro + rd * t;
-  vec3 p = rot * pw;
+  if (h.x >= .0006) { o = vec4(0.); return; }
+  vec3 pw = ro + rd * t, p = rot * pw;
   vec3 n = transpose(rot) * normal(p);
-  vec3 L = normalize(vec3(-.55, .65, .75));
-  float dif = max(dot(n, L), 0.) * shadow(pw + n * .004, L);
+  vec3 L = normalize(vec3(-.55, .62, .78));
   float occ = ao(p, rot * n);
-  vec3 bone = vec3(.94, .9, .82);
-  // stains in the deep parts, and real darkness inside the sockets
-  bone = mix(bone, vec3(.55, .47, .38), (1. - occ) * .6);
-  vec3 q = vec3(abs(p.x), p.yz);
-  float inSocket = 1. - smoothstep(-.02, .03, socket(q));
-  vec3 col = bone * (.16 + .95 * dif) * mix(1., .35, 1. - occ);
-  col += bone * .18 * max(dot(n, normalize(vec3(.7, .1, .6))), 0.) * occ;       // fill light
-  col += vec3(1., .22, .16) * .55 * pow(clamp(1. - dot(n, -rd), 0., 1.), 3.);  // red rim from the glow behind
-  vec3 H = normalize(L - rd);
-  col += vec3(1.) * .25 * pow(max(dot(n, H), 0.), 28.) * occ;
-  col *= mix(1., .08, inSocket);
+  vec3 col;
+  if (h.y > .5) {
+    // inside the sockets, nose and teeth gaps: near black, a faint ember deep inside
+    col = vec3(.035, .02, .02) + vec3(.6, .06, .03) * .22 * (1. - occ);
+  } else {
+    // shadows are traced in object space, like everything map() reads
+    float dif = max(dot(n, L), 0.) * shadow(p + rot * n * .006, rot * L);
+    vec3 bone = mix(vec3(.56, .48, .4), vec3(.96, .93, .86), occ);
+    col = bone * (.18 + .92 * dif);
+    col += bone * .16 * max(dot(n, normalize(vec3(.7, .1, .6))), 0.);            // fill light
+    col += vec3(1., .22, .16) * .5 * pow(clamp(1. - dot(n, -rd), 0., 1.), 3.);  // red rim from the glow behind
+    col += vec3(1.) * .28 * pow(max(dot(n, normalize(L - rd)), 0.), 30.) * occ;
+  }
   o = vec4(clamp(col, 0., 1.), 1.);
 }`
 
-function program(name: string, frag: string) {
+function program(name: string, frag: string): Prog | null {
   if (name in programs) return programs[name]
   const g = gl!
   const sh = (type: number, src: string) => {
@@ -254,23 +263,13 @@ function program(name: string, frag: string) {
   g.linkProgram(prog)
   if (!g.getProgramParameter(prog, g.LINK_STATUS)) { console.warn('3D program:', g.getProgramInfoLog(prog)); return (programs[name] = null) }
   const loc: Record<string, WebGLUniformLocation | null> = {}
-  for (const u of ['uSize', 'uColor', 'uP', 'uSeed', 'uKind', 'uAng']) loc[u] = g.getUniformLocation(prog, u)
+  for (const u of ['uMap', 'uSize', 'uTex', 'uColor', 'uDepth', 'uRot', 'uFlip', 'uMode', 'uAng']) loc[u] = g.getUniformLocation(prog, u)
   return (programs[name] = { prog, loc })
 }
 
-function rgb01(hex: string): [number, number, number] {
-  const h = hex.replace('#', '')
-  const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h.slice(0, 6), 16) || 0
-  return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]
-}
-
-/** Draw one sprite with WebGL at `scale`× its size and return it downsampled into a 2D canvas. */
-function renderGL(name: string, frag: string, w: number, h: number, set: (g: WebGL2RenderingContext, loc: Record<string, WebGLUniformLocation | null>) => void, scale = 2) {
-  const g = context()
-  if (!g) return null
-  const p = program(name, frag)
-  if (!p) return null
-  const W = Math.max(1, Math.round(w * scale)), H = Math.max(1, Math.round(h * scale))
+/** run a program over W × H in the GL canvas and copy the result into a 2D canvas of outW × outH */
+function renderGL(p: Prog, tex: WebGLTexture, W: number, H: number, set: (g: WebGL2RenderingContext, loc: Prog['loc']) => void, outW: number, outH: number) {
+  const g = gl!
   if (glCanvas.width !== W || glCanvas.height !== H) { glCanvas.width = W; glCanvas.height = H }
   g.viewport(0, 0, W, H)
   g.clearColor(0, 0, 0, 0)
@@ -279,46 +278,67 @@ function renderGL(name: string, frag: string, w: number, h: number, set: (g: Web
   g.bindBuffer(g.ARRAY_BUFFER, quad)
   g.enableVertexAttribArray(0)
   g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0)
+  g.activeTexture(g.TEXTURE0)
+  g.bindTexture(g.TEXTURE_2D, tex)
+  g.uniform1i(p.loc.uMap, 0)
   g.uniform2f(p.loc.uSize, W, H)
   set(g, p.loc)
   g.drawArrays(g.TRIANGLE_STRIP, 0, 4)
-  const out = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) })
+  const out = Object.assign(document.createElement('canvas'), { width: outW, height: outH })
   const x = out.getContext('2d')!
   x.imageSmoothingQuality = 'high'
-  x.drawImage(glCanvas, 0, 0, out.width, out.height)
+  x.drawImage(glCanvas, 0, 0, outW, outH)
   return out
 }
 
-/** A rendered sprite: `canvas` holds the shape (w × h) plus `pad` px of room on every side for its shadow. */
+/* ---------- sprites ---------- */
+
+/** A rendered sprite: `canvas` holds the art (w × h) plus `pad` px of room on every side for its shadow / glow. */
 export interface Sprite3d { canvas: HTMLCanvasElement; pad: number; w: number; h: number }
 
 const cache = new Map<string, Sprite3d | null>()
+let cachePixels = 0
+/** a budget of about 48 MB of cached sprites; the least recently used go first */
+const CACHE_PIXELS = 12_000_000
 function cached(key: string, make: () => Sprite3d | null) {
-  let s = cache.get(key)
-  if (s === undefined) {
-    if (cache.size > 400) cache.clear()
-    s = make()
-    cache.set(key, s)
+  const hit = cache.get(key)
+  if (hit !== undefined) {
+    cache.delete(key)
+    cache.set(key, hit)
+    return hit
+  }
+  const s = make()
+  cache.set(key, s)
+  if (s) cachePixels += s.canvas.width * s.canvas.height
+  while (cachePixels > CACHE_PIXELS && cache.size > 1) {
+    const [k, v] = cache.entries().next().value as [string, Sprite3d | null]
+    cache.delete(k)
+    if (v) cachePixels -= v.canvas.width * v.canvas.height
   }
   return s
 }
 
-/** add a soft shadow cast down-right (and optionally a glow), around a sprite */
-function withShadow(src: HTMLCanvasElement, unit: number, glow?: string): Sprite3d {
-  const pad = Math.ceil(unit * 0.32)
+/** sizes snap to steps of √2 (16…1024 px), so a sprite is re-rendered only when a layer really changes size */
+export const bucket = (px: number) => Math.max(16, Math.min(1024, Math.round(2 ** (Math.round(Math.log2(Math.max(1, px)) * 2) / 2))))
+
+/** a soft shadow cast down-right (and an optional glow) around a sprite */
+function decorate(src: HTMLCanvasElement, unit: number, shadow: boolean, glow?: { color: string; blur: number }): Sprite3d {
+  const pad = Math.ceil((shadow ? unit * 0.14 : 0) + (glow ? glow.blur * 2 : 0))
   const c = Object.assign(document.createElement('canvas'), { width: src.width + pad * 2, height: src.height + pad * 2 })
   const x = c.getContext('2d')!
-  x.save()
-  x.shadowColor = 'rgba(0,0,0,.5)'
-  x.shadowBlur = unit * 0.07
-  x.shadowOffsetX = unit * 0.06
-  x.shadowOffsetY = unit * 0.09
-  x.drawImage(src, pad, pad)
-  x.restore()
+  if (shadow) {
+    x.save()
+    x.shadowColor = 'rgba(0,0,0,.55)'
+    x.shadowBlur = unit * 0.04
+    x.shadowOffsetX = unit * 0.025
+    x.shadowOffsetY = unit * 0.04
+    x.drawImage(src, pad, pad)
+    x.restore()
+  }
   if (glow) {
     x.save()
-    x.shadowColor = glow
-    x.shadowBlur = unit * 0.1
+    x.shadowColor = glow.color
+    x.shadowBlur = glow.blur
     x.drawImage(src, pad, pad)
     x.restore()
   }
@@ -326,54 +346,132 @@ function withShadow(src: HTMLCanvasElement, unit: number, glow?: string): Sprite
   return { canvas: c, pad, w: src.width, h: src.height }
 }
 
-export const BLOOD_DROP = 0, BLOOD_RUN = 1, BLOOD_NECK = 2, BLOOD_SPLAT = 3, BLOOD_CLAW = 4
+/** the map's brightness channel as a grey picture with its coverage (the 2D fallback's paint), once per art */
+const greys = new WeakMap<HTMLImageElement, HTMLCanvasElement>()
+function greyOf(img: HTMLImageElement) {
+  let c = greys.get(img)
+  if (c) return c
+  c = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight })
+  const x = c.getContext('2d', { willReadFrequently: true })!
+  x.drawImage(img, 0, 0)
+  const d = x.getImageData(0, 0, c.width, c.height)
+  for (let i = 0; i < d.data.length; i += 4) {
+    // brightness, lifted a little where the art has painted highlights
+    const v = Math.min(255, d.data[i] * 1.3 + d.data[i + 1] * 0.3)
+    d.data[i] = d.data[i + 1] = d.data[i + 2] = v
+  }
+  x.putImageData(d, 0, 0)
+  greys.set(img, c)
+  return c
+}
+
+/** the art drawn flat and tinted in 2D (no WebGL): its brightness × the colour, its own coverage */
+function flat(src: HTMLImageElement, w: number, h: number, color: string, white: boolean, rot: number, flip: number) {
+  const img = greyOf(src)
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h })
+  const x = c.getContext('2d')!
+  const art = () => {
+    x.save()
+    x.translate(w / 2, h / 2)
+    x.rotate(-rot)
+    x.scale(flip, 1)
+    x.drawImage(img, -w / 2, -h / 2, w, h)
+    x.restore()
+  }
+  art()
+  x.globalCompositeOperation = 'multiply'
+  x.fillStyle = white ? '#ffffff' : color
+  x.fillRect(0, 0, w, h)
+  x.globalCompositeOperation = 'destination-in'
+  art()
+  return c
+}
+
+export interface PaintOpts {
+  color: string
+  /** claws below III: white paint instead of blood */
+  white?: boolean
+  /** variants: turned by `rot` radians (the light stays put), mirrored */
+  rot?: number
+  flip?: boolean
+  /** cast shadow (default on) */
+  shadow?: boolean
+  glow?: { color: string; blur: number }
+}
 
 /**
- * A blood shape (`kind`) rendered at w × h px in `color`, with its cast shadow.
- * `seed` varies splats and claws.
+ * Blood art lit in 3D, about w × h px (the width snaps to a size bucket; draw it scaled with
+ * drawSprite). Null while the art is still loading: the caller draws its fallback for that frame.
  */
-export function bloodSprite(kind: number, w: number, h: number, color: string, seed = 0): Sprite3d | null {
-  w = Math.max(2, Math.round(w)); h = Math.max(2, Math.round(h))
-  return cached(`b${kind}|${w}x${h}|${color}|${seed}`, () => {
-    const c = renderGL('blood', BLOOD, w, h, (g, loc) => {
-      const [r, gg, b] = rgb01(color)
-      g.uniform3f(loc.uColor, r, gg, b)
-      g.uniform1i(loc.uKind, kind)
-      g.uniform1f(loc.uSeed, seed)
-    }, w * h > 160_000 ? 1 : 2)
-    return c && withShadow(c, Math.min(w, h) * (kind === BLOOD_SPLAT ? 0.35 : kind === BLOOD_CLAW ? 1.2 : 1))
+export function paint(name: ArtName, w: number, h: number, o: PaintOpts): Sprite3d | null {
+  const img = images[name]
+  if (!img) { void ensureFxAssets(); return null }
+  const W = bucket(w), H = Math.max(8, Math.round(W * h / Math.max(1, w)))
+  const rot = Math.round((o.rot ?? 0) * 100) / 100, flip = o.flip ? -1 : 1
+  const key = `${name}|${W}x${H}|${o.white ? 'w' : o.color}|${rot}|${flip}|${o.shadow !== false ? 's' : ''}|${o.glow ? o.glow.color + o.glow.blur : ''}`
+  return cached(key, () => {
+    const g = context()
+    const p = g && program('paint', PAINT)
+    const tex = p && texture(name)
+    let c: HTMLCanvasElement
+    if (g && p && tex) {
+      const [r, gg, b] = rgb01(o.color)
+      const ss = W * H <= 262_144 ? 2 : 1 // supersample the smaller sprites
+      c = renderGL(p, tex, W * ss, H * ss, (gl2, loc) => {
+        gl2.uniform2f(loc.uTex, img.naturalWidth, img.naturalHeight)
+        gl2.uniform3f(loc.uColor, r, gg, b)
+        gl2.uniform1f(loc.uDepth, name === 'drip' ? 10 : name === 'splatter' ? 7 : 8)
+        gl2.uniform1f(loc.uRot, rot)
+        gl2.uniform1f(loc.uFlip, flip)
+        gl2.uniform1i(loc.uMode, o.white ? 1 : 0)
+      }, W, H)
+    } else c = flat(img, W, H, o.color, !!o.white, rot, flip)
+    return decorate(c, Math.min(W, H), o.shadow !== false, o.glow)
   })
 }
 
 export const SKULL_PX = 256
 
 /**
- * The skull turned `ang` radians about its vertical axis (0 = facing front), SKULL_PX square with its
- * red glow and cast shadow. Angles are rounded so a turn-in animation reuses a few dozen renders.
+ * The skull turned `ang` radians about its vertical axis (0 = facing front), SKULL_PX square with
+ * its red glow and cast shadow. Angles are rounded, so a turn-in reuses a few dozen renders.
+ * Null without WebGL or before the art has loaded (marks.ts then draws its 2D skull).
  */
 export function skullSprite3d(ang: number): HTMLCanvasElement | null {
+  if (!images.skull) { void ensureFxAssets(); return null }
   const a = Math.round(ang / 0.04) * 0.04
-  const s = cached(`skull|${a.toFixed(2)}`, () => {
-    const inner = Math.round(SKULL_PX * 0.8)
-    const c = renderGL('skull', SKULL, inner, inner, (g, loc) => g.uniform1f(loc.uAng, a))
-    if (!c) return null
+  return cached(`skull|${a.toFixed(2)}`, () => {
+    const g = context()
+    const p = g && program('skull', SKULL)
+    const tex = p && texture('skull')
+    if (!g || !p || !tex) return null
+    const inner = Math.round(SKULL_PX * 0.84)
+    const c = renderGL(p, tex, inner * 2, inner * 2, (gl2, loc) => gl2.uniform1f(loc.uAng, a), inner, inner)
     const out = Object.assign(document.createElement('canvas'), { width: SKULL_PX, height: SKULL_PX })
     const x = out.getContext('2d')!
-    const o = (SKULL_PX - inner) / 2
+    const off = (SKULL_PX - inner) / 2
     x.save()
-    x.shadowColor = 'rgba(255,32,32,.75)'
-    x.shadowBlur = 26
-    x.drawImage(c, o, o)
+    x.shadowColor = 'rgba(255,32,32,.7)'
+    x.shadowBlur = 22
+    x.drawImage(c, off, off)
     x.restore()
     x.save()
     x.shadowColor = 'rgba(0,0,0,.6)'
     x.shadowBlur = 12
     x.shadowOffsetX = 6
     x.shadowOffsetY = 9
-    x.drawImage(c, o, o)
+    x.drawImage(c, off, off)
     x.restore()
-    x.drawImage(c, o, o)
+    x.drawImage(c, off, off)
     return { canvas: out, pad: 0, w: SKULL_PX, h: SKULL_PX }
-  })
-  return s?.canvas ?? null
+  })?.canvas ?? null
 }
+
+function rgb01(hex: string): [number, number, number] {
+  const h = hex.replace('#', '')
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h.slice(0, 6), 16) || 0
+  return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]
+}
+
+/** for benchmarks: what the sprite cache holds */
+export const fxCacheStats = () => ({ sprites: cache.size, pixels: cachePixels })

@@ -1,6 +1,7 @@
 import type { Doc, Layer } from '../types'
 import { boundsOf, layerRect, type Rect } from './geometry'
 import { skullSprite3d } from './gl3d'
+import { clawsAnimating } from './fxart'
 
 /**
  * "Eliminated" marks: a marked layer (picture, frame, text) or a whole group / template turns grey
@@ -47,7 +48,8 @@ export function markProgress(key: string, on: boolean, instant: boolean): number
 export const marksAnimating = () => {
   const now = performance.now()
   for (const s of states.values()) if (now - s.at < MARK_MS) return true
-  return false
+  // the hook counter's claw marks slashing in count as marks too
+  return clawsAnimating()
 }
 
 export const docHasMarks = (doc: Doc) => doc.layers.some(l => l.dead)

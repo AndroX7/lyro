@@ -1,9 +1,7 @@
-import { BLOOD_DROP, BLOOD_NECK, BLOOD_RUN, BLOOD_SPLAT, bloodSprite, type Sprite3d } from './gl3d'
+import type { Sprite3d } from './gl3d'
 
 /**
- * Blood shared by the text and picture effects and the claw marks. With WebGL it is real 3D liquid
- * (see gl3d.ts): sprites rendered once per colour at a fixed size and scaled here, so drawing a
- * frame is a few drawImage calls. Without WebGL it falls back to the 2D-shaded version below:
+ * 2D-shaded blood, the fallback for the 3D art in gl3d.ts (while it loads, or when it cannot be read):
  * a shadow cast down-right, a body shaded as if lit from the top-left and a white glint, using only
  * gradients and plain fills.
  */
@@ -13,8 +11,6 @@ export function drawSprite(ctx: Ctx, s: Sprite3d, x: number, y: number, w: numbe
   const kx = w / s.w, ky = h / s.h
   ctx.drawImage(s.canvas, x - s.pad * kx, y - s.pad * ky, s.canvas.width * kx, s.canvas.height * ky)
 }
-
-const DROP_PX = 64
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -46,9 +42,6 @@ export const SHADOW = 'rgba(0,0,0,.38)'
 /** A glossy drop: a small sphere, stretched to `stretch` × its width when falling. */
 export function drop3d(ctx: Ctx, x: number, y: number, r: number, color: string, stretch = 1) {
   if (r <= 0.2) return
-  const st = Math.round(stretch * 4) / 4
-  const spr = bloodSprite(BLOOD_DROP, DROP_PX, DROP_PX * st, color)
-  if (spr) return drawSprite(ctx, spr, x - r, y - r * stretch, r * 2, r * 2 * stretch)
   const t = tones(color), ry = r * stretch
   ctx.fillStyle = SHADOW
   ctx.beginPath()
@@ -86,14 +79,6 @@ export function drop3d(ctx: Ctx, x: number, y: number, r: number, color: string,
  */
 export function drip3d(ctx: Ctx, x: number, y0: number, wd: number, len: number, color: string) {
   if (len <= 0.5) return
-  const neck = bloodSprite(BLOOD_NECK, 64, 64, color), run = bloodSprite(BLOOD_RUN, 32, 32, color)
-  if (neck && run) {
-    // the neck where it leaves the edge, then a round run down to the tip (the drop covers the tip)
-    const nh = Math.min(len + wd * 0.3, wd * 2.2), top = y0 - wd * 0.3
-    if (top + nh < y0 + len) drawSprite(ctx, run, x - wd * 0.33, top + nh * 0.85, wd * 0.66, y0 + len - top - nh * 0.85)
-    drawSprite(ctx, neck, x - wd * 0.65, top, wd * 1.3, nh)
-    return
-  }
   const t = tones(color)
   const trace = (dx: number, dy: number) => {
     ctx.beginPath()
@@ -138,9 +123,6 @@ let scratch: HTMLCanvasElement | null = null
  */
 export function splat3d(ctx: Ctx, x: number, y: number, r: number, color: string, rnd: (i: number) => number) {
   if (r <= 0.5) return
-  // eight shapes per colour, picked by the splat's own random value
-  const spr = bloodSprite(BLOOD_SPLAT, 192, 192, color, Math.floor(rnd(99) * 8))
-  if (spr) return drawSprite(ctx, spr, x - r * 3.75, y - r * 3.75, r * 7.5, r * 7.5)
   const t = tones(color)
   const S = Math.ceil(r * 7.5), c = S / 2
   scratch ??= document.createElement('canvas')

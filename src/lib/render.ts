@@ -8,8 +8,8 @@ import { drawSnow } from './snow'
 import { realBoldWeight } from './fontList'
 import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, marksAnimating, skullSpots } from './marks'
-import { SHADOW, drawSprite, drop3d, mixHex, tones } from './blood3d'
-import { BLOOD_CLAW, bloodSprite, type Sprite3d } from './gl3d'
+import { SHADOW, drop3d, mixHex, tones } from './blood3d'
+import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -168,18 +168,6 @@ function drawClaws(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
       side1.push([px + nx * (w / 2 + j), py + ny * (w / 2 + j)])
       side2.push([px - nx * (w / 2 - j), py - ny * (w / 2 - j)])
     }
-    // real 3D (WebGL): a blood-filled slash, ridged at the edges with a deep groove
-    const sw = Math.round(width * 1.15 / 2) * 2, sh = Math.round((t1 - t0) / 2) * 2
-    const spr = bloodSprite(BLOOD_CLAW, sw, sh, color, seed + k)
-    if (spr) {
-      if (l.stroke && l.strokeW > 0) outlineSprite(ctx, spr, cx - sw / 2, t0, sw, sh, l.strokeC, Math.max(1.5, l.strokeW * 0.6))
-      ctx.save()
-      if (l.glow && l.glowB > 0) { ctx.shadowColor = l.glowC; ctx.shadowBlur = l.glowB }
-      drawSprite(ctx, spr, cx - sw / 2, t0, sw, sh)
-      ctx.restore()
-      if (k !== 1) drop3d(ctx, bx - lean * 0.04, t1 + width * 0.6, width * (0.22 + 0.1 * hash01(seed + k * 5)), color, 1.15)
-      continue
-    }
     const outline = [...side1, ...[...side2].reverse()]
     const trace = (dx = 0, dy = 0) => {
       ctx.beginPath()
@@ -246,19 +234,23 @@ function drawClaws(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
   ctx.restore()
 }
 
-/** An outline around a 3D sprite's shape: its silhouette in `color`, stamped in a ring `w` px wide. */
-function outlineSprite(ctx: Ctx, s: Sprite3d, x: number, y: number, w: number, h: number, color: string, r: number) {
-  const sil = Object.assign(document.createElement('canvas'), { width: s.canvas.width, height: s.canvas.height })
-  const g = sil.getContext('2d')!
-  g.drawImage(s.canvas, 0, 0)
-  g.globalCompositeOperation = 'source-in'
-  g.fillStyle = color
-  g.fillRect(0, 0, sil.width, sil.height)
-  const flat = { ...s, canvas: sil }
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2
-    drawSprite(ctx, flat, x + Math.cos(a) * r, y + Math.sin(a) * r, w, h)
-  }
+/**
+ * Where a hook counter's claw marks stand: centred where the numeral is (by the text's alignment),
+ * from a little above to a little below the letters' ink, so the box and position stay the same.
+ */
+function clawBox(ctx: Ctx, l: TextLayer, W: number, H: number): ClawBox {
+  const X = layerX(l, W), Y = layerY(l, H), lines = layerLines(l), lineH = l.size * l.lh
+  ctx.save()
+  ctx.font = fontSpec(l)
+  const last = lines[lines.length - 1] || 'I'
+  const m = ctx.measureText(last)
+  const w = m.width + (nativeLetterSpacing ? 0 : l.track * [...last].length)
+  ctx.restore()
+  const cx = l.align === 'left' ? X + w / 2 : l.align === 'right' ? X + l.w - w / 2 : X + l.w / 2
+  const mid = Y + lineH * (lines.length - 0.5)
+  const up = m.actualBoundingBoxAscent || l.size * 0.36, down = m.actualBoundingBoxDescent || l.size * 0.04
+  const pad = (up + down) * 0.16
+  return { cx, top: mid - up - pad, bottom: mid + down + pad }
 }
 
 /** `src`: the asset's frame to draw (video / animation frame), default its live frame */
@@ -485,16 +477,20 @@ export function drawScene(
     if (hiddenBy(gf?.state) || hiddenBy(a)) continue
     const X = layerX(l, W), Y = layerY(l, H)
     // looping text effects (not while the typewriter is still writing the text)
-    const fx = l.kind === 'text' && hasFx(l) && (a?.chars ?? 1) >= 1
+    // hook counters: claw marks in place of the numeral, drawn from the 3D art every frame (they animate)
+    const claws = l.kind === 'text' ? clawCount(l) : 0
+    const fx = !claws && l.kind === 'text' && hasFx(l) && (a?.chars ?? 1) >= 1
     // the bitmap is used only where it gives the very same pixels: whole-pixel position, no scaling, all characters shown
-    const sprite = !fx && l.kind === 'text' && needsSprite(l) && Number.isInteger(X) && Number.isInteger(Y)
+    const sprite = !fx && !claws && l.kind === 'text' && needsSprite(l) && Number.isInteger(X) && Number.isInteger(Y)
       && (a?.chars ?? 1) >= 1 && (gf?.state?.scale ?? 1) === 1 && (a?.scale ?? 1) === 1
       ? textSprite(l, X, Y, W, H) : null
     const paint = (c: Ctx) => {
       c.save()
       if (gf?.state) applyAnim(c, gf.state, gf.box, !!sprite)
       if (a) applyAnim(c, a, { x: X, y: Y, w: l.w, h: layerHeight(l) }, !!sprite)
-      if (fx) drawFxText(c, l as TextLayer, X, Y, W, H, clock)
+      if (claws && drawHookClaws(c, l.id, claws, clawBox(c as Ctx, l as TextLayer, W, H), (l as TextLayer).clawC ?? '#a3000f', !!opts.instantMarks,
+        (l as TextLayer).glow && (l as TextLayer).glowB > 0 ? { color: (l as TextLayer).glowC, blur: (l as TextLayer).glowB } : undefined)) { /* drawn */ }
+      else if (fx) drawFxText(c, l as TextLayer, X, Y, W, H, clock)
       else if (sprite) c.drawImage(sprite.canvas, X + sprite.ox, Y + sprite.oy)
       else if (l.kind === 'image') {
         const asset = assets[l.assetId], src = opts.frames?.[l.assetId]
@@ -519,7 +515,7 @@ export function drawScene(
     const area = a || gf?.state ? { x: 0, y: 0, w: W, h: H } : { x: X - pad, y: Y - pad, w: l.w + pad * 2, h: layerHeight(l) + pad * 2 }
     // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
     const asset = l.kind === 'text' ? undefined : assets[l.assetId]
-    const still = !a && !gf?.state && !fx && !asset?.media && !hasImageFx(l)
+    const still = !a && !gf?.state && !fx && !claws && !asset?.media && !hasImageFx(l)
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
   }
   if (snow?.front) drawSnow(ctx, W, H, snow, clock)

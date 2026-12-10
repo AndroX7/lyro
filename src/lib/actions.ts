@@ -1,4 +1,5 @@
 import { emptyDoc, selectedLayer, useStore } from '../store'
+import { ensureFxAssets } from './gl3d'
 import type { Asset, CustomFont, Doc, ExportFormat, ResetMode } from '../types'
 import { groupHasAnimation, hasAnimations } from './anim'
 import { replayGroupLive } from './liveScene'
@@ -312,6 +313,7 @@ export async function renderComposite(canvas: HTMLCanvasElement) {
   canvas.width = doc.width
   canvas.height = doc.height
   await ensureFonts(doc.layers)
+  await ensureFxAssets()
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas is not available.')
   // For animated overlays this is a poster frame at the current playhead.

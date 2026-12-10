@@ -1,5 +1,6 @@
 import type { Doc, Layer, TextFx, TextLayer } from '../types'
 import { drip3d, drop3d } from './blood3d'
+import { drawDripArt } from './fxart'
 
 /**
  * Looping text effects (glow pulse, fire, blood drips, lightning, glitch…), drawn on top of the
@@ -432,6 +433,8 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
     case 'blood': {
       text()
       if (!base) return
+      // the 3D drip art: laid on the letters, running down below them
+      if (drawDripArt(ctx, { mask: base.canvas, mx: bx, my: by, key: 't' + base.key, color, p, seed })) return
       // the letters soak red towards the bottom
       ctx.save()
       ctx.globalAlpha *= 0.75

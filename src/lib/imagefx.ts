@@ -2,6 +2,7 @@ import type { Doc, FrameLayer, ImageFx, ImageLayer, Layer } from '../types'
 import { layerX, layerY } from './geometry'
 import { drawGlint, ember } from './textfx'
 import { drip3d, drop3d, splat3d } from './blood3d'
+import { drawDripArt, drawSplatArt } from './fxart'
 
 /**
  * Glow and outline around pictures and frames, plus 25 looping effects on them (glow pulse, fire,
@@ -734,6 +735,8 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       break
     }
     case 'blood': {
+      // the 3D drip art over the picture (its silhouette at halo resolution is the mask)
+      if (drawDripArt(ctx, { mask: h.sil, mx: dx, my: dy, mw: dw, mh: dh, key: `i${l.id}|${h.part}|${h.ver}|${h.cw}x${h.ch}`, color, p, seed, fit: 'picture' })) break
       layer(h.over, 0.75)
       const pts = sp.bottom
       if (!pts.length) break
@@ -776,7 +779,9 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
         const r = u * (0.05 + 0.06 * hash(i * 4.4 + cycle + seed)) * k * pop
         const sd = seed + i * 31 + cycle * 7
         ctx.globalAlpha = a0 * op * fade * 0.95
-        splat3d(ctx, hx(s.x), hy(s.y), r, color, j => hash(sd + j))
+        // the 3D splatter art, turned / mirrored per splat; the 2D splat until it has loaded
+        const rest = u * (0.05 + 0.06 * hash(i * 4.4 + cycle + seed)) * 6
+        if (!drawSplatArt(ctx, hx(s.x), hy(s.y), rest, k * pop, color, Math.floor(hash(sd + 99) * 16))) splat3d(ctx, hx(s.x), hy(s.y), r, color, j => hash(sd + j))
       }
       ctx.restore()
       break

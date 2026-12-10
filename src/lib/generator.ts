@@ -12,8 +12,8 @@ import { pickFile } from './files'
  *
  *  - generator: the bundled generator icon, a number counting down from 5 to 0
  *  - hook counter (`countMode: 'roman'`): your own picture, a Roman numeral counting up from empty
- *    through I, II to III. At III the numeral turns into three blood-red claw marks and the picture
- *    gets the eliminated look (grey, skull).
+ *    through I, II to III. It is drawn as 3D claw marks (fxart.ts): white at I and II, bloody at III,
+ *    when the picture also gets the eliminated look (grey, skull).
  */
 
 /** the bundled generator picture, shared by every generator (and uploaded once for live links) */
@@ -171,7 +171,7 @@ export async function addHookCounter() {
     n,
     `Player ${k}`,
   )
-  toast('Hook counter added (no hooks yet). +1 counts I → II → III; at III it turns into claw marks and the picture is eliminated.')
+  toast('Hook counter added (no hooks yet). Each +1 adds a claw mark; at III they turn bloody and the picture is eliminated.')
 }
 
 /* ---------- counting ---------- */
