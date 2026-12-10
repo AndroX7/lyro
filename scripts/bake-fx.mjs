@@ -7,6 +7,8 @@
  *   G = whiteness (highlights painted into the art)
  *   B = height (a dome built from the distance to the edge, plus a little of the paint's detail)
  *   A = coverage
+ * blood_drip1/2.png (splats on black / a dark checkerboard, no alpha) become gore1/2: coverage from
+ * how red a pixel is (the grey backgrounds have none), cropped to the splat.
  * claw_mark.png has a white background: it is keyed out, the marks are turned upright (principal
  * axis) and split into three single claws.
  *
@@ -100,6 +102,33 @@ const files = await page.evaluate(async srcs => {
     const img = await load(url)
     const px = pixels(img, size, size)
     res[name] = toPng(bloodMap(px, size, size, bevel), size, size)
+  }
+
+  // ---- gore splats: keyed by redness, cropped, at most 512 px
+  for (const [name, url] of [['gore1', srcs.gore1], ['gore2', srcs.gore2]]) {
+    const img = await load(url)
+    const W = img.naturalWidth, H = img.naturalHeight
+    const p = pixels(img).data
+    const keyed = new Uint8ClampedArray(W * H * 4)
+    let x0 = W, x1 = 0, y0 = H, y1 = 0
+    for (let i = 0; i < W * H; i++) {
+      const r = p[i * 4], g = p[i * 4 + 1], b = p[i * 4 + 2]
+      const a = Math.min(1, Math.max(0, (r - Math.max(g, b) - 40) / 110))
+      // the colour without the dark background mixed into its edges
+      const bg = Math.max(g, b)
+      keyed[i * 4] = a > 0.01 ? Math.min(255, bg + (r - bg) / a) : 0
+      keyed[i * 4 + 1] = g * 0.4; keyed[i * 4 + 2] = b * 0.4
+      keyed[i * 4 + 3] = a * 255
+      if (a > 0.08) { const x = i % W, y = (i / W) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) }
+    }
+    const pad = 8, cw = x1 - x0 + 1 + pad * 2, ch = y1 - y0 + 1 + pad * 2
+    const k = Math.min(1, 512 / Math.max(cw, ch))
+    const full = canvas(W, H); full.getContext('2d').putImageData(new ImageData(keyed, W, H), 0, 0)
+    const w = Math.round(cw * k), h = Math.round(ch * k)
+    const c = canvas(w, h), cx = c.getContext('2d', { willReadFrequently: true })
+    cx.imageSmoothingQuality = 'high'
+    cx.drawImage(full, x0 - pad, y0 - pad, cw, ch, 0, 0, w, h)
+    res[name] = toPng(bloodMap(cx.getImageData(0, 0, w, h), w, h, 5), w, h)
   }
 
   // ---- claws: key out the white background, stand them upright, split into three
@@ -205,7 +234,7 @@ const files = await page.evaluate(async srcs => {
     res.skull = toPng(o, S, S)
   }
   return res
-}, { splatter: src('bloody/blood_splatter.png'), claw: src('claw_mark/claw_mark.png'), skull: src('skullhead/skullhead.png') })
+}, { gore1: src('bloody/blood_drip1.png'), gore2: src('bloody/blood_drip2.png'), splatter: src('bloody/blood_splatter.png'), claw: src('claw_mark/claw_mark.png'), skull: src('skullhead/skullhead.png') })
 
 for (const [name, data] of Object.entries(files)) {
   if (name === 'clawInfo') { console.log('claws:', JSON.stringify(data)); continue }

@@ -1,4 +1,5 @@
 import type { Doc, Layer, TextFx, TextLayer } from '../types'
+import { drawGore, goreJolt } from './fxart'
 
 /**
  * Looping text effects (glow pulse, fire, blood drips, lightning, glitch…), drawn on top of the
@@ -25,6 +26,7 @@ export const TEXT_FX: FxInfo[] = [
   { fx: 'glitter', label: 'Glitter', group: 'Shine', hint: 'Dozens of tiny glints twinkling all over the letters.', color: '#ffd84a' },
   { fx: 'fire', label: 'Fire', group: 'Elements', hint: 'Flames rise from the letters, which glow with heat.', color: '#ff6a00' },
   { fx: 'blood', label: 'Blood drip', group: 'Elements', hint: 'Blood runs down from the letters and drips off.', color: '#b0001a' },
+  { fx: 'gore', label: 'Blood drip 2', group: 'Elements', hint: 'Blood splashes onto the letters with a jolt, then runs down and drips off.', color: '#a8000f' },
   { fx: 'electric', label: 'Electric', group: 'Elements', hint: 'Lightning crackles around the letters.', color: '#5ad7ff' },
   { fx: 'rainbow', label: 'Rainbow', group: 'Colour', hint: 'A rainbow flows through the letters.' },
   { fx: 'flow', label: 'Colour flow', group: 'Colour', hint: 'Your colour and the effect colour flow through the letters.', color: '#ff3df0' },
@@ -482,6 +484,15 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
         ctx.fill()
       }
       ctx.restore()
+      return
+    }
+    case 'gore': {
+      // blood drip 2: the letters jolt as a splash hits them; the splash itself stays where it landed
+      const j = goreJolt(clock, speed, seed, size)
+      text(1, 1, j.dx, j.dy)
+      if (!base) return
+      const sp = edges(base)
+      drawGore(ctx, { mask: base.canvas, mx: bx, my: by, edge: sp.edge, bottom: sp.bottom, key: 't' + base.key, unit: size, color, clock, speed, seed })
       return
     }
     case 'electric': {

@@ -134,7 +134,7 @@ export const SECTIONS: Section[] = [
       <ul className="ticks">
         <li><b>Glow</b>: Pulse (swells up, then fades out) and Neon flicker. Picking one turns the glow on.</li>
         <li><b>Shine</b>: Diamond shine (a glint sweeps across, sparkles twinkle) and Glitter.</li>
-        <li><b>Elements</b>: Fire (flames rise from the letters), Blood drip (blood runs down and drips off) and Electric (lightning crackles around).</li>
+        <li><b>Elements</b>: Fire (flames rise from the letters), Blood drip (blood runs down and drips off), Blood drip 2 (a splash of blood hits with a jolt, then runs down and drips off) and Electric (lightning crackles around).</li>
         <li><b>Colour</b>: Rainbow, Colour flow, Hologram and Neon chase (light runs around the outline).</li>
         <li><b>Motion</b>: Wave, Shake, Heartbeat and Glitch.</li>
       </ul>
@@ -264,7 +264,7 @@ export const SECTIONS: Section[] = [
       <div className="fix-grid">
         <div className="fix reveal"><b>Glow</b><span>Glow pulse, Neon flicker, Rainbow glow</span></div>
         <div className="fix reveal"><b>Shine</b><span>Diamond shine, Glitter, Prism, Scanner</span></div>
-        <div className="fix reveal"><b>Elements</b><span>Burning, Burned, Blood drip, Blood splatter, Electric, Frozen, Toxic, Smoke</span></div>
+        <div className="fix reveal"><b>Elements</b><span>Burning, Burned, Blood drip, Blood drip 2, Blood splatter, Electric, Frozen, Toxic, Smoke</span></div>
         <div className="fix reveal"><b>Magic</b><span>Holy light, Dark aura, Shockwave</span></div>
         <div className="fix reveal"><b>Motion</b><span>Heartbeat, Float, Shake, Swing, Coin spin, Bounce, Glitch</span></div>
       </div>

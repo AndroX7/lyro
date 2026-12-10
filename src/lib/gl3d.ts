@@ -1,4 +1,6 @@
 import splatterUrl from '../assets/fx/splatter.png'
+import gore1Url from '../assets/fx/gore1.png'
+import gore2Url from '../assets/fx/gore2.png'
 import claw1Url from '../assets/fx/claw1.png'
 import claw2Url from '../assets/fx/claw2.png'
 import claw3Url from '../assets/fx/claw3.png'
@@ -24,9 +26,9 @@ import skullUrl from '../assets/fx/skull.png'
  * until it has loaded, callers draw the 2D fallbacks in blood3d.ts / marks.ts.
  */
 
-export type ArtName = 'splatter' | 'claw1' | 'claw2' | 'claw3'
+export type ArtName = 'splatter' | 'gore1' | 'gore2' | 'claw1' | 'claw2' | 'claw3'
 type Asset = ArtName | 'skull'
-const URLS: Record<Asset, string> = { splatter: splatterUrl, claw1: claw1Url, claw2: claw2Url, claw3: claw3Url, skull: skullUrl }
+const URLS: Record<Asset, string> = { splatter: splatterUrl, gore1: gore1Url, gore2: gore2Url, claw1: claw1Url, claw2: claw2Url, claw3: claw3Url, skull: skullUrl }
 
 /* ---------- loading the art ---------- */
 
@@ -419,7 +421,7 @@ export function paint(name: ArtName, w: number, h: number, o: PaintOpts): Sprite
       c = renderGL(p, tex, W * ss, H * ss, (gl2, loc) => {
         gl2.uniform2f(loc.uTex, img.naturalWidth, img.naturalHeight)
         gl2.uniform3f(loc.uColor, r, gg, b)
-        gl2.uniform1f(loc.uDepth, name === 'splatter' ? 7 : 8)
+        gl2.uniform1f(loc.uDepth, name === 'claw1' || name === 'claw2' || name === 'claw3' ? 8 : 7)
         gl2.uniform1f(loc.uRot, rot)
         gl2.uniform1f(loc.uFlip, flip)
         gl2.uniform1i(loc.uMode, o.white ? 1 : 0)

@@ -2,7 +2,7 @@ import type { Doc, FrameLayer, ImageFx, ImageLayer, Layer } from '../types'
 import { layerX, layerY } from './geometry'
 import { drawGlint, ember } from './textfx'
 import { splat3d } from './blood3d'
-import { drawSplatArt } from './fxart'
+import { drawGore, drawSplatArt, goreJolt } from './fxart'
 
 /**
  * Glow and outline around pictures and frames, plus 25 looping effects on them (glow pulse, fire,
@@ -52,6 +52,7 @@ export const IMAGE_FX: ImageFxInfo[] = [
   { fx: 'burning', label: 'Burning', group: 'Elements', hint: 'Flames rise from the picture, which glows with heat.', color: '#ff6a00', aura: true, spots: true, reach: 0.6 },
   { fx: 'burned', label: 'Burned', group: 'Elements', hint: 'Charred and smouldering: embers crackle and smoke drifts up.', color: '#ff5a1f', aura: true, spots: true, reach: 0.8 },
   { fx: 'blood', label: 'Blood drip', group: 'Elements', hint: 'Soaked in blood that runs down and drips off.', color: '#b0001a', spots: true, reach: 0.9 },
+  { fx: 'gore', label: 'Blood drip 2', group: 'Elements', hint: 'Blood splashes onto the picture with a jolt, then runs down and drips off.', color: '#a8000f', spots: true, reach: 1 },
   { fx: 'splatter', label: 'Blood splatter', group: 'Elements', hint: 'Blood splats hit the picture, then fade away.', color: '#a3000f', spots: true, reach: 0.25 },
   { fx: 'electric', label: 'Electric', group: 'Elements', hint: 'Lightning crackles around the picture.', color: '#5ad7ff', aura: true, spots: true, reach: 0.45 },
   { fx: 'frost', label: 'Frozen', group: 'Elements', hint: 'Iced over: frosty tint, a cold glow and twinkling ice.', color: '#9fe8ff', aura: true, spots: true, reach: 0.1 },
@@ -472,6 +473,13 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       ty = Math.round((hash(tick * 2.3 + seed) - 0.5) * 2 * amp)
       break
     }
+    case 'gore': {
+      // blood drip 2: the picture jolts as a splash hits it (whole pixels, so it is never resampled)
+      const j = goreJolt(clock, speed, seed, u)
+      tx = Math.round(j.dx)
+      ty = Math.round(j.dy)
+      break
+    }
     case 'swing': rot = Math.sin(p * TAU) * 0.2; py = Y; break
     case 'spin': {
       // never exactly edge-on (a zero scale would make the picture vanish for a frame)
@@ -778,6 +786,10 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
         ctx.fill()
       }
       ctx.restore()
+      break
+    }
+    case 'gore': {
+      drawGore(ctx, { mask: h.sil, sw: h.cw, sh: h.ch, mx: dx, my: dy, mw: dw, mh: dh, edge: sp.edge, bottom: sp.bottom, key: `i${l.id}|${h.part}|${h.ver}|${h.cw}x${h.ch}`, unit: u * 0.5, color, clock, speed, seed })
       break
     }
     case 'splatter': {

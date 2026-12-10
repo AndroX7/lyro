@@ -5,12 +5,12 @@ export type ExportFormat = 'png' | 'gif' | 'mp4'
 export type ResetMode = 'keep-overlay' | 'blank'
 
 /** looping text effect (see lib/textfx.ts) */
-export type TextFx = 'none' | 'pulse' | 'flicker' | 'shine' | 'glitter' | 'fire' | 'blood' | 'electric'
+export type TextFx = 'none' | 'pulse' | 'flicker' | 'shine' | 'glitter' | 'fire' | 'blood' | 'gore' | 'electric'
   | 'rainbow' | 'flow' | 'hologram' | 'chase' | 'wave' | 'shake' | 'heartbeat' | 'glitch'
 
 /** looping effect on a picture / frame's glow and outline (see lib/imagefx.ts) */
 export type ImageFx = 'none' | 'pulse' | 'flicker' | 'rainbow' | 'shine' | 'glitter' | 'prism' | 'scan'
-  | 'burning' | 'burned' | 'blood' | 'splatter' | 'electric' | 'frost' | 'toxic' | 'smoke'
+  | 'burning' | 'burned' | 'blood' | 'gore' | 'splatter' | 'electric' | 'frost' | 'toxic' | 'smoke'
   | 'holy' | 'shadow' | 'ripple' | 'heartbeat' | 'float' | 'shake' | 'swing' | 'spin' | 'bounce' | 'glitch'
 
 /** Glow and outline around a picture or frame, following its shape (transparent parts included). */

@@ -1,8 +1,8 @@
 import { artImage, paint, type ArtName, type Sprite3d } from './gl3d'
-import { drawSprite } from './blood3d'
+import { drawSprite, drop3d } from './blood3d'
 
 /**
- * The 3D blood art in motion: splats and the hook
+ * The 3D blood art in motion: blood drip 2 (splash, run, drip), splats and the hook
  * counter's claw marks. Sprites come lit from gl3d.ts and are cached; per frame this only decides
  * what part of them to show (a few drawImage calls), as a pure function of the clock, so exports
  * and OBS match the editor.
@@ -11,6 +11,175 @@ import { drawSprite } from './blood3d'
 type Ctx = CanvasRenderingContext2D
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const easeOut = (t: number) => 1 - (1 - t) ** 3
+
+/* ---------- blood drip 2: splash, run, drip ---------- */
+
+/*
+ * A splash of blood (one of the two splat artworks, 32 turned / mirrored variants) hits the letters
+ * or picture: it pops in with a jolt of the layer and a spray of droplets flying out and falling.
+ * It sits thick on the letters and leaves only a faint trace where it missed them, so the text stays readable. Blood
+ * then runs down off the bottom edges under it, faster as gravity takes it, a bead at each tip.
+ * After a while it soaks away while the next splash hits somewhere else; two can be on at once.
+ *
+ * Timeline of one splash, in loops of `speed` seconds since it hit (`age`, 0..2):
+ *   0 → .05 pop (with overshoot) and jolt · 0 → .35 spray · .1 → 1 runs grow · 1.1 → 1.9 soak away
+ */
+
+const hash = (n: number) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v) }
+
+interface Pt { x: number; y: number }
+
+/** bounds of the ink, from its edge points (kept with the look) */
+const boundsCache = new WeakMap<Pt[], { x0: number; y0: number; x1: number; y1: number }>()
+function boundsOf(pts: Pt[]) {
+  let b = boundsCache.get(pts)
+  if (!b) {
+    b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }
+    for (const p of pts) { b.x0 = Math.min(b.x0, p.x); b.y0 = Math.min(b.y0, p.y); b.x1 = Math.max(b.x1, p.x); b.y1 = Math.max(b.y1, p.y) }
+    boundsCache.set(pts, b)
+  }
+  return b
+}
+
+export interface GoreOpts {
+  /** the letters / picture as a bitmap: its top-left sw × sh px (default all of it) drawn at mx, my, mw × mh */
+  mask: HTMLCanvasElement
+  sw?: number
+  sh?: number
+  mx: number
+  my: number
+  mw?: number
+  mh?: number
+  /** the ink's edge and bottom-edge points, in the mask's own pixels */
+  edge: Pt[]
+  bottom: Pt[]
+  /** changes whenever the mask's look changes */
+  key: string
+  /** the size things scale with: the font size, or about half a picture's smaller side */
+  unit: number
+  color: string
+  clock: number
+  speed: number
+  seed: number
+}
+
+/** where splash `n` lands and what it looks like */
+function splash(o: GoreOpts, n: number, k: number) {
+  const b = boundsOf(o.edge)
+  const h = (i: number) => hash(n * 7.31 + i * 1.97 + o.seed * 0.013)
+  const w = b.x1 - b.x0, ht = b.y1 - b.y0
+  return {
+    art: (h(1) < 0.5 ? 'gore1' : 'gore2') as ArtName,
+    variant: Math.floor(h(2) * 16),
+    cx: o.mx + (b.x0 + w * (0.12 + 0.76 * h(3))) * k,
+    cy: o.my + (b.y0 + ht * (0.2 + 0.4 * h(4))) * k,
+    size: o.unit * (1.5 + 0.9 * h(5)),
+    h,
+  }
+}
+
+/** the splash laid thick on the ink and thinner where it missed (cached per splash) */
+const splashes = new Map<string, { c: HTMLCanvasElement; ox: number; oy: number }>()
+function splashLayer(o: GoreOpts, n: number, s: ReturnType<typeof splash>, mw: number, mh: number) {
+  const key = `${o.key}|${n}|${o.color}|${Math.round(o.mx)},${Math.round(o.my)}|${Math.round(o.unit)}`
+  let hit = splashes.get(key)
+  if (hit) return hit
+  const v = s.variant
+  const spr = paint(s.art, s.size, s.size, { color: o.color, rot: (v % 8) * Math.PI / 4, flip: v >= 8 })
+  if (!spr) return null
+  const pad = Math.ceil(spr.pad * s.size / spr.w)
+  const W = Math.ceil(s.size) + pad * 2
+  const ox = s.cx - s.size / 2 - pad, oy = s.cy - s.size / 2 - pad
+  const c = Object.assign(document.createElement('canvas'), { width: W, height: W })
+  const x = c.getContext('2d')!
+  drawSprite(x, spr, pad, pad, s.size, s.size)
+  // keep: all of it on the ink, a faint trace where it missed
+  const keep = Object.assign(document.createElement('canvas'), { width: W, height: W })
+  const kx = keep.getContext('2d')!
+  kx.fillStyle = 'rgba(0,0,0,.22)'
+  kx.fillRect(0, 0, W, W)
+  kx.drawImage(o.mask, 0, 0, o.sw ?? o.mask.width, o.sh ?? o.mask.height, o.mx - ox, o.my - oy, mw, mh)
+  x.globalCompositeOperation = 'destination-in'
+  x.drawImage(keep, 0, 0)
+  hit = { c, ox, oy }
+  if (splashes.size > 12) splashes.delete(splashes.keys().next().value!)
+  splashes.set(key, hit)
+  return hit
+}
+
+/** The layer's jolt when a splash hits (add it to where the letters / picture are drawn). */
+export function goreJolt(clock: number, speed: number, seed: number, unit: number) {
+  const pos = clock / speed + seed / 1000, n = Math.floor(pos), a = pos - n
+  const t = a * speed // seconds since the hit
+  if (t > 0.18) return { dx: 0, dy: 0 }
+  const amp = unit * 0.05 * (1 - t / 0.18) ** 2
+  const dir = hash(n * 3.7 + seed) * Math.PI * 2
+  const wob = Math.cos(t * 70)
+  return { dx: Math.cos(dir) * amp * wob, dy: (Math.sin(dir) * 0.5 + 0.5) * amp * wob }
+}
+
+/** Blood drip 2 (see above). False while the art is not loaded yet (the caller just draws the ink). */
+export function drawGore(ctx: Ctx, o: GoreOpts): boolean {
+  if (!o.edge.length) return true
+  const sw = o.sw ?? o.mask.width, sh = o.sh ?? o.mask.height
+  const mw = o.mw ?? sw, mh = o.mh ?? sh
+  const k = mw / sw
+  const pos = o.clock / o.speed + o.seed / 1000
+  const a0 = ctx.globalAlpha
+  const u = o.unit
+  for (const n of [Math.floor(pos) - 1, Math.floor(pos)]) {
+    const age = pos - n // 0..2
+    const s = splash(o, n, k)
+    const layer = splashLayer(o, n, s, mw, mh)
+    if (!layer) return false
+    const fade = age < 1.1 ? 1 : Math.max(0, 1 - (age - 1.1) / 0.8)
+    if (fade <= 0) continue
+
+    // the splash: pops in with a little overshoot
+    const t = clamp01(age / 0.05)
+    const pop = easeOut(t) * (1 + 0.16 * Math.sin(Math.PI * t))
+    if (pop > 0.01) {
+      ctx.globalAlpha = a0 * fade
+      const W = layer.c.width
+      ctx.drawImage(layer.c, s.cx - (s.cx - layer.ox) * pop, s.cy - (s.cy - layer.oy) * pop, W * pop, W * pop)
+    }
+
+    // runs off the bottom edges under the splash
+    const g = clamp01((age - 0.1) / 0.9)
+    if (g > 0) {
+      const under = o.bottom.filter(p => Math.abs(o.mx + p.x * k - s.cx) < s.size * 0.3 && o.my + p.y * k > s.cy - s.size * 0.1)
+      const runs = Math.min(4, under.length)
+      for (let i = 0; i < runs; i++) {
+        const p = under[Math.floor((i + 0.5) / runs * under.length)]
+        const x = o.mx + p.x * k, y = o.my + p.y * k
+        const width = u * (0.035 + 0.03 * s.h(10 + i))
+        const delay = 0.25 * s.h(20 + i)
+        const gi = clamp01((g - delay) / (1 - delay))
+        const len = u * (0.45 + 0.9 * s.h(30 + i)) * gi ** 1.7 // slow, then gravity takes it
+        if (len < 1) continue
+        ctx.globalAlpha = a0 * fade
+        // a lit streak: the middle of the splash art stretched down
+        const spr = paint(s.art, s.size, s.size, { color: o.color, rot: (s.variant % 8) * Math.PI / 4, flip: s.variant >= 8 })
+        if (spr) ctx.drawImage(spr.canvas, spr.pad + spr.w * 0.48, spr.pad + spr.h * 0.42, spr.w * 0.04, spr.h * 0.16, x - width / 2, y - width * 0.5, width, len + width * 0.5)
+        drop3d(ctx, x, y + len, width * (0.55 + 0.25 * gi), o.color, 1.2)
+      }
+    }
+
+    // the spray: droplets thrown out, falling
+    const st = age * o.speed // seconds
+    if (st < 0.6) {
+      ctx.globalAlpha = a0 * (1 - st / 0.6)
+      for (let i = 0; i < 18; i++) {
+        const ang = -Math.PI * (0.05 + 0.9 * s.h(40 + i)) // mostly upwards and sideways
+        const v = u * (2 + 3.5 * s.h(60 + i))
+        const x = s.cx + Math.cos(ang) * v * st, y = s.cy + Math.sin(ang) * v * st + 0.5 * u * 14 * st * st
+        drop3d(ctx, x, y, u * (0.02 + 0.04 * s.h(80 + i)), o.color, 1 + Math.min(0.6, st * 2))
+      }
+    }
+  }
+  ctx.globalAlpha = a0
+  return true
+}
 
 /* ---------- blood splatter ---------- */
 
