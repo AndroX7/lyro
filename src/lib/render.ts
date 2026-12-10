@@ -8,6 +8,7 @@ import { drawSnow } from './snow'
 import { realBoldWeight } from './fontList'
 import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, marksAnimating, skullSpots } from './marks'
+import { SHADOW, drop3d, mixHex, tones } from './blood3d'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -166,39 +167,68 @@ function drawClaws(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
       side1.push([px + nx * (w / 2 + j), py + ny * (w / 2 + j)])
       side2.push([px - nx * (w / 2 - j), py - ny * (w / 2 - j)])
     }
-    ctx.beginPath()
-    ;[...side1, ...side2.reverse()].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
-    ctx.closePath()
-    const g = ctx.createLinearGradient(0, t0, 0, t1)
-    g.addColorStop(0, color)
-    g.addColorStop(0.65, color)
-    g.addColorStop(1, '#3e0005')
+    const outline = [...side1, ...[...side2].reverse()]
+    const trace = (dx = 0, dy = 0) => {
+      ctx.beginPath()
+      outline.forEach(([x, y], i) => (i ? ctx.lineTo(x + dx, y + dy) : ctx.moveTo(x + dx, y + dy)))
+      ctx.closePath()
+    }
+    const tone = tones(color)
+    // semi-3D: a gouge cut into the surface, lit from the top-left. Shadow cast down-right first…
+    ctx.fillStyle = SHADOW
+    trace(width * 0.16, width * 0.2)
+    ctx.fill()
+    trace()
     ctx.lineWidth = l.stroke ? Math.max(1.5, l.strokeW * 1.2) : Math.max(1.5, width * 0.18)
     ctx.strokeStyle = l.stroke ? l.strokeC : 'rgba(0,0,0,.6)'
     ctx.stroke()
+    // …then the cut itself: its left wall in shadow, the right wall catching the light
+    const g = ctx.createLinearGradient(cx - width / 2, 0, cx + width / 2, 0)
+    g.addColorStop(0, tone.deep)
+    g.addColorStop(0.35, tone.dark)
+    g.addColorStop(0.62, color)
+    g.addColorStop(0.85, tone.lit)
+    g.addColorStop(1, tone.dark)
     ctx.save()
     if (l.glow && l.glowB > 0) { ctx.shadowColor = l.glowC; ctx.shadowBlur = l.glowB }
     ctx.fillStyle = g
     ctx.fill()
     ctx.restore()
-    // dark groove down the middle of the scratch
+    // darker towards the tip, where the cut is deepest
+    const v = ctx.createLinearGradient(0, t0, 0, t1)
+    v.addColorStop(0, 'rgba(20,0,2,.35)')
+    v.addColorStop(0.45, 'rgba(20,0,2,0)')
+    v.addColorStop(0.75, 'rgba(20,0,2,0)')
+    v.addColorStop(1, 'rgba(20,0,2,.6)')
+    ctx.fillStyle = v
+    ctx.fill()
+    // the deep groove, a little left of centre, and the lit lip along the right edge
     ctx.save()
-    ctx.globalAlpha *= 0.45
-    ctx.strokeStyle = '#2a0003'
-    ctx.lineWidth = Math.max(1, width * 0.14)
+    ctx.lineCap = 'round'
+    ctx.globalAlpha *= 0.75
+    ctx.strokeStyle = tone.deep
+    ctx.lineWidth = Math.max(1, width * 0.16)
     ctx.beginPath()
-    ctx.moveTo(ax + (bx - ax) * 0.15, t0 + (t1 - t0) * 0.15)
-    ctx.lineTo(ax + (bx - ax) * 0.78, t0 + (t1 - t0) * 0.78)
+    ctx.moveTo(ax + (bx - ax) * 0.15 - width * 0.08, t0 + (t1 - t0) * 0.15)
+    ctx.lineTo(ax + (bx - ax) * 0.8 - width * 0.05, t0 + (t1 - t0) * 0.8)
+    ctx.stroke()
+    ctx.globalAlpha = 0.7
+    ctx.strokeStyle = mixHex(tone.lit, '#ffffff', 0.35)
+    ctx.lineWidth = Math.max(0.8, width * 0.07)
+    ctx.beginPath()
+    side1.slice(2, -3).forEach(([x, y], i) => (i ? ctx.lineTo(x - width * 0.06, y) : ctx.moveTo(x - width * 0.06, y)))
+    ctx.stroke()
+    // a wet glint high on the cut
+    ctx.globalAlpha = 0.55
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = Math.max(0.8, width * 0.08)
+    ctx.beginPath()
+    ctx.moveTo(cx + width * 0.12, t0 + tall * 0.18)
+    ctx.lineTo(cx + width * 0.1, t0 + tall * 0.36)
     ctx.stroke()
     ctx.restore()
-    // a drop under two of the claws
-    if (k !== 1) {
-      const r = width * (0.22 + 0.1 * hash01(seed + k * 5))
-      ctx.beginPath()
-      ctx.arc(bx - lean * 0.04, t1 + r * 2.2, r, 0, Math.PI * 2)
-      ctx.fillStyle = '#7a0009'
-      ctx.fill()
-    }
+    // a glossy drop under two of the claws
+    if (k !== 1) drop3d(ctx, bx - lean * 0.04, t1 + width * 0.6, width * (0.22 + 0.1 * hash01(seed + k * 5)), color, 1.15)
   }
   ctx.restore()
 }

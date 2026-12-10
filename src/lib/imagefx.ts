@@ -1,6 +1,7 @@
 import type { Doc, FrameLayer, ImageFx, ImageLayer, Layer } from '../types'
 import { layerX, layerY } from './geometry'
 import { drawGlint, ember } from './textfx'
+import { drip3d, drop3d, splat3d } from './blood3d'
 
 /**
  * Glow and outline around pictures and frames, plus 25 looping effects on them (glow pulse, fire,
@@ -737,7 +738,6 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       const pts = sp.bottom
       if (!pts.length) break
       const k = clamp(Math.round(l.w / (u * 0.22)), 3, 12)
-      const dark = mix(color, '#000000', 0.35), shine = mix(color, '#ffffff', 0.45)
       const size = u * 0.35
       ctx.save()
       for (let i = 0; i < k; i++) {
@@ -752,25 +752,11 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
         const len = maxLen * grow
         const x = hx(s.x), y0 = hy(s.y) - wd * 0.6
         ctx.globalAlpha = a0 * op * (1 - fall * 0.5)
-        ctx.fillStyle = dark
-        ctx.beginPath()
-        ctx.moveTo(x - wd * 0.6, y0)
-        ctx.quadraticCurveTo(x - wd * 0.25, y0 + len * 0.5, x - wd * 0.28, y0 + len)
-        ctx.lineTo(x + wd * 0.28, y0 + len)
-        ctx.quadraticCurveTo(x + wd * 0.25, y0 + len * 0.5, x + wd * 0.6, y0)
-        ctx.fill()
+        drip3d(ctx, x, y0, wd, len, color)
         const r = wd * (0.45 + 0.35 * grow) * (1 - fall * 0.3)
         const ddy = y0 + len + fall * fall * size * 1.6
         ctx.globalAlpha = a0 * op * (1 - fall)
-        ctx.fillStyle = color
-        ctx.beginPath()
-        ctx.arc(x, ddy, r, 0, TAU)
-        ctx.fill()
-        ctx.fillStyle = shine
-        ctx.globalAlpha = a0 * op * (1 - fall) * 0.5
-        ctx.beginPath()
-        ctx.arc(x - r * 0.35, ddy - r * 0.35, r * 0.25, 0, TAU)
-        ctx.fill()
+        drop3d(ctx, x, ddy, r, color, 1 + fall * 0.5)
       }
       ctx.restore()
       break
@@ -778,7 +764,6 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
     case 'splatter': {
       const pts = sp.inside.length > 4 ? sp.inside : sp.edge
       if (!pts.length) break
-      const dark = mix(color, '#000000', 0.4), shine = mix(color, '#ffffff', 0.35)
       ctx.save()
       for (let i = 0; i < 6; i++) {
         // each splat hits at its own moment of the cycle, stays, and fades out at the cycle's end
@@ -788,40 +773,10 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
         const pop = 1 + 0.25 * Math.sin(Math.PI * k) * (1 - k)
         const fade = p > 0.85 ? 1 - (p - 0.85) / 0.15 : 1
         const s = pts[Math.floor(hash(i * 9.3 + cycle * 3.1 + seed) * pts.length)]
-        const x = hx(s.x), y = hy(s.y)
         const r = u * (0.05 + 0.06 * hash(i * 4.4 + cycle + seed)) * k * pop
         const sd = seed + i * 31 + cycle * 7
         ctx.globalAlpha = a0 * op * fade * 0.95
-        ctx.fillStyle = dark
-        ctx.beginPath()
-        ctx.arc(x, y, r * 1.08, 0, TAU)
-        ctx.fill()
-        ctx.fillStyle = color
-        ctx.beginPath()
-        ctx.arc(x, y, r, 0, TAU)
-        for (let j = 0; j < 9; j++) {
-          // satellite drops flung outwards
-          const a = hash(sd + j * 1.9) * TAU, dist = r * (1.2 + 1.6 * hash(sd + j * 2.3)), rr = r * (0.12 + 0.28 * hash(sd + j * 3.1))
-          ctx.moveTo(x + Math.cos(a) * dist + rr, y + Math.sin(a) * dist)
-          ctx.arc(x + Math.cos(a) * dist, y + Math.sin(a) * dist, rr, 0, TAU)
-        }
-        ctx.fill()
-        // and a few streaks
-        ctx.strokeStyle = color
-        ctx.lineCap = 'round'
-        ctx.lineWidth = Math.max(1, r * 0.22)
-        ctx.beginPath()
-        for (let j = 0; j < 3; j++) {
-          const a = hash(sd + j * 5.7) * TAU, far = r * (1.8 + hash(sd + j) * 1.4)
-          ctx.moveTo(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8)
-          ctx.lineTo(x + Math.cos(a) * far, y + Math.sin(a) * far)
-        }
-        ctx.stroke()
-        ctx.globalAlpha = a0 * op * fade * 0.45
-        ctx.fillStyle = shine
-        ctx.beginPath()
-        ctx.arc(x - r * 0.3, y - r * 0.35, r * 0.28, 0, TAU)
-        ctx.fill()
+        splat3d(ctx, hx(s.x), hy(s.y), r, color, j => hash(sd + j))
       }
       ctx.restore()
       break

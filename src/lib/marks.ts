@@ -81,56 +81,186 @@ export function skullSpots(doc: Doc): SkullSpot[] {
 /* ---------- drawing ---------- */
 
 let skull: HTMLCanvasElement | null = null
+let skullDark: HTMLCanvasElement | null = null
 
-/** the skull, drawn once at 256 px with its glow (vector, so it looks the same on every OS, unlike an emoji) */
+/** the skull in black (same shape), laid over it while it is turned edge-on */
+function skullShade() {
+  if (skullDark) return skullDark
+  skullDark = Object.assign(document.createElement('canvas'), { width: 256, height: 256 })
+  const x = skullDark.getContext('2d')!
+  x.drawImage(skullSprite(), 0, 0)
+  x.globalCompositeOperation = 'source-in'
+  x.fillStyle = '#000'
+  x.fillRect(0, 0, 256, 256)
+  return skullDark
+}
+
+/**
+ * The skull, drawn once at 256 px (vector, so it looks the same on every OS, unlike an emoji).
+ * Semi-3D: bone shaded as if lit from the top-left (a rounded cranium, cheekbones, a shadow under the
+ * cranium onto the jaw), sockets with depth, teeth shaded one by one, a cast shadow and the red glow.
+ * Being drawn once, it can afford shadowBlur.
+ */
 function skullSprite() {
   if (skull) return skull
   skull = Object.assign(document.createElement('canvas'), { width: 256, height: 256 })
   const x = skull.getContext('2d')!
-  const shape = () => {
+  const shape = (dx = 0, dy = 0) => {
     x.beginPath()
-    x.ellipse(128, 108, 84, 80, 0, 0, Math.PI * 2)
-    x.roundRect(80, 136, 96, 76, 20)
+    x.ellipse(128 + dx, 106 + dy, 82, 78, 0, 0, Math.PI * 2)
+    x.roundRect(82 + dx, 134 + dy, 92, 76, 20)
   }
-  // dark-red glow behind, then the bone shape with an outline
+  const eye = (cx: number, tilt: number) => { x.beginPath(); x.ellipse(cx, 114, 23, 26, tilt, 0, Math.PI * 2) }
+
+  // red glow behind, and a soft shadow cast down-right
   x.save()
   x.shadowColor = 'rgba(255,32,32,.75)'
   x.shadowBlur = 26
-  x.fillStyle = '#f3efe6'
+  x.fillStyle = '#3a0a0a'
   shape()
   x.fill()
   x.restore()
-  x.lineWidth = 7
+  x.save()
+  x.shadowColor = 'rgba(0,0,0,.6)'
+  x.shadowBlur = 12
+  x.shadowOffsetX = 6
+  x.shadowOffsetY = 9
+  x.fillStyle = '#000'
+  shape()
+  x.fill()
+  x.restore()
+
+  // the bone: lit top-left, falling off to a warm grey at the far side
+  const bone = x.createRadialGradient(96, 62, 6, 128, 120, 150)
+  bone.addColorStop(0, '#fffdf6')
+  bone.addColorStop(0.35, '#efe8d8')
+  bone.addColorStop(0.7, '#c9bfa9')
+  bone.addColorStop(1, '#8f846f')
+  x.fillStyle = bone
+  shape()
+  x.fill()
+  // shading painted onto the bone only
+  x.save()
+  shape()
+  x.clip()
+  // the jaw sits back under the cranium
+  const jaw = x.createLinearGradient(0, 138, 0, 212)
+  jaw.addColorStop(0, 'rgba(60,45,30,.55)')
+  jaw.addColorStop(0.25, 'rgba(60,45,30,.12)')
+  jaw.addColorStop(1, 'rgba(60,45,30,.35)')
+  x.fillStyle = jaw
+  x.fillRect(70, 134, 120, 80)
+  // the far (right) side turns away from the light
+  const side = x.createLinearGradient(130, 0, 214, 0)
+  side.addColorStop(0, 'rgba(70,55,40,0)')
+  side.addColorStop(1, 'rgba(70,55,40,.45)')
+  x.fillStyle = side
+  x.fillRect(130, 20, 90, 200)
+  // temples and cheekbones
+  for (const [cx, cy, r, a] of [[62, 120, 26, 0.28], [194, 120, 26, 0.4], [96, 150, 16, 0.18], [160, 150, 16, 0.25]] as const) {
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r)
+    g.addColorStop(0, `rgba(70,55,40,${a})`)
+    g.addColorStop(1, 'rgba(70,55,40,0)')
+    x.fillStyle = g
+    x.fillRect(cx - r, cy - r, r * 2, r * 2)
+  }
+  // a broad soft highlight on the dome (a gradient: Safari has no ctx.filter)
+  x.save()
+  x.translate(98, 64)
+  x.rotate(-0.5)
+  x.scale(1, 0.55)
+  const hl = x.createRadialGradient(0, 0, 0, 0, 0, 40)
+  hl.addColorStop(0, 'rgba(255,255,255,.6)')
+  hl.addColorStop(1, 'rgba(255,255,255,0)')
+  x.fillStyle = hl
+  x.fillRect(-40, -40, 80, 80)
+  x.restore()
+  x.restore()
+
+  x.lineWidth = 6
   x.strokeStyle = '#141414'
   shape()
   x.stroke()
-  x.fillStyle = '#f3efe6'
-  shape()
-  x.fill()
-  x.fillStyle = '#121212'
-  // eye sockets, nose, teeth
-  x.beginPath(); x.ellipse(94, 116, 24, 27, 0.15, 0, Math.PI * 2); x.fill()
-  x.beginPath(); x.ellipse(162, 116, 24, 27, -0.15, 0, Math.PI * 2); x.fill()
+
+  // eye sockets: a lit lower rim, darkness inside, deepest at the top where the brow overhangs
+  for (const [cx, tilt] of [[94, 0.15], [162, -0.15]] as const) {
+    x.save()
+    x.translate(2, 3)
+    x.fillStyle = 'rgba(255,250,235,.7)'
+    eye(cx, tilt)
+    x.fill()
+    x.restore()
+    const g = x.createRadialGradient(cx + 3, 122, 2, cx, 112, 30)
+    g.addColorStop(0, '#2a2420')
+    g.addColorStop(0.55, '#121010')
+    g.addColorStop(1, '#050505')
+    x.fillStyle = g
+    eye(cx, tilt)
+    x.fill()
+    x.save()
+    eye(cx, tilt)
+    x.clip()
+    x.fillStyle = 'rgba(0,0,0,.55)'
+    x.beginPath()
+    x.ellipse(cx, 94, 30, 16, tilt, 0, Math.PI * 2)
+    x.fill()
+    x.restore()
+  }
+  // nose
+  const nose = x.createLinearGradient(115, 146, 141, 170)
+  nose.addColorStop(0, '#050505')
+  nose.addColorStop(1, '#2a2420')
+  x.fillStyle = 'rgba(255,250,235,.55)'
+  x.beginPath(); x.moveTo(129, 148); x.lineTo(117, 172); x.lineTo(143, 172); x.closePath(); x.fill()
+  x.fillStyle = nose
   x.beginPath(); x.moveTo(128, 146); x.lineTo(115, 170); x.lineTo(141, 170); x.closePath(); x.fill()
-  x.lineWidth = 5
+
+  // teeth: each one rounded, lit at the top, with dark gaps between
+  x.fillStyle = '#141414'
+  x.beginPath()
+  x.roundRect(92, 180, 72, 30, 6)
+  x.fill()
+  for (let i = 0; i < 5; i++) {
+    const tx = 94 + i * 14
+    for (const [ty, th] of [[181, 12], [195, 13]] as const) {
+      const g = x.createLinearGradient(0, ty, 0, ty + th)
+      g.addColorStop(0, i < 2 ? '#fbf6ea' : '#efe7d6')
+      g.addColorStop(1, i < 3 ? '#b9ae97' : '#9d927c')
+      x.fillStyle = g
+      x.beginPath()
+      x.roundRect(tx, ty, 12, th, 3)
+      x.fill()
+    }
+  }
+  x.lineWidth = 4
   x.strokeStyle = '#141414'
   x.beginPath()
-  x.moveTo(90, 190); x.lineTo(166, 190)
-  for (let tx = 100; tx <= 156; tx += 14) { x.moveTo(tx, 180); x.lineTo(tx, 208) }
+  x.roundRect(92, 180, 72, 30, 6)
   x.stroke()
   return skull
 }
 
 const backOut = (p: number) => { const c = 1.9; return 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2 }
 
-/** a skull centred on `box`, popping in with `p` (0..1) */
+/**
+ * A skull centred on `box`, popping in with `p` (0..1). On its way in it also swings round from
+ * the side like a coin turning (a squeezed width, slightly darker while edge-on), for a 3D feel.
+ */
 export function drawSkull(ctx: CanvasRenderingContext2D, box: Rect, p: number) {
   if (p <= 0) return
   const size = Math.max(28, Math.min(420, Math.min(box.w, box.h) * 0.78))
   const k = size * backOut(Math.min(1, p))
+  const turn = (1 - Math.min(1, p * 1.25)) ** 2 * 1.35 // radians from facing front
+  const sx = Math.max(0.08, Math.cos(turn))
   ctx.save()
   ctx.globalAlpha *= Math.min(1, p * 1.8)
-  ctx.drawImage(skullSprite(), box.x + box.w / 2 - k / 2, box.y + box.h / 2 - k / 2, k, k)
+  ctx.translate(box.x + box.w / 2, box.y + box.h / 2)
+  ctx.scale(sx, 1)
+  ctx.drawImage(skullSprite(), -k / 2, -k / 2, k, k)
+  if (sx < 0.98) {
+    ctx.globalAlpha *= (1 - sx) * 0.6
+    ctx.drawImage(skullShade(), -k / 2, -k / 2, k, k)
+  }
   ctx.restore()
 }
 
