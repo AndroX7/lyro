@@ -160,6 +160,46 @@ void main() {
   o = vec4(clamp(col, 0., 1.) * m.a, m.a);
 }`
 
+/**
+ * A bead of blood: a liquid drop seen from the front, round at the bottom and drawn up into a point
+ * when `uTear` > 0 (a drop about to fall, or falling), lit like the blood art.
+ */
+const BEAD = `#version 300 es
+precision highp float;
+uniform vec2 uSize;
+uniform vec3 uColor;
+uniform float uTear;
+out vec4 o;
+// x: height 0..1, y: inside (> 0)
+vec2 F(vec2 px) {
+  vec2 c = (px / uSize) * 2. - 1.;  // gl_FragCoord: y already points up
+  // the upper half narrows towards a point as it becomes a teardrop
+  float k = c.y > 0. ? mix(1., 1. - c.y * .92, uTear) : 1.;
+  float x = c.x / max(k, .04);
+  float f = 1. - x * x - c.y * c.y;
+  return vec2(sqrt(max(f, 0.)) * k, f);
+}
+void main() {
+  vec2 px = gl_FragCoord.xy;
+  vec2 c = F(px);
+  if (c.y <= -.02) { o = vec4(0.); return; }
+  float s = min(uSize.x, uSize.y) * .5;
+  float hx = (F(px + vec2(1., 0.)).x - F(px - vec2(1., 0.)).x) * s;
+  float hy = (F(px + vec2(0., 1.)).x - F(px - vec2(0., 1.)).x) * s;
+  // y up here, so the light from the top-left is +y
+  vec3 n = normalize(vec3(-hx * .5, -hy * .5, 1.));
+  vec3 L = normalize(vec3(-.45, .6, .68)), V = vec3(0., 0., 1.);
+  float dif = max(dot(n, L), 0.);
+  float spec = pow(max(dot(n, normalize(L + V)), 0.), 90.);
+  float fres = pow(1. - max(n.z, 0.), 3.);
+  vec3 alb = mix(min(uColor * 1.35 + .04, vec3(1.)), uColor * .55, c.x);
+  vec3 col = alb * (.22 + .9 * dif);
+  col += uColor * .45 * pow(max(dot(n, normalize(vec3(.5, -.7, .4))), 0.), 2.);  // light through the drop, at its bottom
+  col += vec3(1.) * spec * 1.2 + vec3(1., .85, .85) * fres * .15;
+  float a = smoothstep(-.02, fwidth(c.y) * 1.5, c.y);
+  o = vec4(clamp(col, 0., 1.) * a, a);
+}`
+
 /** the skull silhouette extruded into a rounded solid, ray-marched */
 const SKULL = `#version 300 es
 precision highp float;
@@ -263,12 +303,12 @@ function program(name: string, frag: string): Prog | null {
   g.linkProgram(prog)
   if (!g.getProgramParameter(prog, g.LINK_STATUS)) { console.warn('3D program:', g.getProgramInfoLog(prog)); return (programs[name] = null) }
   const loc: Record<string, WebGLUniformLocation | null> = {}
-  for (const u of ['uMap', 'uSize', 'uTex', 'uColor', 'uDepth', 'uRot', 'uFlip', 'uMode', 'uAng']) loc[u] = g.getUniformLocation(prog, u)
+  for (const u of ['uMap', 'uSize', 'uTex', 'uColor', 'uDepth', 'uRot', 'uFlip', 'uMode', 'uAng', 'uTear']) loc[u] = g.getUniformLocation(prog, u)
   return (programs[name] = { prog, loc })
 }
 
 /** run a program over W × H in the GL canvas and copy the result into a 2D canvas of outW × outH */
-function renderGL(p: Prog, tex: WebGLTexture, W: number, H: number, set: (g: WebGL2RenderingContext, loc: Prog['loc']) => void, outW: number, outH: number) {
+function renderGL(p: Prog, tex: WebGLTexture | null, W: number, H: number, set: (g: WebGL2RenderingContext, loc: Prog['loc']) => void, outW: number, outH: number) {
   const g = gl!
   if (glCanvas.width !== W || glCanvas.height !== H) { glCanvas.width = W; glCanvas.height = H }
   g.viewport(0, 0, W, H)
@@ -427,6 +467,27 @@ export function paint(name: ArtName, w: number, h: number, o: PaintOpts): Sprite
       }, W, H)
     } else c = flat(img, W, H, o.color, !!o.white, rot, flip)
     return decorate(c, Math.min(W, H), o.shadow !== false, o.glow)
+  })
+}
+
+/**
+ * A 3D bead of blood about w × h px (h > w: drawn up into a teardrop), with a small cast shadow.
+ * Sizes snap to buckets and the shape to quarter steps, so swelling / falling drops reuse sprites.
+ * Null without WebGL (the caller draws the 2D drop).
+ */
+export function bead(w: number, h: number, color: string): Sprite3d | null {
+  const W = Math.max(16, bucket(w * 2)), st = Math.max(1, Math.min(2, Math.round((h / Math.max(1e-3, w)) * 4) / 4))
+  const H = Math.round(W * st)
+  return cached(`bead|${W}x${H}|${color}`, () => {
+    const g = context()
+    const p = g && program('bead', BEAD)
+    if (!g || !p) return null
+    const [r, gg, b] = rgb01(color)
+    const c = renderGL(p, null, W, H, (gl2, loc) => {
+      gl2.uniform3f(loc.uColor, r, gg, b)
+      gl2.uniform1f(loc.uTear, Math.min(1, (st - 1) * 1.6))
+    }, W, H)
+    return decorate(c, W * 1.6, true)
   })
 }
 

@@ -134,7 +134,7 @@ export const SECTIONS: Section[] = [
       <ul className="ticks">
         <li><b>Glow</b>: Pulse (swells up, then fades out) and Neon flicker. Picking one turns the glow on.</li>
         <li><b>Shine</b>: Diamond shine (a glint sweeps across, sparkles twinkle) and Glitter.</li>
-        <li><b>Elements</b>: Fire (flames rise from the letters), Blood drip (blood runs down and drips off) and Electric (lightning crackles around).</li>
+        <li><b>Elements</b>: Fire (flames rise from the letters), Blood drip (the letters bleed: blood oozes from a few wounds, drops swell, fall and splat) and Electric (lightning crackles around).</li>
         <li><b>Colour</b>: Rainbow, Colour flow, Hologram and Neon chase (light runs around the outline).</li>
         <li><b>Motion</b>: Wave, Shake, Heartbeat and Glitch.</li>
       </ul>

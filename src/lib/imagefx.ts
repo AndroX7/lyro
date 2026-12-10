@@ -2,7 +2,7 @@ import type { Doc, FrameLayer, ImageFx, ImageLayer, Layer } from '../types'
 import { layerX, layerY } from './geometry'
 import { drawGlint, ember } from './textfx'
 import { drip3d, drop3d, splat3d } from './blood3d'
-import { drawDripArt, drawSplatArt } from './fxart'
+import { drawBleed, drawSplatArt } from './fxart'
 
 /**
  * Glow and outline around pictures and frames, plus 25 looping effects on them (glow pulse, fire,
@@ -51,7 +51,7 @@ export const IMAGE_FX: ImageFxInfo[] = [
   { fx: 'scan', label: 'Scanner', group: 'Shine', hint: 'A beam of light scans down the picture, sci-fi style.', color: '#5ef2ff', aura: true },
   { fx: 'burning', label: 'Burning', group: 'Elements', hint: 'Flames rise from the picture, which glows with heat.', color: '#ff6a00', aura: true, spots: true, reach: 0.6 },
   { fx: 'burned', label: 'Burned', group: 'Elements', hint: 'Charred and smouldering: embers crackle and smoke drifts up.', color: '#ff5a1f', aura: true, spots: true, reach: 0.8 },
-  { fx: 'blood', label: 'Blood drip', group: 'Elements', hint: 'Soaked in blood that runs down and drips off.', color: '#b0001a', spots: true, reach: 0.9 },
+  { fx: 'blood', label: 'Blood drip', group: 'Elements', hint: 'The picture bleeds: blood oozes out, drops swell, fall and splat.', color: '#b0001a', spots: true, reach: 0.9 },
   { fx: 'splatter', label: 'Blood splatter', group: 'Elements', hint: 'Blood splats hit the picture, then fade away.', color: '#a3000f', spots: true, reach: 0.25 },
   { fx: 'electric', label: 'Electric', group: 'Elements', hint: 'Lightning crackles around the picture.', color: '#5ad7ff', aura: true, spots: true, reach: 0.45 },
   { fx: 'frost', label: 'Frozen', group: 'Elements', hint: 'Iced over: frosty tint, a cold glow and twinkling ice.', color: '#9fe8ff', aura: true, spots: true, reach: 0.1 },
@@ -222,7 +222,10 @@ function spotsOf(paint: (c: CanvasRenderingContext2D) => void, X: number, Y: num
     for (let j = 0; j < hh; j++) for (let i = 0; i < w; i++) {
       if (a(i, j) < 160) continue
       const p = { x: (i + 0.5) * step, y: (j + 0.5) * step }
-      const up = a(i, j - 1) < 60, down = a(i, j + 1) < 60
+      const up = a(i, j - 1) < 60
+      // an edge that falls mid-cell leaves a half-covered row below: still the bottom edge (a straight
+      // bottom was otherwise found only at its rounded corners)
+      const down = a(i, j + 1) < 60 || (a(i, j + 1) < 160 && a(i, j + 2) < 60)
       if (up) spots.top.push(p)
       if (down) spots.bottom.push({ x: p.x, y: (j + 1) * step })
       if (up || down || a(i - 1, j) < 60 || a(i + 1, j) < 60) spots.edge.push(p)
@@ -735,8 +738,8 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       break
     }
     case 'blood': {
-      // the 3D drip art over the picture (its silhouette at halo resolution is the mask)
-      if (drawDripArt(ctx, { mask: h.sil, mx: dx, my: dy, mw: dw, mh: dh, key: `i${l.id}|${h.part}|${h.ver}|${h.cw}x${h.ch}`, color, p, seed, fit: 'picture' })) break
+      // 3D bleeding from wounds along the picture's bottom edge (its silhouette at halo resolution is the mask)
+      if (drawBleed(ctx, { mask: h.sil, sw: h.cw, sh: h.ch, mx: dx, my: dy, mw: dw, mh: dh, bottom: sp.bottom, key: `i${l.id}|${h.part}|${h.ver}|${h.cw}x${h.ch}`, unit: u * 0.4, color, clock, speed, seed })) break
       layer(h.over, 0.75)
       const pts = sp.bottom
       if (!pts.length) break

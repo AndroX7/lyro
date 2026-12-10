@@ -1,8 +1,8 @@
-import { artImage, paint, type ArtName, type Sprite3d } from './gl3d'
+import { artImage, bead, paint, type ArtName, type Sprite3d } from './gl3d'
 import { drop3d, drawSprite } from './blood3d'
 
 /**
- * The 3D blood art in motion: drips that run down from letters / pictures, splats, and the hook
+ * The 3D blood art in motion: bleeding from letters / pictures, splats, and the hook
  * counter's claw marks. Sprites come lit from gl3d.ts and are cached; per frame this only decides
  * what part of them to show (a few drawImage calls), as a pure function of the clock, so exports
  * and OBS match the editor.
@@ -13,22 +13,31 @@ const hash = (n: number) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const easeOut = (t: number) => 1 - (1 - t) ** 3
 
-/* ---------- blood drip ---------- */
+/* ---------- bleeding ---------- */
 
-/** where the art is cut: above it the blood is laid on the letters, below it the runs hang free (art fractions) */
-const CUT = 0.5, SPLIT = 0.6
-/**
- * Drawn size of the art relative to the ink: a little wider, `tall` × as tall, its splash band
- * (22% down the art) at `at` of the way down the ink. Letters get long runs below them; a picture,
- * which is much taller, gets its upper part coated and shorter runs.
+/*
+ * Blood oozing from a few wounds along the bottom edge of the letters / picture, each on its own
+ * rhythm (all a pure function of the clock):
+ *
+ *   ooze 0 → .62   a run creeps out of the wound, slowly, then faster as gravity takes it; the bead
+ *                  at its tip swells and sags
+ *   pinch .62→.68  the neck thins, the bead drops away
+ *   fall .68 → .86 the drop accelerates and stretches; the run springs back a little and wobbles
+ *   hit  .86 → 1   it lands below in a small splat (seen at a low angle) that soaks away; the run
+ *                  fades out before the next one creeps out
+ *
+ * The wound stains (a bit of the drip art, only on the letters) are cached per look; the runs are
+ * slices of the painted runs in blood_drip.png, the beads / drops 3D sprites.
  */
-const ART_W = 1.12
-const FIT = { text: { tall: 2.5, at: 0.3 }, picture: { tall: 1.45, at: 0.12 } }
+
+/** where the art's runs hang separately (fraction of its height) */
+const SPLIT = 0.6
+const OOZE = 0.62, DETACH = 0.68, LAND = 0.86
 
 interface Run { x0: number; x1: number; end: number }
 let runs: Run[] | null = null
 
-/** The separate runs of the drip art below SPLIT (columns of ink), measured once from the art. */
+/** The separate runs of the drip art below SPLIT that are long and thin enough to be a bleeding run, measured once. */
 function dripRuns(): Run[] | null {
   if (runs) return runs
   const img = artImage('drip')
@@ -42,7 +51,7 @@ function dripRuns(): Run[] | null {
   for (let col = 0; col < N; col++) {
     for (let row = Math.floor(SPLIT * N); row < N; row++) if (d[(row * N + col) * 4 + 3] > 60) end[col] = (row + 1) / N
   }
-  runs = []
+  const all: Run[] = []
   let start = -1
   for (let col = 0; col <= N; col++) {
     const on = col < N && end[col] > SPLIT + 0.01
@@ -50,118 +59,207 @@ function dripRuns(): Run[] | null {
     if (!on && start >= 0) {
       let e = 0
       for (let k = start; k < col; k++) e = Math.max(e, end[k])
-      runs.push({ x0: Math.max(0, start - 1) / N, x1: Math.min(N, col + 1) / N, end: e })
+      all.push({ x0: Math.max(0, start - 1) / N, x1: Math.min(N, col + 1) / N, end: e })
       start = -1
     }
   }
+  const good = all.filter(r => r.end > 0.78 && r.x1 - r.x0 < 0.045)
+  runs = good.length >= 3 ? good : all
   return runs
 }
 
-/** ink bounds of a mask bitmap (letters / picture), in its own pixels, measured once per look */
-const inkCache = new Map<string, { x: number; y: number; w: number; h: number } | null>()
-function inkOf(mask: HTMLCanvasElement, key: string) {
-  if (inkCache.has(key)) return inkCache.get(key)!
-  const k = Math.min(1, 256 / Math.max(mask.width, mask.height))
-  const w = Math.max(1, Math.round(mask.width * k)), h = Math.max(1, Math.round(mask.height * k))
-  const c = Object.assign(document.createElement('canvas'), { width: w, height: h })
-  const x = c.getContext('2d', { willReadFrequently: true })!
-  x.drawImage(mask, 0, 0, w, h)
-  const d = x.getImageData(0, 0, w, h).data
-  let x0 = w, x1 = -1, y0 = h, y1 = -1
-  for (let i = 0; i < w * h; i++) if (d[i * 4 + 3] > 40) { const px = i % w, py = (i / w) | 0; x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py) }
-  const r = x1 < 0 ? null : { x: x0 / k, y: y0 / k, w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k }
-  if (inkCache.size > 300) inkCache.clear()
-  inkCache.set(key, r)
-  return r
+interface Pt { x: number; y: number }
+
+/** wounds: spread along the lowest edge of the ink, a stable choice per look */
+function woundsOf(bottom: Pt[], unit: number, seed: number): Pt[] {
+  if (!bottom.length) return []
+  let low = -Infinity
+  for (const p of bottom) low = Math.max(low, p.y)
+  // the lowest edges (the baseline), not the bottoms of crossbars higher up; left to right
+  const base = bottom.filter(p => p.y >= low - unit * 0.22).sort((a, b) => a.x - b.x)
+  const pts = base.length >= 3 ? base : bottom
+  const x0 = pts[0].x, x1 = pts[pts.length - 1].x
+  const n = Math.max(1, Math.min(7, Math.round((x1 - x0) / (unit * 0.95)) + 1))
+  const out: Pt[] = []
+  for (let i = 0; i < n; i++) {
+    const at = (i + 0.5 + (hash(i * 4.3 + seed) - 0.5) * 0.35) / n
+    const tx = x0 + (x1 - x0) * at
+    let best = pts[0]
+    for (const p of pts) if (Math.abs(p.x - tx) < Math.abs(best.x - tx)) best = p
+    if (!out.some(q => Math.abs(q.x - best.x) < unit * 0.3)) out.push(best)
+  }
+  return out
 }
 
-/** the art's upper part laid on the letters only (cached per look) */
-const coats = new Map<string, HTMLCanvasElement>()
-function coatOf(spr: Sprite3d, mask: HTMLCanvasElement, mw: number, mh: number, ax: number, ay: number, aw: number, ah: number, key: string) {
-  const k = `${key}|${spr.canvas.width}x${spr.canvas.height}|${Math.round(aw)}x${Math.round(ah)}`
-  let c = coats.get(k)
+const woundCache = new WeakMap<Pt[], { unit: number; seed: number; pts: Pt[] }>()
+
+/** the wound stains, on the letters only: cached per look */
+const stains = new Map<string, HTMLCanvasElement>()
+function stainsOf(o: BleedOpts, wounds: Pt[], mw: number, mh: number, key: string) {
+  let c = stains.get(key)
   if (c) return c
   c = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.ceil(mw)), height: Math.max(1, Math.ceil(mh)) })
   const x = c.getContext('2d')!
-  // the art (in mask coordinates), only above the cut, then kept where the letters are
-  x.save()
-  x.beginPath()
-  x.rect(0, 0, mw, ay + ah * CUT)
-  x.clip()
-  drawSprite(x, spr, ax, ay, aw, ah)
-  x.restore()
+  const art = paint('drip', 512, 512, { color: o.color, shadow: false })
+  if (art) {
+    wounds.forEach((w, i) => {
+      // blood seeping down to the wound: a stretch of the art's runs where they still join, under a
+      // soft oval that is heaviest at the wound and thins out upwards
+      const sw = o.unit * (0.36 + 0.22 * hash(i * 2.9 + o.seed)), sh = sw * (1.5 + 0.5 * hash(i * 4.7 + o.seed))
+      const tx = 0.12 + 0.68 * hash(i * 6.1 + o.seed), ty = 0.36 + 0.08 * hash(i * 3.3 + o.seed)
+      const patch = Object.assign(document.createElement('canvas'), { width: Math.max(2, Math.ceil(sw)), height: Math.max(2, Math.ceil(sh)) })
+      const px = patch.getContext('2d')!
+      px.drawImage(art.canvas, art.pad + tx * art.w, art.pad + ty * art.h, art.w * 0.1, art.h * 0.16, 0, 0, patch.width, patch.height)
+      px.globalCompositeOperation = 'destination-in'
+      px.save()
+      px.translate(patch.width / 2, patch.height)
+      px.scale(1, patch.height / (patch.width / 2))
+      const g = px.createRadialGradient(0, 0, 0, 0, 0, patch.width / 2)
+      g.addColorStop(0, 'rgba(0,0,0,1)')
+      g.addColorStop(0.45, 'rgba(0,0,0,.85)')
+      g.addColorStop(1, 'rgba(0,0,0,0)')
+      px.fillStyle = g
+      px.fillRect(-patch.width / 2, -patch.width / 2, patch.width, patch.width)
+      px.restore()
+      x.drawImage(patch, w.x - o.mx - patch.width / 2, w.y - o.my - patch.height + o.unit * 0.04)
+    })
+  }
   x.globalCompositeOperation = 'destination-in'
-  x.drawImage(mask, 0, 0, mw, mh)
-  if (coats.size > 60) coats.clear()
-  coats.set(k, c)
+  x.drawImage(o.mask, 0, 0, o.sw ?? o.mask.width, o.sh ?? o.mask.height, 0, 0, mw, mh)
+  if (stains.size > 60) stains.clear()
+  stains.set(key, c)
   return c
 }
 
-export interface DripOpts {
-  /** the letters / picture as a bitmap, drawn at mx, my (size mw × mh, default its own) */
+export interface BleedOpts {
+  /** the letters / picture as a bitmap: its top-left sw × sh px (default all of it) drawn at mx, my, mw × mh */
   mask: HTMLCanvasElement
+  sw?: number
+  sh?: number
   mx: number
   my: number
   mw?: number
   mh?: number
+  /** points along the bottom edges of the ink, in the mask's own pixels */
+  bottom: Pt[]
   /** changes whenever the mask's look changes */
   key: string
-  /** proportions: long runs under letters (default) or a coat over a picture */
-  fit?: 'text' | 'picture'
+  /** the size things scale with: the font size, or about a third of a picture's smaller side */
+  unit: number
   color: string
-  /** 0..1 through the loop */
-  p: number
+  /** clock in seconds, and the seconds one drip takes */
+  clock: number
+  speed: number
   seed: number
 }
 
+/** a 3D bead (or the 2D one while there is no WebGL), centred on x, y */
+function drawBead(ctx: Ctx, x: number, y: number, r: number, stretch: number, color: string) {
+  if (r < 0.4) return
+  const b = bead(r * 2, r * 2 * stretch, color)
+  if (b) drawSprite(ctx, b, x - r, y - r * stretch, r * 2, r * 2 * stretch)
+  else drop3d(ctx, x, y, r, color, stretch)
+}
+
 /**
- * Blood laid on the letters / picture, its runs growing down below them, each at its own pace and
- * with a bead at the front, then fading away before the loop starts again. False while the art
- * is not loaded yet (the caller draws its fallback).
+ * Bleeding from the bottom edge of the letters / picture (see above). False while the art is not
+ * loaded yet (the caller draws its fallback).
  */
-export function drawDripArt(ctx: Ctx, o: DripOpts): boolean {
-  const mw = o.mw ?? o.mask.width, mh = o.mh ?? o.mask.height
-  const ink0 = inkOf(o.mask, o.key)
+export function drawBleed(ctx: Ctx, o: BleedOpts): boolean {
   const rs = dripRuns()
-  if (!ink0) return true // nothing to drip from
   if (!rs) return false
-  const sx = mw / o.mask.width, sy = mh / o.mask.height
-  const ink = { x: ink0.x * sx, y: ink0.y * sy, w: ink0.w * sx, h: ink0.h * sy }
-  const fit = FIT[o.fit ?? 'text']
-  const aw = ink.w * ART_W, ah = ink.h * fit.tall
-  const ax = ink.x - (aw - ink.w) / 2, ay = ink.y + ink.h * fit.at - 0.22 * ah
-  const spr = paint('drip', aw, ah, { color: o.color, shadow: false })
-  if (!spr) return false
-
-  // the coat on the letters: always there
-  ctx.drawImage(coatOf(spr, o.mask, mw, mh, ax, ay, aw, ah, `${o.key}|${o.color}`), o.mx, o.my)
-
-  // the runs: grow, hold, fade
-  const kx = aw / spr.w, ky = ah / spr.h
-  const fade = o.p > 0.82 ? 1 - (o.p - 0.82) / 0.18 : 1
-  const a0 = ctx.globalAlpha
-  const sh = spr.pad // room for the shadow beside / below a run
-  ctx.globalAlpha = a0 * fade
-  // the band just under the cut (where the runs still join) fills first, across the whole width…
-  const band = clamp01(o.p / 0.08)
-  if (band > 0) {
-    const srcY = spr.pad + CUT * spr.h, srcH = (SPLIT - CUT) * band * spr.h
-    ctx.drawImage(spr.canvas, 0, srcY, spr.canvas.width, srcH, o.mx + ax - spr.pad * kx, o.my + ay + CUT * ah, spr.canvas.width * kx, srcH * ky)
+  const sw = o.sw ?? o.mask.width, sh = o.sh ?? o.mask.height
+  const mw = o.mw ?? sw, mh = o.mh ?? sh
+  const k = mw / sw
+  // chosen once per look (the spots array is kept with the look), then placed
+  let local = woundCache.get(o.bottom)
+  if (!local || local.unit !== o.unit || local.seed !== o.seed) {
+    local = { unit: o.unit, seed: o.seed, pts: woundsOf(o.bottom, o.unit / k, o.seed) }
+    woundCache.set(o.bottom, local)
   }
-  // …then each run on its own, at its own pace
-  for (let i = 0; i < rs.length; i++) {
-    const r = rs[i]
-    const delay = 0.12 * hash(i * 3.1 + o.seed), dur = 0.4 + 0.32 * hash(i * 7.3 + o.seed)
-    const g = easeOut(clamp01((o.p - 0.06 - delay) / dur))
-    const bottom = SPLIT + (r.end - SPLIT) * g
-    if (g <= 0) continue
-    const srcX = spr.pad + r.x0 * spr.w, srcY = spr.pad + SPLIT * spr.h
-    const srcW = (r.x1 - r.x0) * spr.w + sh, srcH = (bottom - SPLIT) * spr.h + (g >= 1 ? sh : 0)
-    ctx.drawImage(spr.canvas, srcX, srcY, srcW, srcH, o.mx + ax + r.x0 * aw, o.my + ay + SPLIT * ah, srcW * kx, srcH * ky)
-    // a bead of blood at the front while it runs
-    if (g < 1) {
-      const wPx = (r.x1 - r.x0) * aw
-      if (wPx < ink.h * 0.25) drop3d(ctx, o.mx + ax + (r.x0 + r.x1) / 2 * aw, o.my + ay + bottom * ah, Math.max(1, wPx * 0.32), o.color, 1.25)
+  const wounds = local.pts.map(p => ({ x: o.mx + p.x * k, y: o.my + p.y * k }))
+  if (!wounds.length) return true
+  const skey = `${o.key}|${o.color}|${Math.round(o.unit)}|${wounds.map(w => `${Math.round(w.x - o.mx)},${Math.round(w.y - o.my)}`).join(';')}`
+  ctx.drawImage(stainsOf(o, wounds, mw, mh, skey), o.mx, o.my, Math.ceil(mw), Math.ceil(mh))
+
+  // one lit copy of the art for the runs, sized so a run comes out about the width we want
+  const medW = rs.map(r => r.x1 - r.x0).sort((a, b) => a - b)[rs.length >> 1]
+  const want = o.unit * 0.085
+  const art = paint('drip', Math.min(1024, want / medW), Math.min(1024, want / medW), { color: o.color, shadow: false })
+  if (!art) return false
+  const a0 = ctx.globalAlpha
+  const u = o.unit
+
+  for (let i = 0; i < wounds.length; i++) {
+    const w = wounds[i]
+    const hi = hash(i * 9.7 + o.seed)
+    const period = o.speed * (0.85 + 0.6 * hi)
+    // phases spread evenly over the wounds (plus a little chance), so they never drip in step
+    const pos = o.clock / period + i / wounds.length + 0.25 * hash(i * 1.3 + o.seed)
+    const q = pos - Math.floor(pos)
+    const run = rs[Math.floor(hash(i * 5.1 + o.seed + Math.floor(pos) * 0.37) * rs.length)]
+    const width = u * (0.07 + 0.045 * hash(i * 2.2 + o.seed))
+    const maxLen = u * (0.4 + 0.65 * hash(i * 3.7 + o.seed))
+    const r0 = width * 0.62
+
+    // the run's length and its bead
+    let len: number, br: number, sag = 0, runA = 1
+    if (q < OOZE) {
+      const t = q / OOZE
+      len = maxLen * t ** 1.7 // slow at first, then gravity takes it
+      br = r0 * (0.55 + 0.75 * t)
+    } else if (q < DETACH) {
+      const t = (q - OOZE) / (DETACH - OOZE)
+      len = maxLen
+      br = r0 * 1.3
+      sag = br * 0.9 * t * t // the bead hangs lower on a thinning neck
+    } else {
+      const t = (q - DETACH) / (1 - DETACH)
+      // the run springs back a little, wobbling, and soaks away at the end
+      len = maxLen * (0.8 + 0.2 * Math.exp(-7 * t) * Math.cos(t * 26))
+      br = r0 * 0.55
+      runA = q > 0.9 ? 1 - (q - 0.9) / 0.1 : 1
+    }
+
+    // the run: a slice of a painted run, stretched to its length
+    ctx.globalAlpha = a0 * runA
+    if (len > 1) {
+      const sx = art.pad + run.x0 * art.w, sy = art.pad + SPLIT * art.h
+      const sw = (run.x1 - run.x0) * art.w, sh = (run.end - SPLIT) * art.h * Math.min(1, len / maxLen)
+      ctx.drawImage(art.canvas, sx, sy, sw, sh, w.x - width / 2, w.y - width * 0.3, width, len + width * 0.3)
+      if (q >= OOZE && q < DETACH) {
+        // the neck: a thin thread down to the sagging bead
+        ctx.drawImage(art.canvas, sx + sw * 0.3, sy + sh * 0.9, sw * 0.4, sh * 0.1, w.x - width * 0.18, w.y + len - 1, width * 0.36, sag + 2)
+      }
+    }
+    // the wound itself: blood welling at the edge
+    drawBead(ctx, w.x, w.y, width * 0.8, 0.55, o.color)
+    // the bead at the tip
+    drawBead(ctx, w.x, w.y + len + sag, br, q < DETACH ? 1 + 0.35 * Math.min(1, q / OOZE) : 1, o.color)
+
+    // the falling drop and its splat
+    const fall = u * (0.4 + 0.35 * hash(i * 8.1 + o.seed))
+    const top = w.y + maxLen
+    if (q >= DETACH && q < LAND) {
+      const t = (q - DETACH) / (LAND - DETACH)
+      ctx.globalAlpha = a0
+      drawBead(ctx, w.x, top + br * 1.4 + fall * t * t, r0 * 1.15, 1.3 + 0.5 * t, o.color)
+    } else if (q >= LAND) {
+      const t = (q - LAND) / (1 - LAND)
+      const pop = easeOut(clamp01(t / 0.18))
+      ctx.globalAlpha = a0 * (t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45)
+      const size = u * (0.6 + 0.25 * hash(i * 4.4 + o.seed))
+      // the splat lies on the ground: seen at a low angle, so squashed
+      const spr = paint('splatter', size, size, { color: o.color, rot: Math.floor(hash(i * 7.7 + o.seed + Math.floor(pos)) * 8) * Math.PI / 4 })
+      const sy = top + br * 1.4 + fall
+      if (spr) drawSprite(ctx, spr, w.x - size * pop / 2, sy - size * 0.2 * pop, size * pop, size * 0.4 * pop)
+      // and a couple of droplets bouncing off
+      for (let k = 0; k < 2; k++) {
+        const dir = k ? 1 : -1, bt = clamp01(t / 0.5)
+        const dx = dir * u * (0.12 + 0.1 * hash(i + k * 3.1 + o.seed)) * bt
+        const dy = -u * 0.16 * Math.sin(Math.PI * bt)
+        if (bt < 1) drawBead(ctx, w.x + dx, sy + dy, r0 * 0.35, 1, o.color)
+      }
     }
   }
   ctx.globalAlpha = a0
