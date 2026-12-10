@@ -173,7 +173,7 @@ export const SECTIONS: Section[] = [
         { title: 'Add a frame', body: <>Click <b>Add frame</b> in the left panel. An empty frame shows as a grey shape (only in the editor; empty frames are invisible in exports and OBS).</> },
         { title: 'Fill it', body: <>Drop a photo on it (the frame highlights while you drag over it), paste with <Kbd>{MOD} V</Kbd> while it is selected, or use <b>Choose image…</b> in the inspector.</> },
         { title: 'Adjust the crop', body: <><b>Double-click</b> the frame and drag the photo inside it, or use <b>Zoom</b>. <b>Reset fit</b> centres it again.</> },
-        { title: 'Style it', body: <>Pick a shape (circle, rounded, square, hexagon, diamond), the corner radius, and a border with its colour and width.</> },
+        { title: 'Style it', body: <>Pick a shape (circle, rounded, square, hexagon, diamond), the corner radius, and a border with its colour and width. For a glow or an outline around it, see <A to="image-glow">Glow &amp; outline on pictures</A>.</> },
       ]} />
     </>,
   },
@@ -249,6 +249,19 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>Parts of the person vanish?</b><span>Lower Similarity. Clothes close to the screen colour need a lower value.</span></div>
         <div className="fix reveal"><b>Dull or uneven screen?</b><span>Use <b>Detect</b>, or pick the colour yourself with the swatch.</span></div>
       </div>
+    </>,
+  },
+  {
+    id: 'image-glow', title: 'Glow & outline on pictures', group: 'Effects', keywords: 'image picture frame logo glow outline stroke neon pulse flicker shine diamond rainbow heartbeat effect png transparent',
+    summary: 'A glow, an outline and looping effects on any picture, GIF, video or frame.',
+    body: () => <>
+      <p>Every <b>image layer</b> and <b>frame</b> has a <b>Glow &amp; outline</b> section in the inspector. The glow and outline follow the picture's own shape, so a transparent PNG logo glows around its outline, not around its box. A green-screened video glows around the person.</p>
+      <Steps items={[
+        { title: 'Select a picture or frame', body: <>Any still image, GIF, video, frame photo, or the icon of a generator / hook counter.</> },
+        { title: 'Turn on Glow and / or Outline', body: <>Pick a colour, a glow size and an outline width.</> },
+        { title: 'Pick an effect (optional)', body: <><b>Glow pulse</b>, <b>Neon flicker</b>, <b>Diamond shine</b>, <b>Rainbow glow</b> or <b>Heartbeat</b>, with the seconds per cycle. Pulse, flicker and rainbow switch the glow on for you.</> },
+      ]} />
+      <p>Effects loop in the editor, in GIF / MP4 exports and live in OBS. The glow and outline are drawn once and then reused, so dragging and moving stay smooth. Only a change to the picture's size or style redraws them.</p>
     </>,
   },
   {

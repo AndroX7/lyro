@@ -6,6 +6,7 @@ import { assetFrame } from './media'
 import { drawTextFx, hasFx, type Sprite } from './textfx'
 import { drawSnow } from './snow'
 import { realBoldWeight } from './fontList'
+import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, marksAnimating, skullSpots } from './marks'
 
 /**
@@ -437,20 +438,30 @@ export function drawScene(
       if (a) applyAnim(c, a, { x: X, y: Y, w: l.w, h: layerHeight(l) }, !!sprite)
       if (fx) drawFxText(c, l as TextLayer, X, Y, W, H, clock)
       else if (sprite) c.drawImage(sprite.canvas, X + sprite.ox, Y + sprite.oy)
-      else if (l.kind === 'image') drawImageLayer(c, l, W, H, assets[l.assetId], opts.frames?.[l.assetId])
-      else if (l.kind === 'frame') drawFrameLayer(c, l, W, H, assets[l.assetId], !!opts.placeholders, opts.frames?.[l.assetId])
+      else if (l.kind === 'image') {
+        const asset = assets[l.assetId], src = opts.frames?.[l.assetId]
+        if (!hasLook(l)) drawImageLayer(c, l, W, H, asset, src)
+        else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media,
+          (cc, solid) => drawImageLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, src))
+      } else if (l.kind === 'frame') {
+        const asset = assets[l.assetId], src = opts.frames?.[l.assetId]
+        if (!hasLook(l)) drawFrameLayer(c, l, W, H, asset, !!opts.placeholders, src)
+        // the glow / outline follow the real picture only (an empty frame's grey placeholder is editor-only)
+        else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media,
+          (cc, solid) => drawFrameLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, solid ? false : !!opts.placeholders, src))
+      }
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)
       c.restore()
     }
     // eliminated: greyed out and nearly black (animating in / out when the mark changes)
     const mp = markProgress('d:' + l.id, !!l.dead, !!opts.instantMarks)
     if (mp <= 0) { paint(ctx); continue }
-    const pad = l.kind === 'text' ? l.size * 0.8 + (l.glow ? l.glowB * 2 : 0) + (l.stroke ? l.strokeW * 2 : 0) : 8 + (l.kind === 'frame' && l.border ? l.borderW : 0)
+    const pad = l.kind === 'text' ? l.size * 0.8 + (l.glow ? l.glowB * 2 : 0) + (l.stroke ? l.strokeW * 2 : 0) : 8 + (l.kind === 'frame' && l.border ? l.borderW : 0) + (hasLook(l) ? lookPad(l) : 0)
     // an entrance animation can move the layer anywhere: then darken the whole canvas area it may cover
     const area = a || gf?.state ? { x: 0, y: 0, w: W, h: H } : { x: X - pad, y: Y - pad, w: l.w + pad * 2, h: layerHeight(l) + pad * 2 }
     // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
     const asset = l.kind === 'text' ? undefined : assets[l.assetId]
-    const still = !a && !gf?.state && !fx && !asset?.media
+    const still = !a && !gf?.state && !fx && !asset?.media && !hasImageFx(l)
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
   }
   if (snow?.front) drawSnow(ctx, W, H, snow, clock)

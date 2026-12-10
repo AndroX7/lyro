@@ -1,4 +1,5 @@
-import type { GroupFx as GroupFxT, LayerAnim as LayerAnimT, TextFx } from '../types'
+import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx } from '../types'
+import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import type { Align, AnimAfter, AnimEasing, AnimType, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
 
@@ -16,12 +17,16 @@ const TEXT_DEFAULTS: Omit<TextLayer, 'id' | 'name' | 'dot'> = {
   visible: true, locked: false, group: null, anim: null,
 }
 
+const LOOK_DEFAULTS: ImageLook = {
+  glow: false, glowC: '#ffb547', glowB: 24, stroke: false, strokeC: '#ffffff', strokeW: 4, ifx: 'none', ifxSpeed: 2,
+}
+
 const IMAGE_DEFAULTS: Omit<ImageLayer, 'id' | 'name' | 'dot' | 'assetId'> = {
-  kind: 'image', x: null, y: null, w: 200, h: 200, opacity: 1, lockAspect: true, visible: true, locked: false, group: null, key: null, anim: null,
+  ...LOOK_DEFAULTS, kind: 'image', x: null, y: null, w: 200, h: 200, opacity: 1, lockAspect: true, visible: true, locked: false, group: null, key: null, anim: null,
 }
 
 const FRAME_DEFAULTS: Omit<FrameLayer, 'id' | 'name' | 'dot'> = {
-  kind: 'frame', x: null, y: null, w: 360, h: 360, shape: 'circle', radius: 48, assetId: '',
+  ...LOOK_DEFAULTS, kind: 'frame', x: null, y: null, w: 360, h: 360, shape: 'circle', radius: 48, assetId: '',
   zoom: 1, panX: 0, panY: 0, opacity: 1, lockAspect: true,
   border: false, borderC: '#ffffff', borderW: 8, key: null,
   visible: true, locked: false, group: null, anim: null,
@@ -104,6 +109,14 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     ...(r.dead === true ? { dead: true } : {}),
     ...(typeof r.link === 'string' && r.link ? { link: r.link } : {}),
   }
+  const look = (): ImageLook => {
+    const d = LOOK_DEFAULTS
+    return {
+      glow: bool(r.glow, d.glow), glowC: color(r.glowC, d.glowC), glowB: num(r.glowB, d.glowB, 0, 200),
+      stroke: bool(r.stroke, d.stroke), strokeC: color(r.strokeC, d.strokeC), strokeW: num(r.strokeW, d.strokeW, 0, 100),
+      ifx: oneOf<ImageFx>(r.ifx, IMAGE_FX_IDS, d.ifx), ifxSpeed: num(r.ifxSpeed, d.ifxSpeed, 0.3, 20),
+    }
+  }
   if (r.kind === 'frame') {
     const d = FRAME_DEFAULTS
     return {
@@ -119,6 +132,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       lockAspect: bool(r.lockAspect, d.lockAspect),
       border: bool(r.border, d.border), borderC: color(r.borderC, d.borderC), borderW: num(r.borderW, d.borderW, 0, 500),
       key: normalizeKey(r.key),
+      ...look(),
     }
   }
   if (r.kind === 'image') {
@@ -131,6 +145,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       opacity: num(r.opacity, d.opacity, 0, 1),
       lockAspect: bool(r.lockAspect, d.lockAspect),
       key: normalizeKey(r.key),
+      ...look(),
     }
   }
   const d = TEXT_DEFAULTS
@@ -175,7 +190,7 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
       track: Math.round(l.track * k * 10) / 10, strokeW: Math.round(l.strokeW * k * 10) / 10, glowB: Math.round(l.glowB * k),
     }
   }
-  const box = { w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)) }
+  const box = { w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), glowB: Math.round(l.glowB * k), strokeW: Math.round(l.strokeW * k * 10) / 10 }
   if (l.kind === 'image') return { ...l, ...pos, ...box }
   return { ...l, ...pos, ...box, radius: Math.round(l.radius * k), borderW: Math.round(l.borderW * k * 10) / 10 }
 }

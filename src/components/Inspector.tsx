@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useStore, selectedGroup, selectedLayer } from '../store'
-import type { Align, AnimType, ChromaKey, Snow, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
+import type { Align, AnimType, ChromaKey, ImageFx, Snow, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
 import { Icon } from './icons'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { realBoldWeight } from '../lib/fontList'
@@ -13,6 +13,7 @@ import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import { assetLabel } from '../lib/media'
 import { DEFAULT_COUNT, HOOK_MAX, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, isHook, resetCounter, setCounterStart, setPlayerName, stepCounter, toRoman } from '../lib/generator'
 import { TEXT_FX, fxInfo, fxNeedsGlow } from '../lib/textfx'
+import { IMAGE_FX, imageFxInfo, imageFxNeedsGlow } from '../lib/imagefx'
 import { DEFAULT_SNOW } from '../lib/snow'
 import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
@@ -518,6 +519,37 @@ function PositionSection({ l, children }: { l: Layer; children?: React.ReactNode
   )
 }
 
+/** Glow, outline and looping effect of a picture / frame: they follow its shape, transparent parts included. */
+function ImageLookSection({ l }: { l: ImageLayer | FrameLayer }) {
+  const { set, setNow } = usePatch(l.id)
+  const info = imageFxInfo(l.ifx ?? 'none')
+  const pick = (ifx: ImageFx) => setNow({ ifx, ...(imageFxNeedsGlow(ifx) && !l.glow ? { glow: true, glowB: l.glowB || 24 } : {}) })
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Glow &amp; outline</span>{l.ifx && l.ifx !== 'none' && <span className="pill auto">Loops</span>}</div>
+      <div className="field">
+        <div className="lbl fx"><span>Glow</span><Toggle label="Image glow" on={!!l.glow} onClick={() => setNow({ glow: !l.glow })} /></div>
+        {l.glow && <div className="grid2 subfx"><Swatch label="Glow colour" value={l.glowC} onChange={glowC => set({ glowC })} /><NumIn k="B" label="Glow size" min={0} max={200} value={l.glowB} onChange={v => set({ glowB: clamp(v ?? 0, 0, 200) })} /></div>}
+      </div>
+      <div className="field">
+        <div className="lbl fx"><span>Outline</span><Toggle label="Image outline" on={!!l.stroke} onClick={() => setNow({ stroke: !l.stroke })} /></div>
+        {l.stroke && <div className="grid2 subfx"><Swatch label="Outline colour" value={l.strokeC} onChange={strokeC => set({ strokeC })} /><NumIn k="W" label="Outline width" min={1} max={100} value={l.strokeW} onChange={v => set({ strokeW: clamp(v ?? 0, 0, 100) })} /></div>}
+      </div>
+      <div className="field">
+        <div className="lbl">Effect</div>
+        <select className="sel-in" value={l.ifx ?? 'none'} aria-label="Image effect" onChange={e => pick(e.target.value as ImageFx)}>
+          {IMAGE_FX.map(x => <option key={x.fx} value={x.fx}>{x.label}</option>)}
+        </select>
+        {l.ifx && l.ifx !== 'none' && <>
+          <p className="help sub">{info.hint} Loops in the editor, in GIF / MP4 exports and in OBS.</p>
+          <div className="field"><div className="lbl">Seconds per cycle</div><SecondsIn label="Seconds per cycle" min={0.3} max={20} value={l.ifxSpeed} onChange={ifxSpeed => set({ ifxSpeed })} /></div>
+        </>}
+      </div>
+      <p className="help sub">Follows the picture's own shape: a transparent PNG glows around its outline, not its box.</p>
+    </div>
+  )
+}
+
 function ImageInspector({ l }: { l: ImageLayer }) {
   const asset = useStore(s => s.assets[l.assetId])
   const { set, setNow } = usePatch(l.id)
@@ -552,6 +584,7 @@ function ImageInspector({ l }: { l: ImageLayer }) {
           </div>
         </div>
       </div>
+      <ImageLookSection l={l} />
       <LayerKey l={l} />
       <AnimationSection l={l} />
       <PositionSection l={l}>
@@ -634,6 +667,7 @@ function FrameInspector({ l }: { l: FrameLayer }) {
           </div>
         </div>
       </div>
+      <ImageLookSection l={l} />
       <LayerKey l={l} />
       <AnimationSection l={l} />
       <PositionSection l={l}>

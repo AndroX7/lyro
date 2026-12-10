@@ -181,7 +181,7 @@ function glintSprite(color: string) {
   glints.set(color, c)
   return c
 }
-const drawGlint = (ctx: CanvasRenderingContext2D, color: string, x: number, y: number, r: number) => {
+export const drawGlint = (ctx: CanvasRenderingContext2D, color: string, x: number, y: number, r: number) => {
   if (r < 0.6) return
   const s = (64 / 22) * r
   ctx.drawImage(glintSprite(color), x - s / 2, y - s / 2, s, s)

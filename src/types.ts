@@ -8,6 +8,24 @@ export type ResetMode = 'keep-overlay' | 'blank'
 export type TextFx = 'none' | 'pulse' | 'flicker' | 'shine' | 'glitter' | 'fire' | 'blood' | 'electric'
   | 'rainbow' | 'flow' | 'hologram' | 'chase' | 'wave' | 'shake' | 'heartbeat' | 'glitch'
 
+/** looping effect on a picture / frame's glow and outline (see lib/imagefx.ts) */
+export type ImageFx = 'none' | 'pulse' | 'flicker' | 'shine' | 'rainbow' | 'heartbeat'
+
+/** Glow and outline around a picture or frame, following its shape (transparent parts included). */
+export interface ImageLook {
+  glow: boolean
+  glowC: string
+  /** glow size (blur) in px */
+  glowB: number
+  stroke: boolean
+  strokeC: string
+  strokeW: number
+  /** looping effect */
+  ifx: ImageFx
+  /** seconds per effect cycle */
+  ifxSpeed: number
+}
+
 export type AnimType = 'fade' | 'fly-left' | 'fly-right' | 'fly-up' | 'fly-down' | 'zoom' | 'pop' | 'bounce' | 'wipe' | 'typewriter'
 export type AnimEasing = 'linear' | 'ease-out' | 'ease-in-out' | 'back'
 /** after the entrance: stay on screen, leave again after `hold`, or keep repeating in → hold → out */
@@ -102,7 +120,7 @@ export interface ChromaKey {
 }
 
 /** A picture, video or animated GIF placed on top of the background (logo, badge, sticker…). */
-export interface ImageLayer extends LayerBase {
+export interface ImageLayer extends LayerBase, ImageLook {
   kind: 'image'
   /** key into the asset library; the binary lives outside the (undoable) doc */
   assetId: string
@@ -117,7 +135,7 @@ export interface ImageLayer extends LayerBase {
 export type FrameShape = 'circle' | 'rounded' | 'rect' | 'hexagon' | 'diamond'
 
 /** A shaped placeholder: a dropped image is scaled to cover the shape and clipped to it. */
-export interface FrameLayer extends LayerBase {
+export interface FrameLayer extends LayerBase, ImageLook {
   kind: 'frame'
   h: number
   shape: FrameShape
