@@ -1,8 +1,8 @@
 import type { Doc, FrameLayer, ImageFx, ImageLayer, Layer } from '../types'
 import { layerX, layerY } from './geometry'
 import { drawGlint, ember } from './textfx'
-import { drip3d, drop3d, splat3d } from './blood3d'
-import { drawBleed, drawSplatArt } from './fxart'
+import { splat3d } from './blood3d'
+import { drawSplatArt } from './fxart'
 
 /**
  * Glow and outline around pictures and frames, plus 25 looping effects on them (glow pulse, fire,
@@ -51,7 +51,7 @@ export const IMAGE_FX: ImageFxInfo[] = [
   { fx: 'scan', label: 'Scanner', group: 'Shine', hint: 'A beam of light scans down the picture, sci-fi style.', color: '#5ef2ff', aura: true },
   { fx: 'burning', label: 'Burning', group: 'Elements', hint: 'Flames rise from the picture, which glows with heat.', color: '#ff6a00', aura: true, spots: true, reach: 0.6 },
   { fx: 'burned', label: 'Burned', group: 'Elements', hint: 'Charred and smouldering: embers crackle and smoke drifts up.', color: '#ff5a1f', aura: true, spots: true, reach: 0.8 },
-  { fx: 'blood', label: 'Blood drip', group: 'Elements', hint: 'The picture bleeds: blood oozes out, drops swell, fall and splat.', color: '#b0001a', spots: true, reach: 0.9 },
+  { fx: 'blood', label: 'Blood drip', group: 'Elements', hint: 'Soaked in blood that runs down and drips off.', color: '#b0001a', spots: true, reach: 0.9 },
   { fx: 'splatter', label: 'Blood splatter', group: 'Elements', hint: 'Blood splats hit the picture, then fade away.', color: '#a3000f', spots: true, reach: 0.25 },
   { fx: 'electric', label: 'Electric', group: 'Elements', hint: 'Lightning crackles around the picture.', color: '#5ad7ff', aura: true, spots: true, reach: 0.45 },
   { fx: 'frost', label: 'Frozen', group: 'Elements', hint: 'Iced over: frosty tint, a cold glow and twinkling ice.', color: '#9fe8ff', aura: true, spots: true, reach: 0.1 },
@@ -738,12 +738,11 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       break
     }
     case 'blood': {
-      // 3D bleeding from wounds along the picture's bottom edge (its silhouette at halo resolution is the mask)
-      if (drawBleed(ctx, { mask: h.sil, sw: h.cw, sh: h.ch, mx: dx, my: dy, mw: dw, mh: dh, bottom: sp.bottom, key: `i${l.id}|${h.part}|${h.ver}|${h.cw}x${h.ch}`, unit: u * 0.4, color, clock, speed, seed })) break
       layer(h.over, 0.75)
       const pts = sp.bottom
       if (!pts.length) break
       const k = clamp(Math.round(l.w / (u * 0.22)), 3, 12)
+      const dark = mix(color, '#000000', 0.35), shine = mix(color, '#ffffff', 0.45)
       const size = u * 0.35
       ctx.save()
       for (let i = 0; i < k; i++) {
@@ -758,11 +757,25 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
         const len = maxLen * grow
         const x = hx(s.x), y0 = hy(s.y) - wd * 0.6
         ctx.globalAlpha = a0 * op * (1 - fall * 0.5)
-        drip3d(ctx, x, y0, wd, len, color)
+        ctx.fillStyle = dark
+        ctx.beginPath()
+        ctx.moveTo(x - wd * 0.6, y0)
+        ctx.quadraticCurveTo(x - wd * 0.25, y0 + len * 0.5, x - wd * 0.28, y0 + len)
+        ctx.lineTo(x + wd * 0.28, y0 + len)
+        ctx.quadraticCurveTo(x + wd * 0.25, y0 + len * 0.5, x + wd * 0.6, y0)
+        ctx.fill()
         const r = wd * (0.45 + 0.35 * grow) * (1 - fall * 0.3)
         const ddy = y0 + len + fall * fall * size * 1.6
         ctx.globalAlpha = a0 * op * (1 - fall)
-        drop3d(ctx, x, ddy, r, color, 1 + fall * 0.5)
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.arc(x, ddy, r, 0, TAU)
+        ctx.fill()
+        ctx.fillStyle = shine
+        ctx.globalAlpha = a0 * op * (1 - fall) * 0.5
+        ctx.beginPath()
+        ctx.arc(x - r * 0.35, ddy - r * 0.35, r * 0.25, 0, TAU)
+        ctx.fill()
       }
       ctx.restore()
       break

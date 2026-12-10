@@ -2,7 +2,7 @@
  * Bakes the source art in ../asset into the compact maps the 3D effects use (src/assets/fx).
  * Run after changing the art:  node scripts/bake-fx.mjs   (needs playwright-core and Chrome)
  *
- * Blood maps (drip, splatter, claws), one PNG each:
+ * Blood maps (splatter, claws), one PNG each:
  *   R = brightness of the paint (its shading, recoloured with the effect colour at run time)
  *   G = whiteness (highlights painted into the art)
  *   B = height (a dome built from the distance to the edge, plus a little of the paint's detail)
@@ -95,8 +95,8 @@ const files = await page.evaluate(async srcs => {
 
   const res = {}
 
-  // ---- drip and splatter: transparent PNGs
-  for (const [name, url, size, bevel] of [['drip', srcs.drip, 640, 7], ['splatter', srcs.splatter, 360, 6]]) {
+  // ---- splatter: a transparent PNG
+  for (const [name, url, size, bevel] of [['splatter', srcs.splatter, 360, 6]]) {
     const img = await load(url)
     const px = pixels(img, size, size)
     res[name] = toPng(bloodMap(px, size, size, bevel), size, size)
@@ -205,7 +205,7 @@ const files = await page.evaluate(async srcs => {
     res.skull = toPng(o, S, S)
   }
   return res
-}, { drip: src('bloody/blood_drip.png'), splatter: src('bloody/blood_splatter.png'), claw: src('claw_mark/claw_mark.png'), skull: src('skullhead/skullhead.png') })
+}, { splatter: src('bloody/blood_splatter.png'), claw: src('claw_mark/claw_mark.png'), skull: src('skullhead/skullhead.png') })
 
 for (const [name, data] of Object.entries(files)) {
   if (name === 'clawInfo') { console.log('claws:', JSON.stringify(data)); continue }

@@ -1,6 +1,4 @@
 import type { Doc, Layer, TextFx, TextLayer } from '../types'
-import { drip3d, drop3d } from './blood3d'
-import { drawBleed } from './fxart'
 
 /**
  * Looping text effects (glow pulse, fire, blood drips, lightning, glitch…), drawn on top of the
@@ -26,7 +24,7 @@ export const TEXT_FX: FxInfo[] = [
   { fx: 'shine', label: 'Diamond shine', group: 'Shine', hint: 'A glint sweeps across the letters and sparkles twinkle on them.' },
   { fx: 'glitter', label: 'Glitter', group: 'Shine', hint: 'Dozens of tiny glints twinkling all over the letters.', color: '#ffd84a' },
   { fx: 'fire', label: 'Fire', group: 'Elements', hint: 'Flames rise from the letters, which glow with heat.', color: '#ff6a00' },
-  { fx: 'blood', label: 'Blood drip', group: 'Elements', hint: 'The letters bleed: blood oozes out, drops swell, fall and splat.', color: '#b0001a' },
+  { fx: 'blood', label: 'Blood drip', group: 'Elements', hint: 'Blood runs down from the letters and drips off.', color: '#b0001a' },
   { fx: 'electric', label: 'Electric', group: 'Elements', hint: 'Lightning crackles around the letters.', color: '#5ad7ff' },
   { fx: 'rainbow', label: 'Rainbow', group: 'Colour', hint: 'A rainbow flows through the letters.' },
   { fx: 'flow', label: 'Colour flow', group: 'Colour', hint: 'Your colour and the effect colour flow through the letters.', color: '#ff3df0' },
@@ -433,8 +431,6 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
     case 'blood': {
       text()
       if (!base) return
-      // 3D bleeding from wounds along the bottom of the letters
-      if (drawBleed(ctx, { mask: base.canvas, mx: bx, my: by, bottom: edges(base).bottom, key: 't' + base.key, unit: size, color, clock, speed, seed })) return
       // the letters soak red towards the bottom
       ctx.save()
       ctx.globalAlpha *= 0.75
@@ -449,6 +445,7 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
       const spots = edges(base).bottom
       if (!spots.length) return
       const k = clamp(Math.round(base.canvas.width / (size * 0.75)), 3, 14)
+      const dark = mix(color, '#000000', 0.35), shine = mix(color, '#ffffff', 0.45)
       ctx.save()
       for (let i = 0; i < k; i++) {
         // spread along the text, jittered
@@ -463,12 +460,26 @@ export function drawTextFx(ctx: CanvasRenderingContext2D, l: TextLayer, clock: n
         const len = maxLen * grow
         const x = bx + s.x, y0 = by + s.y - wd * 0.4
         ctx.globalAlpha = 1 - fall * 0.5
-        drip3d(ctx, x, y0, wd, len, color)
-        // the drop: swelling at the tip, then falling away (stretched while it falls)
+        ctx.fillStyle = dark
+        ctx.beginPath()
+        ctx.moveTo(x - wd * 0.6, y0)
+        ctx.quadraticCurveTo(x - wd * 0.25, y0 + len * 0.5, x - wd * 0.28, y0 + len)
+        ctx.lineTo(x + wd * 0.28, y0 + len)
+        ctx.quadraticCurveTo(x + wd * 0.25, y0 + len * 0.5, x + wd * 0.6, y0)
+        ctx.fill()
+        // the drop: swelling at the tip, then falling away
         const r = wd * (0.45 + 0.35 * grow) * (1 - fall * 0.3)
         const dy = y0 + len + fall * fall * size * 1.6
         ctx.globalAlpha = 1 - fall
-        drop3d(ctx, x, dy, r, color, 1 + fall * 0.5)
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.arc(x, dy, r, 0, TAU)
+        ctx.fill()
+        ctx.fillStyle = shine
+        ctx.globalAlpha = (1 - fall) * 0.5
+        ctx.beginPath()
+        ctx.arc(x - r * 0.35, dy - r * 0.35, r * 0.25, 0, TAU)
+        ctx.fill()
       }
       ctx.restore()
       return

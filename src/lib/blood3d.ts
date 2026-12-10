@@ -73,46 +73,6 @@ export function drop3d(ctx: Ctx, x: number, y: number, r: number, color: string,
   ctx.globalAlpha = a
 }
 
-/**
- * A run of blood from an edge: `wd` wide at the top (x, y0), `len` long, narrowing to the tip.
- * Shaded across its width like a wet cylinder.
- */
-export function drip3d(ctx: Ctx, x: number, y0: number, wd: number, len: number, color: string) {
-  if (len <= 0.5) return
-  const t = tones(color)
-  const trace = (dx: number, dy: number) => {
-    ctx.beginPath()
-    ctx.moveTo(x + dx - wd * 0.6, y0 + dy)
-    ctx.quadraticCurveTo(x + dx - wd * 0.25, y0 + dy + len * 0.5, x + dx - wd * 0.28, y0 + dy + len)
-    ctx.lineTo(x + dx + wd * 0.28, y0 + dy + len)
-    ctx.quadraticCurveTo(x + dx + wd * 0.25, y0 + dy + len * 0.5, x + dx + wd * 0.6, y0 + dy)
-  }
-  ctx.fillStyle = SHADOW
-  trace(wd * 0.25, wd * 0.2)
-  ctx.fill()
-  const g = ctx.createLinearGradient(x - wd * 0.6, 0, x + wd * 0.6, 0)
-  g.addColorStop(0, t.deep)
-  g.addColorStop(0.28, t.lit)
-  g.addColorStop(0.55, t.base)
-  g.addColorStop(0.85, t.dark)
-  g.addColorStop(1, t.deep)
-  ctx.fillStyle = g
-  trace(0, 0)
-  ctx.fill()
-  if (len > wd) {
-    const a = ctx.globalAlpha
-    ctx.globalAlpha = a * 0.5
-    ctx.strokeStyle = '#ffffff'
-    ctx.lineCap = 'round'
-    ctx.lineWidth = Math.max(0.6, wd * 0.1)
-    ctx.beginPath()
-    ctx.moveTo(x - wd * 0.24, y0 + Math.min(len * 0.12, wd))
-    ctx.quadraticCurveTo(x - wd * 0.13, y0 + len * 0.45, x - wd * 0.12, y0 + len * 0.8)
-    ctx.stroke()
-    ctx.globalAlpha = a
-  }
-}
-
 let scratch: HTMLCanvasElement | null = null
 
 /**
