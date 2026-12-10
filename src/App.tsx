@@ -93,10 +93,18 @@ function useShortcuts() {
       if (sel?.kind === 'frame') fillFrame(sel.id, file, file.name || 'pasted-image.png')
       else addImageElement(file, file.name || 'pasted-image.png')
     }
+    // Chrome steps a focused number field on every wheel tick under the pointer: scrolling the inspector
+    // after typing in Y (or a glow size) kept nudging the layer. Scrolling over it now just scrolls.
+    const onWheel = (e: WheelEvent) => {
+      const t = e.target
+      if (t instanceof HTMLInputElement && t.type === 'number' && t === document.activeElement) t.blur()
+    }
     window.addEventListener('keydown', onKey)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('paste', onPaste)
+    window.addEventListener('wheel', onWheel, { capture: true, passive: true })
     return () => {
+      window.removeEventListener('wheel', onWheel, { capture: true })
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('paste', onPaste)

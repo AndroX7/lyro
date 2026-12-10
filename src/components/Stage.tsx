@@ -20,7 +20,9 @@ type Drag =
   | { kind: 'draw'; sx: number; sy: number }
   | Resize
   /** move the selected layers; `orig` holds them with resolved positions */
-  | { kind: 'move'; orig: Layer[]; box: Rect; sx: number; sy: number; moved: boolean }
+  /** `raw`: the layers as they were (auto-centred ones keep null x / y), `t0` / `far`: when it started and
+   *  how far (screen px) the pointer got, to tell a wobbly click from a drag */
+  | { kind: 'move'; orig: Layer[]; raw: Layer[]; box: Rect; sx: number; sy: number; moved: boolean; t0: number; far: number }
   /** scale the selected layers together from the selection box corner */
   | { kind: 'scale'; orig: Layer[]; box: Rect; sx: number; sy: number; moved: boolean }
   /** move the image inside a frame */
@@ -438,7 +440,7 @@ export function Stage() {
     }
     const moving = s.doc.layers.filter(x => ids.includes(x.id) && !x.locked)
     if (!moving.length) { showToast(ids.length > 1 ? 'These layers are locked. Unlock them to move.' : 'This layer is locked. Unlock it to move.'); return }
-    startDrag(e, { kind: 'move', orig: moving.map(x => resolved(x, W, H)), box: boundsOf(moving, W, H), sx: p.x, sy: p.y, moved: false })
+    startDrag(e, { kind: 'move', orig: moving.map(x => resolved(x, W, H)), raw: moving, box: boundsOf(moving, W, H), sx: p.x, sy: p.y, moved: false, t0: performance.now(), far: 0 })
   }
 
   /**
@@ -470,6 +472,7 @@ export function Stage() {
     }
     // a drag starts after 4 screen pixels: a slightly wobbly click must not move (or snap) the layer
     if (Math.abs(dx) + Math.abs(dy) > 4 * inv) d.moved = true
+    if (d.kind === 'move') d.far = Math.max(d.far, Math.hypot(dx, dy) / inv)
     if (!d.moved) return
     if (d.kind === 'move') {
       const snapped = snapMove({ ...d.box, x: d.box.x + dx, y: d.box.y + dy }, new Set(d.orig.map(l => l.id)), useStore.getState().doc, 6 * inv)
@@ -507,6 +510,12 @@ export function Stage() {
       const l = addTextLayer({ x: Math.round(x), y: Math.round(y), w: Math.round(Math.max(40, w)), size: Math.min(600, Math.max(8, size)), text: 'Your text' })
       setTool('select')
       setEditing(l.id)
+      return
+    }
+    // a click to select that wobbled a few pixels (a trackpad press usually slides down a little) is
+    // still a click: put the layers back, with their auto-centring, instead of nudging them every time
+    if (d.kind === 'move' && d.moved && d.far < 10 && performance.now() - d.t0 < 350) {
+      putLayers(d.raw)
       return
     }
     if (d.moved) commit()
