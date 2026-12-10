@@ -252,15 +252,22 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'image-glow', title: 'Glow & outline on pictures', group: 'Effects', keywords: 'image picture frame logo glow outline stroke neon pulse flicker shine diamond rainbow heartbeat effect png transparent',
-    summary: 'A glow, an outline and looping effects on any picture, GIF, video or frame.',
+    id: 'image-glow', title: 'Glow & outline on pictures', group: 'Effects', keywords: 'image picture frame logo glow outline stroke neon pulse flicker shine diamond rainbow heartbeat effect png transparent burning fire burned charred blood drip splatter electric lightning frozen ice frost toxic smoke holy light dark aura shadow shockwave ripple glitter prism scanner float shake swing spin coin bounce glitch',
+    summary: 'A glow, an outline and 25 looping effects (fire, blood, frost, lightning…) on any picture, GIF, video or frame.',
     body: () => <>
       <p>Every <b>image layer</b> and <b>frame</b> has a <b>Glow &amp; outline</b> section in the inspector. The glow and outline follow the picture's own shape, so a transparent PNG logo glows around its outline, not around its box. A green-screened video glows around the person.</p>
       <Steps items={[
         { title: 'Select a picture or frame', body: <>Any still image, GIF, video, frame photo, or the icon of a generator / hook counter.</> },
         { title: 'Turn on Glow and / or Outline', body: <>Pick a colour, a glow size and an outline width.</> },
-        { title: 'Pick an effect (optional)', body: <><b>Glow pulse</b>, <b>Neon flicker</b>, <b>Diamond shine</b>, <b>Rainbow glow</b> or <b>Heartbeat</b>, with the seconds per cycle. Pulse, flicker and rainbow switch the glow on for you.</> },
+        { title: 'Pick an effect (optional)', body: <>25 looping effects, with the seconds per cycle and, where it has one, the effect colour. Glow pulse, neon flicker and rainbow glow switch the glow on for you.</> },
       ]} />
+      <div className="fix-grid">
+        <div className="fix reveal"><b>Glow</b><span>Glow pulse, Neon flicker, Rainbow glow</span></div>
+        <div className="fix reveal"><b>Shine</b><span>Diamond shine, Glitter, Prism, Scanner</span></div>
+        <div className="fix reveal"><b>Elements</b><span>Burning, Burned, Blood drip, Blood splatter, Electric, Frozen, Toxic, Smoke</span></div>
+        <div className="fix reveal"><b>Magic</b><span>Holy light, Dark aura, Shockwave</span></div>
+        <div className="fix reveal"><b>Motion</b><span>Heartbeat, Float, Shake, Swing, Coin spin, Bounce, Glitch</span></div>
+      </div>
       <p>Effects loop in the editor, in GIF / MP4 exports and live in OBS. The glow and outline are drawn once and then reused, so dragging and moving stay smooth. Only a change to the picture's size or style redraws them.</p>
     </>,
   },

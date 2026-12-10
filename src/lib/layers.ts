@@ -18,7 +18,7 @@ const TEXT_DEFAULTS: Omit<TextLayer, 'id' | 'name' | 'dot'> = {
 }
 
 const LOOK_DEFAULTS: ImageLook = {
-  glow: false, glowC: '#ffb547', glowB: 24, stroke: false, strokeC: '#ffffff', strokeW: 4, ifx: 'none', ifxSpeed: 2,
+  glow: false, glowC: '#ffb547', glowB: 24, stroke: false, strokeC: '#ffffff', strokeW: 4, ifx: 'none', ifxSpeed: 2, ifxC: '#ff6a00',
 }
 
 const IMAGE_DEFAULTS: Omit<ImageLayer, 'id' | 'name' | 'dot' | 'assetId'> = {
@@ -114,7 +114,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     return {
       glow: bool(r.glow, d.glow), glowC: color(r.glowC, d.glowC), glowB: num(r.glowB, d.glowB, 0, 200),
       stroke: bool(r.stroke, d.stroke), strokeC: color(r.strokeC, d.strokeC), strokeW: num(r.strokeW, d.strokeW, 0, 100),
-      ifx: oneOf<ImageFx>(r.ifx, IMAGE_FX_IDS, d.ifx), ifxSpeed: num(r.ifxSpeed, d.ifxSpeed, 0.3, 20),
+      ifx: oneOf<ImageFx>(r.ifx, IMAGE_FX_IDS, d.ifx), ifxSpeed: num(r.ifxSpeed, d.ifxSpeed, 0.3, 20), ifxC: color(r.ifxC, d.ifxC),
     }
   }
   if (r.kind === 'frame') {

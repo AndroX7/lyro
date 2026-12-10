@@ -143,7 +143,7 @@ function tinted(s: Sprite, color: string) {
 
 /** soft round particle (fire), one per colour */
 const embers = new Map<string, HTMLCanvasElement>()
-function ember(color: string) {
+export function ember(color: string) {
   let c = embers.get(color)
   if (c) return c
   if (embers.size > 48) embers.clear() // tiny bitmaps, but the colour picker can make many

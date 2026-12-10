@@ -523,7 +523,11 @@ function PositionSection({ l, children }: { l: Layer; children?: React.ReactNode
 function ImageLookSection({ l }: { l: ImageLayer | FrameLayer }) {
   const { set, setNow } = usePatch(l.id)
   const info = imageFxInfo(l.ifx ?? 'none')
-  const pick = (ifx: ImageFx) => setNow({ ifx, ...(imageFxNeedsGlow(ifx) && !l.glow ? { glow: true, glowB: l.glowB || 24 } : {}) })
+  const groups = [...new Set(IMAGE_FX.map(x => x.group).filter(Boolean))]
+  const pick = (ifx: ImageFx) => {
+    const next = imageFxInfo(ifx)
+    setNow({ ifx, ...(next.color ? { ifxC: next.color } : {}), ...(imageFxNeedsGlow(ifx) && !l.glow ? { glow: true, glowB: l.glowB || 24 } : {}) })
+  }
   return (
     <div className="sec">
       <div className="sec-h"><span className="eyebrow">Glow &amp; outline</span>{l.ifx && l.ifx !== 'none' && <span className="pill auto">Loops</span>}</div>
@@ -538,11 +542,19 @@ function ImageLookSection({ l }: { l: ImageLayer | FrameLayer }) {
       <div className="field">
         <div className="lbl">Effect</div>
         <select className="sel-in" value={l.ifx ?? 'none'} aria-label="Image effect" onChange={e => pick(e.target.value as ImageFx)}>
-          {IMAGE_FX.map(x => <option key={x.fx} value={x.fx}>{x.label}</option>)}
+          <option value="none">None</option>
+          {groups.map(g => (
+            <optgroup key={g} label={g}>
+              {IMAGE_FX.filter(x => x.group === g).map(x => <option key={x.fx} value={x.fx}>{x.label}</option>)}
+            </optgroup>
+          ))}
         </select>
         {l.ifx && l.ifx !== 'none' && <>
           <p className="help sub">{info.hint} Loops in the editor, in GIF / MP4 exports and in OBS.</p>
-          <div className="field"><div className="lbl">Seconds per cycle</div><SecondsIn label="Seconds per cycle" min={0.3} max={20} value={l.ifxSpeed} onChange={ifxSpeed => set({ ifxSpeed })} /></div>
+          <div className="grid2 subfx">
+            <div><div className="lbl">Seconds per cycle</div><SecondsIn label="Seconds per cycle" min={0.3} max={20} value={l.ifxSpeed} onChange={ifxSpeed => set({ ifxSpeed })} /></div>
+            {info.color && <div><div className="lbl">Effect colour</div><Swatch label="Effect colour" value={l.ifxC || info.color} onChange={ifxC => set({ ifxC })} /></div>}
+          </div>
         </>}
       </div>
       <p className="help sub">Follows the picture's own shape: a transparent PNG glows around its outline, not its box.</p>

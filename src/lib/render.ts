@@ -441,13 +441,13 @@ export function drawScene(
       else if (l.kind === 'image') {
         const asset = assets[l.assetId], src = opts.frames?.[l.assetId]
         if (!hasLook(l)) drawImageLayer(c, l, W, H, asset, src)
-        else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media,
+        else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media, !!src,
           (cc, solid) => drawImageLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, src))
       } else if (l.kind === 'frame') {
         const asset = assets[l.assetId], src = opts.frames?.[l.assetId]
         if (!hasLook(l)) drawFrameLayer(c, l, W, H, asset, !!opts.placeholders, src)
         // the glow / outline follow the real picture only (an empty frame's grey placeholder is editor-only)
-        else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media,
+        else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media, !!src,
           (cc, solid) => drawFrameLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, solid ? false : !!opts.placeholders, src))
       }
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)

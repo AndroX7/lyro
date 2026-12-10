@@ -9,7 +9,9 @@ export type TextFx = 'none' | 'pulse' | 'flicker' | 'shine' | 'glitter' | 'fire'
   | 'rainbow' | 'flow' | 'hologram' | 'chase' | 'wave' | 'shake' | 'heartbeat' | 'glitch'
 
 /** looping effect on a picture / frame's glow and outline (see lib/imagefx.ts) */
-export type ImageFx = 'none' | 'pulse' | 'flicker' | 'shine' | 'rainbow' | 'heartbeat'
+export type ImageFx = 'none' | 'pulse' | 'flicker' | 'rainbow' | 'shine' | 'glitter' | 'prism' | 'scan'
+  | 'burning' | 'burned' | 'blood' | 'splatter' | 'electric' | 'frost' | 'toxic' | 'smoke'
+  | 'holy' | 'shadow' | 'ripple' | 'heartbeat' | 'float' | 'shake' | 'swing' | 'spin' | 'bounce' | 'glitch'
 
 /** Glow and outline around a picture or frame, following its shape (transparent parts included). */
 export interface ImageLook {
@@ -24,6 +26,8 @@ export interface ImageLook {
   ifx: ImageFx
   /** seconds per effect cycle */
   ifxSpeed: number
+  /** colour used by effects that have one (fire, blood, frost…) */
+  ifxC: string
 }
 
 export type AnimType = 'fade' | 'fly-left' | 'fly-right' | 'fly-up' | 'fly-down' | 'zoom' | 'pop' | 'bounce' | 'wipe' | 'typewriter'
