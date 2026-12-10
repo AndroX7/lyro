@@ -223,10 +223,7 @@ function spotsOf(paint: (c: CanvasRenderingContext2D) => void, X: number, Y: num
     for (let j = 0; j < hh; j++) for (let i = 0; i < w; i++) {
       if (a(i, j) < 160) continue
       const p = { x: (i + 0.5) * step, y: (j + 0.5) * step }
-      const up = a(i, j - 1) < 60
-      // an edge that falls mid-cell leaves a half-covered row below: still the bottom edge (a straight
-      // bottom was otherwise found only at its rounded corners)
-      const down = a(i, j + 1) < 60 || (a(i, j + 1) < 160 && a(i, j + 2) < 60)
+      const up = a(i, j - 1) < 60, down = a(i, j + 1) < 60
       if (up) spots.top.push(p)
       if (down) spots.bottom.push({ x: p.x, y: (j + 1) * step })
       if (up || down || a(i - 1, j) < 60 || a(i + 1, j) < 60) spots.edge.push(p)
