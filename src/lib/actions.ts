@@ -13,6 +13,7 @@ import { SAMPLE_LAYERS, sampleOverlay } from './sample'
 import { MEDIA_ACCEPT, MEDIA_TYPES, loadAsset, movingAssets } from './media'
 import { hasEndlessLoops } from './loops'
 import { DEFAULT_SNOW } from './snow'
+import { probeMedia, shouldOffer } from './reduce'
 
 export const PROJECT_ACCEPT = `${PROJECT_EXT},.zip,.json,application/json,application/zip`
 export const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2'
@@ -33,6 +34,20 @@ async function makeAssets(stored: StoredAsset[]): Promise<Record<string, Asset>>
   return out
 }
 
+/**
+ * Big files (over 1920px or a few MB) first get the "reduce" dialog: keep, resize or compress.
+ * Resolves with the file to import, or null when the import was cancelled there.
+ */
+async function offerReduce(file: Blob, name: string): Promise<{ blob: Blob; name: string } | null> {
+  const probe = await probeMedia(file, name)
+  if (!probe || !shouldOffer(probe)) return { blob: file, name }
+  return new Promise(resolve => {
+    const s = useStore.getState()
+    s.reduceReq?.resolve(null) // a newer import replaces one still waiting
+    s.setReduceReq({ file, name, probe, resolve })
+  })
+}
+
 const storedAssets = (assets: Record<string, Asset>): StoredAsset[] =>
   Object.values(assets).map(({ id, name, blob }) => ({ id, name, blob }))
 
@@ -43,8 +58,10 @@ const storedAssets = (assets: Record<string, Asset>): StoredAsset[] =>
 export async function addImageElement(file: Blob, name: string, at?: { x: number; y: number }) {
   const type = sniffType(file, name)
   if (!useStore.getState().bg || !MEDIA_TYPES.includes(type)) return importBackground(file, name)
+  const picked = await offerReduce(file, name)
+  if (!picked) return
   try {
-    const asset = await makeAsset(file, name)
+    const asset = await makeAsset(picked.blob, picked.name)
     const s = useStore.getState()
     s.addImageLayer(asset, at)
     const what = asset.media?.kind === 'video' ? 'Video' : asset.media ? 'Animation' : 'Image'
@@ -62,9 +79,10 @@ export async function pickAndAddImage() {
 /** Swap the picture of an existing image layer, keeping its width and position. */
 export async function replaceLayerImage(layerId: string) {
   const f = await pickFile(MEDIA_ACCEPT)
-  if (!f) return
+  const picked = f && await offerReduce(f, f.name)
+  if (!picked) return
   try {
-    const asset = await makeAsset(f, f.name)
+    const asset = await makeAsset(picked.blob, picked.name)
     const s = useStore.getState()
     const l = s.doc.layers.find(x => x.id === layerId)
     if (!l || l.kind !== 'image') return
@@ -110,8 +128,10 @@ export function toggleVisibility(ids: string[]) {
 /** Put an image into a frame: it is scaled to cover the frame, centred. */
 export async function fillFrame(layerId: string, file: Blob, name: string) {
   if (!MEDIA_TYPES.includes(sniffType(file, name))) return toast('Frames take an image (PNG, JPG, WebP), an animated GIF or a video (MP4, WebM, MOV).')
+  const picked = await offerReduce(file, name)
+  if (!picked) return
   try {
-    const asset = await makeAsset(file, name)
+    const asset = await makeAsset(picked.blob, picked.name)
     const s = useStore.getState()
     const l = s.doc.layers.find(x => x.id === layerId)
     if (!l || l.kind !== 'frame') return
@@ -159,9 +179,11 @@ export async function startBlank(width: number, height: number) {
 
 export async function importBackground(file: Blob, name: string) {
   if (!BACKGROUND_TYPES.includes(sniffType(file, name))) return toast('Use a PNG, JPG, WebP, GIF or MP4 file.')
+  const picked = await offerReduce(file, name)
+  if (!picked) return
   try {
     const first = !useStore.getState().bg
-    const bg = await makeBackground(file, name)
+    const bg = await makeBackground(picked.blob, picked.name)
     useStore.getState().setBackground(bg)
     const what = bg.kind === 'image' ? '' : bg.kind === 'video' ? ` video (${bg.duration.toFixed(1)}s)` : ` animation (${bg.duration.toFixed(1)}s)`
     toast(first ? `Imported ${bg.width}×${bg.height}${what}. Press T and drag to place text.` : 'Background replaced. Your layers are kept.')

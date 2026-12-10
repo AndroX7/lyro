@@ -1,0 +1,152 @@
+import { useEffect, useRef, useState } from 'react'
+import { useStore } from '../store'
+import { Icon } from './icons'
+import {
+  ReduceCancelled, defaultSide, estimate, fmtBytes, outSize, reduceMedia, reducedName, resizeSides,
+  type Estimate, type ReduceChoice, type ReduceMode, type ReduceRequest, type Strength,
+} from '../lib/reduce'
+
+const STRENGTHS: { id: Strength; label: string }[] = [{ id: 'light', label: 'Light' }, { id: 'medium', label: 'Medium' }, { id: 'strong', label: 'Strong' }]
+
+/** Asks how to bring a big file in (keep, resize or compress) before it is imported. */
+export function ReduceDialog() {
+  const req = useStore(s => s.reduceReq)
+  if (!req) return null
+  return <ReduceDialogInner key={`${req.name}:${req.file.size}`} req={req} />
+}
+
+function ReduceDialogInner({ req }: { req: ReduceRequest }) {
+  const { file, name, probe: p } = req
+  const sides = resizeSides(p)
+  const [mode, setMode] = useState<ReduceMode>(Math.max(p.width, p.height) > 1920 ? 'resize' : 'compress')
+  const [side, setSide] = useState(defaultSide(p))
+  const [strength, setStrength] = useState<Strength>('medium')
+  const [est, setEst] = useState<Record<string, Estimate | 'busy' | 'error'>>({})
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const estRef = useRef<Record<string, Estimate | 'busy' | 'error'>>({})
+  // estimates encode real data, so run them one at a time
+  const queue = useRef(Promise.resolve())
+  const abortRef = useRef<AbortController | null>(null)
+  const okRef = useRef<HTMLButtonElement>(null)
+
+  const choice = (m: ReduceMode): ReduceChoice => ({ mode: m, side, strength })
+  const keyOf = (m: ReduceMode) => (m === 'resize' ? `r${side}` : m === 'compress' ? `c${strength}` : 'o')
+
+  useEffect(() => { okRef.current?.focus() }, [])
+  useEffect(() => () => abortRef.current?.abort(), [])
+  useEffect(() => {
+    for (const m of ['resize', 'compress'] as const) {
+      const k = keyOf(m)
+      if (estRef.current[k]) continue
+      estRef.current[k] = 'busy'
+      setEst({ ...estRef.current })
+      const c = choice(m)
+      queue.current = queue.current.then(async () => {
+        try { estRef.current[k] = await estimate(file, p, c) } catch { estRef.current[k] = 'error' }
+        setEst({ ...estRef.current })
+      })
+    }
+  }, [side, strength]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const done = (r: { blob: Blob; name: string } | null) => {
+    useStore.getState().setReduceReq(null)
+    req.resolve(r)
+  }
+
+  const apply = async () => {
+    if (mode === 'original') return done({ blob: file, name })
+    // compressing something already well packed can come out bigger; then the original is better
+    const keep = (r: { blob: Blob; name: string }) => (mode === 'compress' && r.blob.size >= file.size ? { blob: file, name } : r)
+    const e = estRef.current[keyOf(mode)]
+    if (typeof e === 'object' && e.blob) return done(keep({ blob: e.blob, name: reducedName(name, e.blob) }))
+    const ac = new AbortController()
+    abortRef.current = ac
+    setError(null)
+    setProgress({ done: 0, total: 1 })
+    try {
+      done(keep(await reduceMedia(file, name, p, choice(mode), { signal: ac.signal, onProgress: (d, t) => setProgress({ done: d, total: t }) })))
+    } catch (err) {
+      if (!(err instanceof ReduceCancelled)) setError(err instanceof Error ? err.message : 'This file could not be reduced.')
+    } finally {
+      abortRef.current = null
+      setProgress(null)
+    }
+  }
+
+  const cancel = () => (progress ? abortRef.current?.abort() : done(null))
+
+  const sizeLine = (m: ReduceMode) => {
+    if (m === 'original') return fmtBytes(file.size)
+    const e = est[keyOf(m)]
+    if (!e || e === 'busy') return 'Calculating…'
+    if (e === 'error') return 'Size unknown'
+    const pct = Math.round((1 - e.bytes / file.size) * 100)
+    return `${e.exact ? '' : '≈ '}${fmtBytes(e.bytes)} · ${pct > 0 ? `−${pct}%` : 'not smaller'}`
+  }
+
+  const what = p.kind === 'video' ? 'video' : p.kind === 'anim' ? 'animation' : 'image'
+  const compressDesc = p.kind === 'video' ? 'Same size, MP4 at a lower bitrate.'
+    : p.kind === 'anim' ? `Same size, fewer colours${strength === 'strong' ? ' and half the frames' : ''}.`
+    : 'Same size, saved as WebP at a lower quality.'
+
+  const cards: { id: ReduceMode; title: string; desc: string; controls?: React.ReactNode }[] = [
+    { id: 'original', title: 'Keep original', desc: `Import the ${what} as it is.` },
+    {
+      id: 'resize', title: 'Resize', desc: 'Scale the longest side down.',
+      controls: <div className="seg">{sides.map(s => <button key={s} disabled={!!progress} className={side === s ? 'on' : ''} onClick={() => setSide(s)}>{s}px</button>)}</div>,
+    },
+    {
+      id: 'compress', title: 'Compress', desc: compressDesc,
+      controls: <div className="seg">{STRENGTHS.map(s => <button key={s.id} disabled={!!progress} className={strength === s.id ? 'on' : ''} onClick={() => setStrength(s.id)}>{s.label}</button>)}</div>,
+    },
+  ]
+  const pct = progress ? Math.round((progress.done / progress.total) * 100) : 0
+
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-labelledby="reduceTitle"
+      onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); cancel() } }}>
+      <div className="dialog wide">
+        <div className="dialog-head">
+          <h3 id="reduceTitle">Large {what}</h3>
+          <p><span className="mono">{name}</span> · {p.width}×{p.height} · {fmtBytes(file.size)}. Make it lighter before importing, so editing, saving and going live stay fast.</p>
+        </div>
+        <div className="rs-options rd-options" role="radiogroup" aria-label="Reduce option">
+          {cards.map(c => {
+            const [w, h] = outSize(p, choice(c.id))
+            return (
+              <div key={c.id} role="radio" tabIndex={0} aria-checked={mode === c.id} aria-disabled={!!progress}
+                className={'rs-card rd-card' + (mode === c.id ? ' on' : '')}
+                onClick={() => { if (!progress) setMode(c.id) }}
+                onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); if (!progress) setMode(c.id) } }}>
+                <span className="rs-radio" />
+                <b>{c.title}</b>
+                <span className="rs-desc">{c.desc}</span>
+                {c.controls}
+                <span className="rd-size mono">{w}×{h}<br />{sizeLine(c.id)}</span>
+              </div>
+            )
+          })}
+        </div>
+        {p.kind === 'video' && mode !== 'original' && p.alpha && (
+          <div className="warn"><Icon.warn /><span>This video is transparent. MP4 can't keep that, so transparent areas turn black. Keep the original to keep the transparency.</span></div>
+        )}
+        {p.kind === 'video' && mode !== 'original' && <p className="help note">Saved as MP4, without sound (overlays play muted).</p>}
+        {p.kind === 'anim' && p.type === 'image/webp' && mode !== 'original' && <p className="help note">Animated WebP is saved as GIF (no soft transparent edges).</p>}
+        {error && <div className="warn"><Icon.warn /><span>{error}</span></div>}
+        {progress ? (
+          <div className="rd-progress">
+            <div className="bar"><i style={{ width: pct + '%' }} /></div>
+            <span className="mono">{p.kind === 'image' ? 'Encoding…' : p.kind === 'video' ? `${pct}%` : `frame ${progress.done} / ${progress.total}`}</span>
+            <button className="btn" onClick={cancel}>Stop</button>
+          </div>
+        ) : (
+          <div className="dialog-foot">
+            <button className="btn" onClick={cancel}>Cancel import</button>
+            <button ref={okRef} className="btn primary" onClick={apply}>{mode === 'original' ? 'Import original' : 'Reduce & import'}</button>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

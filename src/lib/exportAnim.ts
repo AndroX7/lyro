@@ -26,9 +26,8 @@ export class ExportCancelled extends Error { constructor() { super('Export cance
 const tick = () => new Promise(r => setTimeout(r, 0))
 
 /** H.264 profiles to try, from most to least capable; picks the first the device can encode at this size. */
-async function pickAvcConfig(width: number, height: number, fps: number): Promise<VideoEncoderConfig> {
+export async function pickAvcConfig(width: number, height: number, fps: number, bitrate = Math.round(Math.min(40e6, Math.max(2e6, width * height * fps * 0.12)))): Promise<VideoEncoderConfig> {
   if (typeof VideoEncoder === 'undefined') throw new Error('MP4 export needs a Chromium-based browser (Chrome or Edge).')
-  const bitrate = Math.round(Math.min(40e6, Math.max(2e6, width * height * fps * 0.12)))
   for (const codec of ['avc1.640033', 'avc1.640028', 'avc1.4d0033', 'avc1.42003e', 'avc1.42001f']) {
     const cfg: VideoEncoderConfig = { codec, width, height, bitrate, framerate: fps, avc: { format: 'avc' } }
     try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) return cfg } catch { /* try next */ }

@@ -6,6 +6,7 @@ import { Stage } from './components/Stage'
 import { Inspector } from './components/Inspector'
 import { ResultModal } from './components/ResultModal'
 import { ResetDialog } from './components/ResetDialog'
+import { ReduceDialog } from './components/ReduceDialog'
 import { Toast } from './components/Toast'
 import { selectedGenerator, stepCounter } from './lib/generator'
 import { addImageElement, fillFrame, toggleMarked, toggleVisibility, pickAndOpenProject, restoreAutosave, saveProject, startAutosave } from './lib/actions'
@@ -136,6 +137,7 @@ export default function App() {
       <Inspector />
       <ResultModal />
       <ResetDialog />
+      <ReduceDialog />
       <Toast />
     </div>
   )

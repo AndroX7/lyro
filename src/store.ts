@@ -4,6 +4,7 @@ import { cloneLayer, layerUnits, newFrameLayer, newImageLayer, newTextLayer, tid
 import { layerX, layerY } from './lib/geometry'
 import { disposeBackground, isAnimated } from './lib/background'
 import { disposeAsset } from './lib/media'
+import type { ReduceRequest } from './lib/reduce'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
@@ -35,6 +36,8 @@ interface State {
   /** groups replaying on their own in the editor: group id → performance.now() at replay */
   groupReplay: Record<string, number>
   resetOpen: boolean
+  /** a big file waiting for the "reduce before import" choice */
+  reduceReq: ReduceRequest | null
   exportFormat: ExportFormat
   /** colour semi-transparent edges are blended with when exporting GIF */
   gifMatte: string
@@ -71,6 +74,7 @@ interface State {
   /** replay one group's animations in the editor (and stop it when `on` is false) */
   setGroupReplay: (group: string, on: boolean) => void
   setResetOpen: (open: boolean) => void
+  setReduceReq: (req: ReduceRequest | null) => void
   /** remove every text and image layer but keep the overlay (undoable) */
   clearLayers: () => void
   setExportFormat: (f: ExportFormat) => void
@@ -135,6 +139,7 @@ export const useStore = create<State>((set, get) => ({
   animLoop: false,
   groupReplay: {},
   resetOpen: false,
+  reduceReq: null,
   exportFormat: 'png',
   gifMatte: '#000000',
   hydrated: false,
@@ -206,6 +211,7 @@ export const useStore = create<State>((set, get) => ({
     return { groupReplay }
   }),
   setResetOpen: resetOpen => set({ resetOpen, editing: null }),
+  setReduceReq: reduceReq => set({ reduceReq }),
   clearLayers: () => {
     set(s => ({ doc: { ...s.doc, layers: [], groups: {} }, sel: [], editing: null, tool: 'select' }))
     get().commit()
