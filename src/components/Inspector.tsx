@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore, selectedGroup, selectedLayer } from '../store'
 import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer, Marquee } from '../types'
 import { Icon } from './icons'
@@ -9,6 +9,8 @@ import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib
 import { realBoldWeight } from '../lib/fontList'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
 import { FRAME_SHAPES, DEFAULT_MARQUEE } from '../lib/layers'
+import { pickScreenMedia } from '../lib/actions'
+import { FITS, centerQuad, detectScreens, newScreen, MAX_SCREENS } from '../lib/screens'
 import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, replayGroup, resetImageSize, toggleMarked } from '../lib/actions'
 import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
@@ -52,18 +54,20 @@ export function NumIn({ k, value, onChange, placeholder, step, min, max, label }
   )
 }
 
-const KEY_SLIDERS: [keyof Omit<ChromaKey, 'color'>, string, string][] = [
+const KEY_SLIDERS: ['similarity' | 'smoothness' | 'spill', string, string][] = [
   ['similarity', 'Similarity', 'Higher removes more shades of the screen colour'],
   ['smoothness', 'Smoothness', 'Softer, more gradual edges'],
   ['spill', 'Spill reduction', 'Washes the green glow out of edges and hair'],
 ]
 
 /** Toggle + settings for removing a green (or blue…) screen. `sample` returns a picture to detect the colour from. */
-function ChromaControls({ value, onChange, sample, what }: {
+function ChromaControls({ value, onChange, sample, what, owner }: {
   value: ChromaKey | null
   onChange: (k: ChromaKey | null, commit: boolean) => void
   sample: () => Promise<CanvasImageSource | null>
   what: string
+  /** whose screens these are ('bg' or a layer id): set where screens can be replaced */
+  owner?: string
 }) {
   const commit = useStore.getState().commit
   const detect = async () => {
@@ -109,6 +113,107 @@ function ChromaControls({ value, onChange, sample, what }: {
         </div>
         <p className="help sub">Green edges left? Raise Similarity a little. Parts of the subject disappearing? Lower it.</p>
       </>}
+      {value && owner && <KeyScreens key={owner} value={value} set={set} sample={sample} owner={owner} />}
+    </div>
+  )
+}
+
+/**
+ * The separate green screens of a keyed picture (found automatically, or added by hand), each with
+ * its own image / GIF / video warped onto its corners. Their outlines show on the stage while this is
+ * open; one screen at a time has its four corners out to drag.
+ */
+function KeyScreens({ value, set, sample, owner }: {
+  value: ChromaKey
+  set: (patch: Partial<ChromaKey>, now?: boolean) => void
+  sample: () => Promise<CanvasImageSource | null>
+  owner: string
+}) {
+  const screens = value.screens ?? []
+  const active = useStore(s => (s.screenEdit?.owner === owner ? s.screenEdit.active : null))
+  const assets = useStore(s => s.assets)
+  const [busy, setBusy] = useState(false)
+  const [found, setFound] = useState<number | null>(null)
+  const { setScreenEdit, showToast, commit } = useStore.getState()
+  // outlines on the stage while this section is open
+  useEffect(() => {
+    setScreenEdit({ owner, active: null })
+    return () => { if (useStore.getState().screenEdit?.owner === owner) setScreenEdit(null) }
+  }, [owner, setScreenEdit])
+  const patch = (i: number, p: Partial<(typeof screens)[number]>, now = true) => set({ screens: screens.map((s, j) => (j === i ? { ...s, ...p } : s)) }, now)
+  const detect = async () => {
+    setBusy(true)
+    try {
+      const src = await sample().catch(() => null)
+      if (!src) return
+      const quads = detectScreens(src, value)
+      if (typeof VideoFrame !== 'undefined' && src instanceof VideoFrame) src.close()
+      setFound(quads.length)
+      if (!quads.length) return showToast('No separate green screens found. Check the screen colour and Similarity, or add a screen by hand.')
+      // screens found again keep what they showed (by order: left to right)
+      set({ screens: quads.map((quad, i) => (screens[i] ? { ...screens[i], quad } : newScreen(quad, i + 1))) }, true)
+      setScreenEdit({ owner, active: null })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const choose = async (i: number) => {
+    const id = await pickScreenMedia()
+    if (id) patch(i, { assetId: id })
+  }
+  return (
+    <div className="field ks">
+      <div className="lbl"><span>Replace screens</span>{screens.length > 0 && <span className="dim">{screens.length} screen{screens.length > 1 ? 's' : ''}</span>}</div>
+      <div className="mini-btns">
+        <button className={'btn' + (screens.length ? '' : ' primary')} onClick={() => void detect()} disabled={busy}
+          title="Find each separate area of the screen colour and its four corners">{busy ? 'Detecting…' : screens.length ? 'Detect again' : 'Detect screens'}</button>
+        <button className="btn" disabled={screens.length >= MAX_SCREENS}
+          onClick={() => { set({ screens: [...screens, newScreen(centerQuad(), screens.length + 1)] }, true); setScreenEdit({ owner, active: screens.length }) }}>
+          <Icon.plus />Add by hand
+        </button>
+      </div>
+      {!screens.length && <p className="help sub">{found === 0 ? 'Nothing found yet. ' : ''}Each green screen gets its own image, GIF or video, warped to its corners. Things standing in front of a screen stay in front.</p>}
+      {screens.map((s, i) => {
+        const a = s.assetId ? assets[s.assetId] : undefined
+        const on = active === i
+        return (
+          <div key={s.id} className={'ks-card' + (on ? ' on' : '')}>
+            <div className="ks-head">
+              <span className="ks-num">{i + 1}</span>
+              <input className="in ks-name" value={s.name} aria-label={`Screen ${i + 1} name`} maxLength={40}
+                onChange={e => patch(i, { name: e.target.value }, false)} onBlur={commit} />
+              <button className={'chip-btn' + (on ? ' on' : '')} aria-pressed={on} onClick={() => setScreenEdit({ owner, active: on ? null : i })}
+                title="Drag this screen's four corners on the canvas">Corners</button>
+              <button className="lbtn" aria-label={`Remove ${s.name}`} title="Remove this screen"
+                onClick={() => { set({ screens: screens.filter((_, j) => j !== i) }, true); setScreenEdit({ owner, active: null }) }}><Icon.trash /></button>
+            </div>
+            <div className="ks-media">
+              <button className={'ks-thumb' + (a ? '' : ' empty')} onClick={() => void choose(i)} title={a ? `${a.name} · click to replace` : 'Choose an image, GIF or video'}>
+                {a ? <img src={a.url} alt="" /> : <Icon.upload />}
+                {a?.media && <span className="ks-kind">{a.media.kind === 'video' ? 'VIDEO' : 'GIF'}</span>}
+              </button>
+              <div className="ks-side">
+                <div className="ks-fname" title={a?.name}>{a ? a.name : 'Empty: stays see-through'}</div>
+                <div className="mini-btns">
+                  <button className="btn" onClick={() => void choose(i)}>{a ? 'Replace…' : 'Choose media…'}</button>
+                  {a && <button className="btn" onClick={() => patch(i, { assetId: '' })}>Clear</button>}
+                </div>
+              </div>
+            </div>
+            {a && <>
+              <div className="seg ks-fit">
+                {FITS.map(f => <button key={f.id} className={s.fit === f.id ? 'on' : ''} aria-pressed={s.fit === f.id} title={f.hint} onClick={() => patch(i, { fit: f.id })}>{f.label}</button>)}
+              </div>
+              <div className="range-row">
+                <input type="range" min={0} max={100} value={Math.round(s.opacity * 100)} aria-label={`${s.name} opacity`}
+                  onChange={e => patch(i, { opacity: Number(e.target.value) / 100 }, false)} onPointerUp={commit} onKeyUp={commit} />
+                <span className="mono ks-op">{Math.round(s.opacity * 100)}%</span>
+              </div>
+            </>}
+          </div>
+        )
+      })}
+      {screens.length > 0 && <p className="help sub">Click <b>Corners</b> and drag the four dots on the canvas to fine-tune a screen. Hidden corners (behind a chair…) are estimated from the visible edges.</p>}
     </div>
   )
 }
@@ -128,14 +233,14 @@ function BackgroundKey() {
     useStore.setState(s => ({ doc: { ...s.doc, bgKey: k } }))
     if (now) useStore.getState().commit()
   }
-  return <ChromaControls value={bgKey} onChange={onChange} sample={() => bgSample(bg)} what="overlay" />
+  return <ChromaControls value={bgKey} onChange={onChange} sample={() => bgSample(bg)} what="overlay" owner="bg" />
 }
 
 function LayerKey({ l }: { l: ImageLayer | FrameLayer }) {
   const asset = useStore(s => s.assets[l.assetId])
   const { setLayer, commit } = useStore.getState()
   if (!asset) return null
-  return <ChromaControls value={l.key} what={assetLabel(asset).toLowerCase()} sample={async () => asset.img}
+  return <ChromaControls value={l.key} what={assetLabel(asset).toLowerCase()} sample={async () => asset.img} owner={l.kind === 'image' ? l.id : undefined}
     onChange={(key, now) => { setLayer(l.id, { key }); if (now) commit() }} />
 }
 

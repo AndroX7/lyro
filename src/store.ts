@@ -59,6 +59,8 @@ interface State {
   editing: string | null
   tool: Tool
   zoom: number | null
+  /** green screens shown on the stage for editing: whose ('bg' or a layer id) and which one has its corners out */
+  screenEdit: { owner: string; active: number | null } | null
   checker: boolean
   resultOpen: boolean
   /** playhead for animated overlays, in seconds */
@@ -105,6 +107,7 @@ interface State {
   setEditing: (id: string | null) => void
   setTool: (t: Tool) => void
   setZoom: (z: number | null) => void
+  setScreenEdit: (e: { owner: string; active: number | null } | null) => void
   toggleChecker: () => void
   setResultOpen: (open: boolean) => void
   setPlayhead: (t: number) => void
@@ -200,6 +203,7 @@ export const useStore = create<State>((set, get) => ({
   editing: null,
   tool: 'select',
   zoom: null,
+  screenEdit: null,
   checker: true,
   resultOpen: false,
   playhead: 0,
@@ -270,6 +274,7 @@ export const useStore = create<State>((set, get) => ({
   setEditing: id => set({ editing: id }),
   setTool: tool => set({ tool }),
   setZoom: zoom => set({ zoom }),
+  setScreenEdit: screenEdit => set({ screenEdit }),
   toggleChecker: () => set(s => ({ checker: !s.checker })),
   setResultOpen: resultOpen => set(s => ({ resultOpen, editing: null, playing: resultOpen ? false : s.playing, animStart: resultOpen ? null : s.animStart, groupReplay: resultOpen ? {} : s.groupReplay })),
   setPlayhead: playhead => set({ playhead }),

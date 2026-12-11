@@ -135,6 +135,25 @@ export interface ChromaKey {
   smoothness: number
   /** how much leftover key colour is washed out of the edges */
   spill: number
+  /** separate screens of the key colour, each optionally showing its own media (absent = none) */
+  screens?: KeyScreen[]
+}
+
+/** four corners in 0..1 of the keyed picture: top-left, top-right, bottom-right, bottom-left */
+export type ScreenQuad = [[number, number], [number, number], [number, number], [number, number]]
+/** cover: fill and crop · contain: all of it, black bars · stretch: to the corners */
+export type ScreenFit = 'cover' | 'contain' | 'stretch'
+
+/** One green screen of a keyed picture, and what it shows (warped onto its corners, under the picture). */
+export interface KeyScreen {
+  id: string
+  name: string
+  quad: ScreenQuad
+  /** image / GIF / video from the asset library; '' = nothing (the screen stays see-through) */
+  assetId: string
+  fit: ScreenFit
+  /** 0..1 */
+  opacity: number
 }
 
 /** A picture, video or animated GIF placed on top of the background (logo, badge, sticker…). */

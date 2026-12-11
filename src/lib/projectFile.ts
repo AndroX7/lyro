@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { CustomFont, Doc, SlideRole, TransitionPreset } from '../types'
 import { normalizeWeather } from './weather'
-import { layerAssetIds, layerFonts, normalizeGroupFx, normalizeKey, normalizeLayer, tidyGroups } from './layers'
+import { docAssetIds, layerFonts, normalizeGroupFx, normalizeKey, normalizeLayer, tidyGroups } from './layers'
 import { DEFAULT_TRANSITION, normalizePresets, tfileType } from './transitions'
 
 /**
@@ -97,7 +97,7 @@ export function normalizeDeck(d: StoredDeck): StoredDeck {
 }
 
 /** asset ids used by any slide */
-export const deckAssetIds = (slides: { doc: Doc }[]) => new Set(slides.flatMap(x => x.doc.layers.flatMap(layerAssetIds)))
+export const deckAssetIds = (slides: { doc: Doc }[]) => new Set(slides.flatMap(x => docAssetIds(x.doc)))
 const deckFontFamilies = (slides: { doc: Doc }[]) => new Set(slides.flatMap(x => x.doc.layers.flatMap(layerFonts)))
 /** transition files still referenced by a preset */
 export const usedTFiles = (transitions: TransitionPreset[]) => new Set(transitions.flatMap(t => [t.file, t.sound]).filter((x): x is string => !!x))

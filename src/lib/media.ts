@@ -1,7 +1,7 @@
 import type { Asset, Doc } from '../types'
 import { loadImage } from './files'
 import { VIDEO_TYPES, ownCopy, sniffType } from './background'
-import { layerAssetIds } from './layers'
+import { keyAssetIds, layerAssetIds } from './layers'
 
 /**
  * Assets placed on top of the overlay (image layers and frames) can be still pictures, videos
@@ -146,6 +146,8 @@ export function movingAssets(doc: Doc, assets: Record<string, Asset>): Asset[] {
       if (a?.media) out.set(a.id, a)
     }
   }
+  // videos / GIFs on the background's green screens
+  for (const id of keyAssetIds(doc.bgKey)) { const a = assets[id]; if (a?.media) out.set(a.id, a) }
   return [...out.values()]
 }
 

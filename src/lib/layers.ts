@@ -1,4 +1,4 @@
-import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx } from '../types'
+import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx, KeyScreen, ScreenQuad} from '../types'
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
@@ -106,13 +106,33 @@ const oneOf = <T extends string>(v: unknown, opts: readonly T[], d: T): T => (op
 export function normalizeKey(raw: unknown): ChromaKey | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
+  const screens = Array.isArray(r.screens) ? r.screens.map(normalizeScreen).filter((s): s is KeyScreen => !!s).slice(0, 8) : []
   return {
     color: color(r.color, '#00ff00'),
     similarity: num(r.similarity, 0.4, 0, 1),
     smoothness: num(r.smoothness, 0.08, 0, 1),
     spill: num(r.spill, 0.1, 0, 1),
+    ...(screens.length ? { screens } : {}),
   }
 }
+
+function normalizeScreen(raw: unknown, i: number): KeyScreen | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const q = Array.isArray(r.quad) && r.quad.length === 4 ? r.quad.map(p => (Array.isArray(p) ? [num(p[0], 0, -1, 2), num(p[1], 0, -1, 2)] : null)) : null
+  if (!q || q.some(p => !p)) return null
+  return {
+    id: typeof r.id === 'string' && /^[\w-]{1,32}$/.test(r.id) ? r.id : `K${i}`,
+    name: typeof r.name === 'string' && r.name.trim() ? r.name.slice(0, 40) : `Screen ${i + 1}`,
+    quad: q as ScreenQuad,
+    assetId: typeof r.assetId === 'string' ? r.assetId.slice(0, 64) : '',
+    fit: r.fit === 'contain' || r.fit === 'stretch' ? r.fit : 'cover',
+    opacity: num(r.opacity, 1, 0, 1),
+  }
+}
+
+/** Media shown on a key's screens. */
+export const keyAssetIds = (k: ChromaKey | null | undefined) => (k?.screens ?? []).map(s => s.assetId).filter(Boolean)
 
 const ANIM_TYPE_IDS: readonly AnimType[] = ['fade', 'fly-left', 'fly-right', 'fly-up', 'fly-down', 'zoom', 'pop', 'bounce', 'wipe', 'typewriter']
 
@@ -339,9 +359,12 @@ export function layerFonts(l: Layer): string[] {
   return []
 }
 
+/** Images used by a doc: its layers' and the background's screens. */
+export const docAssetIds = (d: { layers: Layer[]; bgKey: ChromaKey | null }) => [...d.layers.flatMap(layerAssetIds), ...keyAssetIds(d.bgKey)]
+
 /** Images used by a layer: an image layer's picture, a filled frame's, a bracket's team logos. */
 export function layerAssetIds(l: Layer): string[] {
-  if (l.kind === 'image' || l.kind === 'frame') return l.assetId ? [l.assetId] : []
+  if (l.kind === 'image' || l.kind === 'frame') return [...(l.assetId ? [l.assetId] : []), ...keyAssetIds(l.key)]
   if (l.kind === 'bracket') return Object.values(l.logos)
   return []
 }

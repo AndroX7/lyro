@@ -108,6 +108,21 @@ export async function replaceLayerImage(layerId: string) {
   }
 }
 
+/** Pick an image, GIF or video for a green screen; resolves to its asset id (added to the library). */
+export async function pickScreenMedia(): Promise<string | null> {
+  const f = await pickFile(MEDIA_ACCEPT)
+  const picked = f && await offerReduce(f, f.name)
+  if (!picked) return null
+  try {
+    const asset = await makeAsset(picked.blob, picked.name)
+    useStore.getState().addAsset(asset)
+    return asset.id
+  } catch (e) {
+    toast(errMsg(e, 'That file could not be read.'))
+    return null
+  }
+}
+
 export function resetImageSize(layerId: string) {
   const s = useStore.getState()
   const l = s.doc.layers.find(x => x.id === layerId)

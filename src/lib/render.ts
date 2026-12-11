@@ -1,6 +1,7 @@
 import type { Asset, Doc, FrameLayer, FrameShape, ImageLayer, TextLayer } from '../types'
 import { layerHeight, layerLines, layerX, layerY } from './geometry'
 import { applyKey } from './chroma'
+import { drawScreens, screensMove } from './screens'
 import { animState, groupFrames, type AnimState } from './anim'
 import { assetFrame } from './media'
 import { drawTextFx, hasFx, type Sprite } from './textfx'
@@ -258,11 +259,13 @@ function clawBox(ctx: Ctx, l: TextLayer, W: number, H: number): ClawBox {
 }
 
 /** `src`: the asset's frame to draw (video / animation frame), default its live frame */
-export function drawImageLayer(ctx: CanvasRenderingContext2D, l: ImageLayer, W: number, H: number, asset: Asset | undefined, src = asset && assetFrame(asset)) {
+export function drawImageLayer(ctx: CanvasRenderingContext2D, l: ImageLayer, W: number, H: number, asset: Asset | undefined, src = asset && assetFrame(asset), assets?: Record<string, Asset>, frames?: Record<string, CanvasImageSource>) {
   if (!asset || !src || l.opacity <= 0) return
   ctx.save()
   ctx.globalAlpha *= l.opacity
   ctx.imageSmoothingQuality = 'high'
+  // what its green screens show goes under the keyed picture, so things in front stay in front
+  if (l.key?.screens && assets) drawScreens(ctx, l.key, layerX(l, W), layerY(l, H), l.w, l.h, assets, frames)
   ctx.drawImage(l.key ? applyKey(src, l.key) : src, layerX(l, W), layerY(l, H), l.w, l.h)
   ctx.restore()
 }
@@ -527,6 +530,7 @@ export function drawScene(
     ctx.fillStyle = opts.matte
     ctx.fillRect(0, 0, W, H)
   }
+  if (bg && doc.bgKey?.screens) drawScreens(ctx as CanvasRenderingContext2D, doc.bgKey, 0, 0, W, H, assets, opts.frames)
   if (bg) ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey) : bg, 0, 0, W, H)
   const groups = groupFrames(doc, opts.t, opts.groupT)
   const clock = opts.clock ?? performance.now() / 1000
@@ -563,9 +567,9 @@ export function drawScene(
       else if (sprite) c.drawImage(sprite.canvas, X + sprite.ox, Y + sprite.oy)
       else if (l.kind === 'image') {
         const asset = assets[l.assetId], src = opts.frames?.[l.assetId]
-        if (!hasLook(l)) drawImageLayer(c, l, W, H, asset, src)
-        else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media, !!src,
-          (cc, solid) => drawImageLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, src))
+        if (!hasLook(l)) drawImageLayer(c, l, W, H, asset, src, assets, opts.frames)
+        else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media || screensMove(l.key, assets), !!src,
+          (cc, solid) => drawImageLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, src, assets, opts.frames))
       } else if (l.kind === 'frame') {
         const asset = assets[l.assetId], src = opts.frames?.[l.assetId]
         if (!hasLook(l)) drawFrameLayer(c, l, W, H, asset, !!opts.placeholders, src)

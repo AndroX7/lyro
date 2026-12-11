@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { SlideBar } from './SlideBar'
 import { BlankStart } from './BlankStart'
 import { groupMembers, useStore } from '../store'
-import type { FrameLayer, Layer, TextLayer } from '../types'
+import type { FrameLayer, ImageLayer, Layer, ScreenQuad, TextLayer } from '../types'
+import { quadOk } from '../lib/screens'
 import { Icon } from './icons'
 import { drawScene, frameImageRect } from '../lib/render'
 import { ensureFonts } from '../lib/fonts'
@@ -330,6 +331,72 @@ function SelectionBox() {
       <span className="badge">{whole ? doc.groups[g!] : `${picked.length} layers`}<span className="dim"> · {Math.round(b.w)}×{Math.round(b.h)}</span></span>
       {!picked.some(l => l.locked) && <i className="handle h-se" data-handle="box" />}
     </div>
+  )
+}
+
+/**
+ * Outlines and numbers of the green screens being set up (Inspector › Green screen › Replace screens),
+ * with the active screen's four corners to drag, or its inside to move it whole.
+ */
+function ScreenOverlay({ W, H, inv }: { W: number; H: number; inv: number }) {
+  const edit = useStore(s => s.screenEdit)
+  const bgKey = useStore(s => s.doc.bgKey)
+  const layer = useStore(s => (s.screenEdit && s.screenEdit.owner !== 'bg' ? s.doc.layers.find(l => l.id === s.screenEdit!.owner) : undefined))
+  const drag = useRef<{ i: number; corner: number; start: [number, number]; orig: ScreenQuad } | null>(null)
+  if (!edit) return null
+  const img = layer?.kind === 'image' ? layer : null
+  const key = edit.owner === 'bg' ? bgKey : img?.key
+  const screens = key?.screens
+  if (!screens?.length || (edit.owner !== 'bg' && !img)) return null
+  const box = img ? { x: layerX(img, W), y: layerY(img, H), w: img.w, h: img.h } : { x: 0, y: 0, w: W, h: H }
+  const write = (i: number, quad: ScreenQuad) => {
+    const s = useStore.getState()
+    const k = edit.owner === 'bg' ? s.doc.bgKey : (s.doc.layers.find(l => l.id === edit.owner) as ImageLayer | undefined)?.key
+    if (!k?.screens) return
+    const next = { ...k, screens: k.screens.map((x, j) => (j === i ? { ...x, quad } : x)) }
+    if (edit.owner === 'bg') useStore.setState(st => ({ doc: { ...st.doc, bgKey: next } }))
+    else s.setLayer(edit.owner, { key: next })
+  }
+  const at = (e: React.PointerEvent, el: Element): [number, number] => {
+    const r = (el.closest('svg') as SVGSVGElement).getBoundingClientRect()
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]
+  }
+  const down = (e: React.PointerEvent, i: number, corner: number) => {
+    e.stopPropagation(); e.preventDefault()
+    ;(e.target as Element).setPointerCapture(e.pointerId)
+    drag.current = { i, corner, start: at(e, e.target as Element), orig: screens[i].quad }
+  }
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current
+    if (!d) return
+    const [u, v] = at(e, e.target as Element)
+    const r4 = (n: number) => Math.round(n * 10000) / 10000
+    const quad = d.orig.map(([x, y], c) => (d.corner < 0 ? [r4(x + u - d.start[0]), r4(y + v - d.start[1])] : c === d.corner ? [r4(u), r4(v)] : [x, y])) as ScreenQuad
+    if (quadOk(quad)) write(d.i, quad)
+  }
+  const up = () => { if (drag.current) { drag.current = null; useStore.getState().commit() } }
+  return (
+    <svg className="ks-overlay" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} viewBox={`0 0 ${box.w} ${box.h}`} preserveAspectRatio="none">
+      {screens.map((s, i) => {
+        const pts = s.quad.map(([u, v]) => [u * box.w, v * box.h])
+        const cx = pts.reduce((a, p) => a + p[0], 0) / 4, cy = pts.reduce((a, p) => a + p[1], 0) / 4
+        const on = edit.active === i
+        return (
+          <g key={s.id} className={'ks-q' + (on ? ' on' : '')}>
+            <polygon points={pts.map(p => p.join(',')).join(' ')} strokeWidth={(on ? 2.5 : 1.5) * inv} strokeDasharray={on ? undefined : `${6 * inv} ${4 * inv}`}
+              onPointerDown={on ? e => down(e, i, -1) : undefined} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+            <g className="ks-label" transform={`translate(${cx} ${cy}) scale(${inv})`}
+              onPointerDown={e => { e.stopPropagation(); useStore.getState().setScreenEdit({ owner: edit.owner, active: on ? null : i }) }}>
+              <circle r={15} /><text dy={5}>{i + 1}</text>
+            </g>
+            {on && pts.map(([x, y], c) => (
+              <circle key={c} className="ks-handle" cx={x} cy={y} r={7 * inv} strokeWidth={2 * inv}
+                onPointerDown={e => down(e, i, c)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+            ))}
+          </g>
+        )
+      })}
+    </svg>
   )
 }
 
@@ -684,6 +751,7 @@ export function Stage() {
                 )
               })}
               {multi && <SelectionBox />}
+              <ScreenOverlay W={W} H={H} inv={inv} />
               {editingLayer && <InlineEditor key={editingLayer.id} l={editingLayer} W={W} H={H} />}
               {guides.gx != null && <div className="guide v" style={{ left: guides.gx }} />}
               {guides.gy != null && <div className="guide h" style={{ top: guides.gy }} />}

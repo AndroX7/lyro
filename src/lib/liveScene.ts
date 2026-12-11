@@ -3,7 +3,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { currentSlides, useStore } from '../store'
 import { sniffType } from './background'
 import { slug } from './files'
-import { layerAssetIds, layerFonts } from './layers'
+import { docAssetIds, layerFonts } from './layers'
 import { userId } from './live'
 import type { DeckScene, SceneFile, SlideScene, Take } from './scene'
 import { RENDERS_BUCKET, deckChannel, liveChannel, supabase } from './supabase'
@@ -89,7 +89,7 @@ async function publishScene() {
   for (const x of currentSlides(s)) {
     const { doc, bg } = x
     const sceneAssets: Record<string, SceneFile> = {}
-    for (const a of doc.layers.flatMap(layerAssetIds).map(id => assets[id])) {
+    for (const a of docAssetIds(doc).map(id => assets[id])) {
       if (a && !sceneAssets[a.id]) sceneAssets[a.id] = { name: a.name, path: await putFile(uid, a.blob, a.blob, a.name, a.blob.type || sniffType(a.blob, a.name)) }
     }
     const families = new Set(doc.layers.flatMap(layerFonts))
