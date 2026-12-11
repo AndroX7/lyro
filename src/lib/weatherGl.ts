@@ -334,6 +334,95 @@ void main() {
   gl_FragColor = outc;
 }`
 
+/**
+ * Aurora wave: four layers of glossy ribbons along the bottom, back (taller, dimmer, slower) to front.
+ * Each ribbon is a sheet seen edge-on: lit by its slope (a fake normal, for depth), with a bright
+ * specular rim on its crest, a sheen band just under it, a highlight travelling along it and a glow
+ * above. Analytic (sines + cheap 1D noise), full resolution so the rims stay crisp, and skipped above
+ * its reach. All motion uses whole multiples of the loop angle, so it loops seamlessly.
+ */
+/** the aurora is drawn only over the bottom band it can reach (u_top: its top edge in clip space) */
+const AURORA_VS = `
+attribute vec2 a_pos;
+uniform float u_top;
+varying vec2 v_uv;
+void main() {
+  float y = mix(-1.0, u_top, a_pos.y * 0.5 + 0.5);
+  v_uv = vec2(a_pos.x * 0.5 + 0.5, y * 0.5 + 0.5);
+  gl_Position = vec4(a_pos.x, y, 0.0, 1.0);
+}`
+
+const AURORA_FS = `
+precision highp float;
+varying vec2 v_uv;
+uniform vec2 u_res;
+uniform float u_t, u_loop, u_reach, u_shape, u_soft, u_glow, u_speed, u_amount;
+uniform vec3 u_c1, u_c2, u_c3;
+const float TAU = 6.28318530718;
+
+float h1(float n) { return fract(sin(n) * 43758.5453); }
+float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
+vec3 grad(float g) { g = clamp(g, 0.0, 1.0); return g < 0.5 ? mix(u_c1, u_c2, g * 2.0) : mix(u_c2, u_c3, (g - 0.5) * 2.0); }
+
+/** height (0 = bottom, 1 = top) of ribbon i's crest at x */
+float crest(float x, float fi, float th) {
+  float cx = x * 2.0 - 1.0;
+  // sides: a valley rising at both edges (like a wave curling up); centre: a hill; even: level
+  float bowl = u_shape < 0.5 ? 0.25 + 0.75 * cx * cx : u_shape < 1.5 ? 0.62 : 1.0 - 0.75 * cx * cx;
+  float s = max(1.0, floor(u_speed + 0.5));
+  float w = 0.07 * sin(x * TAU * (0.9 + 0.3 * fi) + th * (1.0 + fi) * s + fi * 1.9)
+          + 0.035 * sin(x * TAU * 2.2 - th * 2.0 * s + fi * 2.7)
+          + 0.05 * (n1(x * 5.0 + fi * 11.0 + sin(th + fi) * 1.4) - 0.5);
+  return u_reach * (bowl * (1.18 - 0.2 * fi) + w);
+}
+
+void main() {
+  vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
+  float yb = 1.0 - uv.y;
+  // nothing to draw above the tallest crest and its glow (the glow reaches further when soft)
+  float cut = u_reach * 1.35 + 0.08 + 0.42 * u_soft + 0.12 * u_glow;
+  if (yb > cut) { gl_FragColor = vec4(0.0); return; }
+  float th = TAU * fract(u_t / u_loop);
+  float aa = 1.5 / u_res.y + u_soft * 0.012;
+  float px = 1.0 / u_res.x;
+  vec4 acc = vec4(0.0);
+  // a soft floor of light under everything
+  float floorA = (1.0 - smoothstep(0.0, u_reach * 0.7, yb)) * 0.28 * u_glow;
+  acc = vec4(grad(0.5) * floorA, floorA * 0.8);
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    float front = fi / 3.0;
+    float top = crest(uv.x, fi, th);
+    float slope = (crest(uv.x + 6.0 * px, fi, th) - top) / (6.0 * px) * (u_res.y / u_res.x);
+    float d = top - yb;               // > 0 inside the ribbon (below its crest)
+    float thick = u_reach * (0.22 + 0.12 * fi);
+    float v = clamp(d / thick, 0.0, 1.0);
+    // colour runs along the ribbon, each layer a little shifted, drifting slowly
+    vec3 base = grad(uv.x * 0.9 + 0.05 + (fi - 1.5) * 0.08 + 0.06 * sin(th + fi * 1.3));
+    // lit from the upper right: surfaces tilted towards it are brighter (depth)
+    float lit = 0.62 + 0.38 * clamp(0.5 + slope * 1.6, 0.0, 1.0);
+    // inside: solid at the crest, falling into shadow below (the dark folds between ribbons)
+    float body = smoothstep(-aa, aa, d) * (1.0 - smoothstep(0.35, 1.0, v) * 0.85);
+    vec3 col = base * lit * (0.3 + 0.7 * (1.0 - v));
+    // specular rim on the crest, a sheen band below it, a highlight travelling along
+    float trav = 0.55 + 0.9 * pow(0.5 + 0.5 * sin(uv.x * TAU * 1.4 - th * 2.0 + fi * 2.1), 6.0);
+    float rim = exp(-max(d, 0.0) / (0.003 + 0.01 * u_soft)) * smoothstep(-aa * 2.0, 0.0, d);
+    float sheen = exp(-pow((d - thick * 0.16) / (thick * 0.07 + 0.002), 2.0));
+    col += mix(base, vec3(1.0), 0.65) * rim * u_glow * trav * 1.1;
+    col += vec3(1.0) * sheen * 0.22 * u_glow * lit;
+    float a = clamp(body + rim * u_glow * 0.6, 0.0, 1.0);
+    // back layers sit deeper: dimmer and a touch see-through
+    float depth = 0.45 + 0.55 * front;
+    vec4 layer = vec4(col * a * depth, a * (0.55 + 0.45 * front));
+    // a glow just above the crest
+    float halo = exp(min(d, 0.0) / (0.025 + 0.07 * u_soft)) * (d < 0.0 ? 1.0 : 0.0) * 0.32 * u_glow * depth;
+    layer += vec4(mix(base, vec3(1.0), 0.3) * halo, halo * 0.75) * (1.0 - layer.a);
+    acc = layer + acc * (1.0 - layer.a);
+  }
+  // fade out before the cut, so there is never a line where drawing stops
+  gl_FragColor = acc * u_amount * (1.0 - smoothstep(cut - 0.1, cut, yb));
+}`
+
 const BLIT_FS = `
 precision mediump float;
 varying vec2 v_uv;
@@ -350,6 +439,7 @@ export interface PassContent {
   /** the back pass draws the atmosphere under the particles; the front pass over them (mist veils them) */
   atmosFirst: boolean
   mist: boolean
+  aurora: boolean
   sky: boolean
   haze: boolean
 }
@@ -364,6 +454,7 @@ export class WeatherEngine {
   private failed = false
   private particle!: Prog
   private atmos!: Prog
+  private aurora!: Prog
   private blit!: Prog
   private seeds!: WebGLBuffer
   private corners!: WebGLBuffer
@@ -388,6 +479,7 @@ export class WeatherEngine {
     try {
       this.particle = program(gl, PARTICLE_VS, PARTICLE_FS)
       this.atmos = program(gl, QUAD_VS, ATMOS_FS)
+      this.aurora = program(gl, AURORA_VS, AURORA_FS)
       this.blit = program(gl, QUAD_VS, BLIT_FS)
     } catch (e) {
       console.warn('[lyro] weather shaders', e)
@@ -442,7 +534,7 @@ export class WeatherEngine {
    */
   render(w: Weather, W: number, H: number, clock: number, pass: PassContent): HTMLCanvasElement | null {
     const atmos = pass.mist || pass.sky || pass.haze
-    if (!pass.particles && !atmos) return null
+    if (!pass.particles && !atmos && !pass.aurora) return null
     const gl = this.init()
     if (!gl) return null
     // very large overlays are drawn at most 2560 wide and stretched (the effects are soft)
@@ -544,8 +636,34 @@ export class WeatherEngine {
       gl.drawArrays(gl.TRIANGLES, 0, n * 6)
     }
 
-    if (pass.atmosFirst) { if (atmos) drawAtmos(); drawParticles() }
-    else { drawParticles(); if (atmos) drawAtmos() }
+    const drawAurora = () => {
+      if (!pass.aurora) return
+      // straight onto the canvas at full resolution (cheap enough, and the rims stay sharp)
+      const A = this.aurora, a = w.aurora
+      gl.useProgram(A.p)
+      quadAttrib(gl, this.quad, A.a.a_pos)
+      const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] as const }
+      gl.uniform2f(A.u.u_res, cw, ch)
+      gl.uniform1f(A.u.u_t, t)
+      gl.uniform1f(A.u.u_loop, WEATHER_LOOP)
+      gl.uniform1f(A.u.u_reach, a.reach)
+      gl.uniform1f(A.u.u_shape, a.shape === 'sides' ? 0 : a.shape === 'even' ? 1 : 2)
+      gl.uniform1f(A.u.u_soft, a.feather)
+      gl.uniform1f(A.u.u_glow, a.glow)
+      gl.uniform1f(A.u.u_speed, a.speed)
+      gl.uniform1f(A.u.u_amount, a.intensity)
+      gl.uniform3f(A.u.u_c1, ...rgb(a.c1))
+      gl.uniform3f(A.u.u_c2, ...rgb(a.c2))
+      gl.uniform3f(A.u.u_c3, ...rgb(a.c3))
+      // same reach as the shader's cut: nothing above it is shaded at all
+      const cut = Math.min(1, a.reach * 1.35 + 0.08 + 0.42 * a.feather + 0.12 * a.glow)
+      gl.uniform1f(A.u.u_top, cut * 2 - 1)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    }
+
+    // back: sky / mist, then the aurora, then far particles; front: near particles, the aurora, mist / haze
+    if (pass.atmosFirst) { if (atmos) drawAtmos(); drawAurora(); drawParticles() }
+    else { drawParticles(); drawAurora(); if (atmos) drawAtmos() }
     return this.canvas
   }
 }
@@ -564,8 +682,9 @@ export function passesOf(w: Weather): { back: PassContent; front: PassContent } 
   // the summer sky (sun glow, rays, clouds) always sits behind the text
   const sky = w.season === 'summer'
   const haze = w.season === 'winter' && w.storms
-  const back: PassContent = { particles: null, atmosFirst: true, mist: mist && !w.mist.front, sky, haze: false }
-  const front: PassContent = { particles: null, atmosFirst: false, mist: mist && w.mist.front, sky: false, haze }
+  const aurora = w.aurora.on
+  const back: PassContent = { particles: null, atmosFirst: true, mist: mist && !w.mist.front, aurora: aurora && !w.aurora.front, sky, haze: false }
+  const front: PassContent = { particles: null, atmosFirst: false, mist: mist && w.mist.front, aurora: aurora && w.aurora.front, sky: false, haze }
   if (p) {
     if (w.layer === 'behind') { back.particles = [0, 1.01]; front.haze = false; back.haze = haze }
     else if (w.layer === 'front') front.particles = [0, 1.01]

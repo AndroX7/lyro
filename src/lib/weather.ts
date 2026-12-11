@@ -1,4 +1,4 @@
-import type { Doc, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Weather, WeatherLayer } from '../types'
+import type { Aurora, AuroraShape, Doc, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Weather, WeatherLayer } from '../types'
 
 /**
  * Weather effects: one season at a time (winter, fall, spring, summer) plus mist, over the overlay.
@@ -24,6 +24,13 @@ export const FLOWERS: { id: FlowerKind; name: string }[] = [
 
 export const DEFAULT_MIST: Mist = { on: false, c1: '#3a7bff', c2: '#7a4dff', c3: '#c6e6ff', density: 0.6, cover: 'edges', speed: 1, reach: 0.45, feather: 0.5, front: false }
 
+export const DEFAULT_AURORA: Aurora = {
+  on: false, c1: '#5b1fd1', c2: '#c13dff', c3: '#ff8af0', reach: 0.38, shape: 'sides', feather: 0.35, glow: 0.75, speed: 1, intensity: 0.95, front: false,
+}
+
+/** quick picks for how high the aurora rises */
+export const AURORA_STOPS: { name: string; reach: number }[] = [{ name: 'Low', reach: 0.22 }, { name: 'Mid', reach: 0.38 }, { name: 'High', reach: 0.62 }]
+
 /** quick picks for how far the mist reaches */
 export const REACH_STOPS: { name: string; reach: number }[] = [{ name: 'Edges', reach: 0.18 }, { name: 'Mid', reach: 0.45 }, { name: 'Center', reach: 0.95 }]
 
@@ -41,6 +48,7 @@ export function defaultWeather(season: Season | null = 'winter'): Weather {
     storms: true, gusts: true, leaves: 'mixed', flowers: ['sakura', 'daisy', 'plumeria', 'lavender'], garden: true,
     sun: 'left', rays: true, clouds: true, motes: true,
     mist: { ...DEFAULT_MIST },
+    aurora: { ...DEFAULT_AURORA },
     ...(season ? SEASON_DEFAULTS[season] : {}),
   }
 }
@@ -48,7 +56,9 @@ export function defaultWeather(season: Season | null = 'winter'): Weather {
 /** Switch season, taking its preferred amount / wind / opacity but keeping everything else. */
 export const withSeason = (w: Weather, season: Season | null): Weather => ({ ...w, ...(season ? SEASON_DEFAULTS[season] : {}), season })
 
-export const hasWeather = (doc: Doc) => !!doc.weather && (!!doc.weather.season || doc.weather.mist.on)
+/** anything to draw: a season, mist or aurora */
+export const weatherOn = (w: Weather) => !!w.season || w.mist.on || w.aurora.on
+export const hasWeather = (doc: Doc) => !!doc.weather && weatherOn(doc.weather)
 
 const num = (v: unknown, d: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d)
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d)
@@ -70,6 +80,8 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
   const r = raw as Record<string, unknown>
   const d = defaultWeather(null)
   const m = (r.mist && typeof r.mist === 'object' ? r.mist : {}) as Record<string, unknown>
+  const au = (r.aurora && typeof r.aurora === 'object' ? r.aurora : {}) as Record<string, unknown>
+  const da = DEFAULT_AURORA
   const flowers = Array.isArray(r.flowers) ? r.flowers.filter((f): f is FlowerKind => FLOWERS.some(x => x.id === f)) : d.flowers
   return {
     season: r.season == null ? null : oneOf<Season>(r.season, ['winter', 'fall', 'spring', 'summer'], 'winter'),
@@ -87,6 +99,12 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
       density: num(m.density, DEFAULT_MIST.density, 0.05, 1), cover: oneOf<MistCover>(m.cover, ['edges', 'bottom', 'full'], DEFAULT_MIST.cover),
       speed: num(m.speed, 1, 0.2, 3), front: bool(m.front, false),
       reach: num(m.reach, DEFAULT_MIST.reach, 0.05, 1), feather: num(m.feather, DEFAULT_MIST.feather, 0, 1),
+    },
+    aurora: {
+      on: bool(au.on, false), c1: color(au.c1, da.c1), c2: color(au.c2, da.c2), c3: color(au.c3, da.c3),
+      reach: num(au.reach, da.reach, 0.08, 0.9), shape: oneOf<AuroraShape>(au.shape, ['sides', 'even', 'center'], da.shape),
+      feather: num(au.feather, da.feather, 0, 1), glow: num(au.glow, da.glow, 0, 1), speed: num(au.speed, da.speed, 0.2, 3),
+      intensity: num(au.intensity, da.intensity, 0.1, 1), front: bool(au.front, false),
     },
   }
 }

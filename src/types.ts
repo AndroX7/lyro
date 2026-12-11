@@ -420,6 +420,31 @@ export interface Mist {
   front: boolean
 }
 
+/** where an aurora rises highest: at the sides (a valley), evenly, or in the middle (a hill) */
+export type AuroraShape = 'sides' | 'even' | 'center'
+
+/** Aurora wave: glossy ribbons of light flowing along the bottom (an add-on, like mist). */
+export interface Aurora {
+  on: boolean
+  /** gradient colours, left → middle → right */
+  c1: string
+  c2: string
+  c3: string
+  /** how high it rises, 0..1 of the screen */
+  reach: number
+  shape: AuroraShape
+  /** 0..1 how soft the ribbons' edges are */
+  feather: number
+  /** 0..1 shine on the crests and the glow above them */
+  glow: number
+  /** flow speed multiplier */
+  speed: number
+  /** 0..1 */
+  intensity: number
+  /** over the text too */
+  front: boolean
+}
+
 /**
  * Weather effects over the overlay: one season at a time (or none) plus mist. Drawn with WebGL;
  * every particle's position is a pure function of the clock, so the editor, OBS and exports match
@@ -453,6 +478,7 @@ export interface Weather {
   clouds: boolean
   motes: boolean
   mist: Mist
+  aurora: Aurora
 }
 
 /** Falling snow settings. */
