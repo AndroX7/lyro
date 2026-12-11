@@ -128,10 +128,20 @@ export async function pickTFile(accept: string, types: string[]): Promise<string
   if (!f) return null
   const type = tfileType(f, f.name)
   if (!types.some(t => type === t || type.startsWith(t))) { toast('That file type is not supported here.'); return null }
-  if (f.size > 50 * 1024 * 1024) { toast('Files over 50 MB can\'t go live. Use a shorter or smaller file.'); return null }
   let blob: Blob
   try { blob = new Blob([await f.arrayBuffer()], { type }) } catch { toast('That file could not be read.'); return null }
-  const file = makeTFile(uid('F'), f.name, blob)
+  let name = f.name
+  // stinger videos and wipe pictures: offer to resize / compress (stingers keep transparency and sound)
+  if (type.startsWith('video/') || type.startsWith('image/')) {
+    const { offerReduce } = await import('./actions')
+    const picked = await offerReduce(blob, name, type.startsWith('video/') ? 'stinger' : 'media')
+    if (!picked) return null
+    blob = picked.blob
+    name = picked.name
+  }
+  // checked after reducing: a big file can come in once it is made smaller
+  if (blob.size > 50 * 1024 * 1024) { toast('Files over 50 MB can\'t go live. Resize or compress it, or use a shorter file.'); return null }
+  const file = makeTFile(uid('F'), name, blob)
   useStore.getState().addTFile(file)
   return file.id
 }

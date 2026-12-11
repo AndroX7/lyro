@@ -159,10 +159,11 @@ export default function App() {
       <Inspector />
       <ResultModal />
       <ResetDialog />
-      <ReduceDialog />
       <BracketDialog />
       <TransitionsDialog />
       <TableDialog />
+      {/* last: it can open from inside another dialog (a stinger upload in Transitions) */}
+      <ReduceDialog />
       <Toast />
     </div>
   )

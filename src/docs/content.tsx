@@ -526,7 +526,7 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>Effects</b><span>Zoom, Pixelate, Zoom blur, Glitch, Ripple, Burn and Spin, drawn on the GPU.</span></div>
         <div className="fix reveal"><b>Custom</b><span>Stinger video (with sound and a transition point), your own luma wipe picture, a sound on any transition, or a transition <b>designed in Lyro</b>.</span></div>
       </div>
-      <Callout kind="note" title="Stingers with sound">Use a WebM with transparency, or an MP4 on a green screen and turn on <b>Remove green screen</b> in the stinger. Set the <b>Transition point</b> to the moment it covers the screen. In OBS tick <i>Control audio via OBS</i> on the Browser Source to hear stingers and sounds in the mixer.</Callout>
+      <Callout kind="note" title="Stingers with sound">Use a WebM with transparency, or an MP4 on a green screen and turn on <b>Remove green screen</b> in the stinger. When you upload one you can <b>resize</b> or <b>compress</b> it first (saved as WebM with VP9 + Opus: transparency and sound are kept), so it loads instantly in OBS. Set the <b>Transition point</b> to the moment it covers the screen. In OBS tick <i>Control audio via OBS</i> on the Browser Source to hear stingers and sounds in the mixer.</Callout>
       <p><b>Designed in Lyro:</b> <i>+ Slide → Design a transition…</i> adds a transition slide. Build it like any slide: elements that animate in to cover the screen and "leave after" to clear it. The slides switch at its transition point.</p>
       <h3>Operators, phones and Stream Deck</h3>
       <Steps items={[

@@ -15,7 +15,7 @@ import { SAMPLE_LAYERS, sampleOverlay } from './sample'
 import { MEDIA_ACCEPT, MEDIA_TYPES, loadAsset, movingAssets } from './media'
 import { hasEndlessLoops } from './loops'
 import { defaultWeather } from './weather'
-import { probeMedia, shouldOffer } from './reduce'
+import { probeMedia, shouldOffer, type ReduceTarget } from './reduce'
 
 export const PROJECT_ACCEPT = `${PROJECT_EXT},.zip,.json,application/json,application/zip`
 export const FONT_ACCEPT = '.ttf,.otf,.woff,.woff2'
@@ -40,13 +40,16 @@ async function makeAssets(stored: StoredAsset[]): Promise<Record<string, Asset>>
  * Big files (over 1920px or a few MB) first get the "reduce" dialog: keep, resize or compress.
  * Resolves with the file to import, or null when the import was cancelled there.
  */
-async function offerReduce(file: Blob, name: string): Promise<{ blob: Blob; name: string } | null> {
+export async function offerReduce(file: Blob, name: string, target: ReduceTarget = 'media'): Promise<{ blob: Blob; name: string } | null> {
   const probe = await probeMedia(file, name)
-  if (!probe || !shouldOffer(probe)) return { blob: file, name }
+  // stingers always get the choice (when this browser can re-encode); other files only when big
+  const stinger = target === 'stinger' && probe?.kind === 'video' && typeof VideoEncoder !== 'undefined'
+  if (!probe || (!stinger && !shouldOffer(probe))) return { blob: file, name }
+  if (stinger) probe.audio = await import('./stinger').then(m => m.stingerHasAudio(file)).catch(() => false)
   return new Promise(resolve => {
     const s = useStore.getState()
     s.reduceReq?.resolve(null) // a newer import replaces one still waiting
-    s.setReduceReq({ file, name, probe, resolve })
+    s.setReduceReq({ file, name, probe, resolve, target })
   })
 }
 

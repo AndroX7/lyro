@@ -17,8 +17,11 @@ export function ReduceDialog() {
 
 function ReduceDialogInner({ req }: { req: ReduceRequest }) {
   const { file, name, probe: p } = req
+  const stinger = req.target === 'stinger' && p.kind === 'video'
   const sides = resizeSides(p)
-  const [mode, setMode] = useState<ReduceMode>(Math.max(p.width, p.height) > 1920 ? 'resize' : 'compress')
+  // stingers always get this choice; a small one starts on "keep"
+  const big = Math.max(p.width, p.height) > 1920 || p.size > (stinger ? 8 : 15) * 1048576
+  const [mode, setMode] = useState<ReduceMode>(stinger && !big ? 'original' : Math.max(p.width, p.height) > 1920 ? 'resize' : 'compress')
   const [side, setSide] = useState(defaultSide(p))
   const [strength, setStrength] = useState<Strength>('medium')
   const [est, setEst] = useState<Record<string, Estimate | 'busy' | 'error'>>({})
@@ -43,7 +46,7 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
       setEst({ ...estRef.current })
       const c = choice(m)
       queue.current = queue.current.then(async () => {
-        try { estRef.current[k] = await estimate(file, p, c) } catch { estRef.current[k] = 'error' }
+        try { estRef.current[k] = await estimate(file, p, c, req.target) } catch { estRef.current[k] = 'error' }
         setEst({ ...estRef.current })
       })
     }
@@ -65,7 +68,7 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
     setError(null)
     setProgress({ done: 0, total: 1 })
     try {
-      done(keep(await reduceMedia(file, name, p, choice(mode), { signal: ac.signal, onProgress: (d, t) => setProgress({ done: d, total: t }) })))
+      done(keep(await reduceMedia(file, name, p, choice(mode), { signal: ac.signal, onProgress: (d, t) => setProgress({ done: d, total: t }) }, req.target)))
     } catch (err) {
       if (!(err instanceof ReduceCancelled)) setError(err instanceof Error ? err.message : 'This file could not be reduced.')
     } finally {
@@ -85,8 +88,9 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
     return `${e.exact ? '' : '≈ '}${fmtBytes(e.bytes)} · ${pct > 0 ? `−${pct}%` : 'not smaller'}`
   }
 
-  const what = p.kind === 'video' ? 'video' : p.kind === 'anim' ? 'animation' : 'image'
-  const compressDesc = p.kind === 'video' ? 'Same size, MP4 at a lower bitrate.'
+  const what = stinger ? 'stinger' : p.kind === 'video' ? 'video' : p.kind === 'anim' ? 'animation' : 'image'
+  const compressDesc = stinger ? 'Same size, WebM (VP9) at a lower bitrate.'
+    : p.kind === 'video' ? 'Same size, MP4 at a lower bitrate.'
     : p.kind === 'anim' ? `Same size, fewer colours${strength === 'strong' ? ' and half the frames' : ''}.`
     : 'Same size, saved as WebP at a lower quality.'
 
@@ -108,8 +112,10 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
       onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); cancel() } }}>
       <div className="dialog wide">
         <div className="dialog-head">
-          <h3 id="reduceTitle">Large {what}</h3>
-          <p><span className="mono">{name}</span> · {p.width}×{p.height} · {fmtBytes(file.size)}. Make it lighter before importing, so editing, saving and going live stay fast.</p>
+          <h3 id="reduceTitle">{stinger ? (big ? 'Large stinger' : 'Stinger video') : `Large ${what}`}</h3>
+          <p><span className="mono">{name}</span> · {p.width}×{p.height}{stinger ? ` · ${p.duration.toFixed(1)} s` : ''} · {fmtBytes(file.size)}. {stinger
+            ? 'Resize or compress it so it loads instantly in OBS and live uploads stay quick. Transparency and sound are kept.'
+            : 'Make it lighter before importing, so editing, saving and going live stay fast.'}</p>
         </div>
         <div className="rs-options rd-options" role="radiogroup" aria-label="Reduce option">
           {cards.map(c => {
@@ -128,10 +134,13 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
             )
           })}
         </div>
-        {p.kind === 'video' && mode !== 'original' && p.alpha && (
+        {stinger && mode !== 'original' && (
+          <p className="help note">Saved as WebM (VP9{p.audio ? ' + Opus sound' : ''}){p.alpha ? ', transparency kept' : ''}.{p.audio ? '' : ' This video has no sound.'}</p>
+        )}
+        {!stinger && p.kind === 'video' && mode !== 'original' && p.alpha && (
           <div className="warn"><Icon.warn /><span>This video is transparent. MP4 can't keep that, so transparent areas turn black. Keep the original to keep the transparency.</span></div>
         )}
-        {p.kind === 'video' && mode !== 'original' && <p className="help note">Saved as MP4, without sound (overlays play muted).</p>}
+        {!stinger && p.kind === 'video' && mode !== 'original' && <p className="help note">Saved as MP4, without sound (overlays play muted).</p>}
         {p.kind === 'anim' && p.type === 'image/webp' && mode !== 'original' && <p className="help note">Animated WebP is saved as GIF (no soft transparent edges).</p>}
         {error && <div className="warn"><Icon.warn /><span>{error}</span></div>}
         {progress ? (
@@ -142,8 +151,8 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
           </div>
         ) : (
           <div className="dialog-foot">
-            <button className="btn" onClick={cancel}>Cancel import</button>
-            <button ref={okRef} className="btn primary" onClick={apply}>{mode === 'original' ? 'Import original' : 'Reduce & import'}</button>
+            <button className="btn" onClick={cancel}>{stinger ? 'Cancel' : 'Cancel import'}</button>
+            <button ref={okRef} className="btn primary" onClick={apply}>{mode === 'original' ? (stinger ? 'Use original' : 'Import original') : (stinger ? 'Reduce & use' : 'Reduce & import')}</button>
           </div>
         )}
       </div>

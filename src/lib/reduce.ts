@@ -25,16 +25,22 @@ export interface Probe {
   duration: number
   /** video: the first frame has transparent pixels (lost in MP4) */
   alpha: boolean
+  /** stinger: it has a sound track (kept when reduced) */
+  audio?: boolean
 }
 
 export type ReduceMode = 'original' | 'resize' | 'compress'
 export type Strength = 'light' | 'medium' | 'strong'
 export interface ReduceChoice { mode: ReduceMode; side: number; strength: Strength }
 
+/** what is being imported: an overlay / element (default), or a transition stinger (keeps transparency and sound) */
+export type ReduceTarget = 'media' | 'stinger'
+
 export interface ReduceRequest {
   file: Blob
   name: string
   probe: Probe
+  target?: ReduceTarget
   resolve: (r: { blob: Blob; name: string } | null) => void
 }
 
@@ -159,7 +165,7 @@ export function outSize(p: Probe, c: ReduceChoice): [number, number] {
   return p.kind === 'video' && c.mode !== 'original' ? [even(w), even(h)] : [w, h]
 }
 
-const extFor: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4' }
+const extFor: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'video/mp4': '.mp4', 'video/webm': '.webm' }
 /** The original name with the extension of the reduced file's format. */
 export const reducedName = (name: string, blob: Blob) => (extFor[blob.type] ? name.replace(/\.[^.]*$/, '') + extFor[blob.type] : name)
 
@@ -383,8 +389,15 @@ export interface Estimate {
 }
 
 /** How big the result of a choice will be. */
-export async function estimate(file: Blob, p: Probe, c: ReduceChoice): Promise<Estimate> {
+export async function estimate(file: Blob, p: Probe, c: ReduceChoice, target: ReduceTarget = 'media'): Promise<Estimate> {
   if (c.mode === 'original') return { bytes: file.size, exact: true }
+  if (target === 'stinger' && p.kind === 'video') {
+    const { stingerVideoBitrate, stingerAudioBitrate } = await import('./stinger')
+    const [w, h] = outSize(p, c)
+    // VP9 stores transparency as a second stream: about 45 % more for a transparent stinger (measured)
+    const bps = stingerVideoBitrate(w, h, c) * (p.alpha ? 1.45 : 1) + (p.audio ? stingerAudioBitrate(c) : 0)
+    return { bytes: Math.round(bps * p.duration / 8 * 1.03), exact: false }
+  }
   if (p.kind === 'image') {
     const blob = await reduceImage(file, p, c)
     return { bytes: blob.size, exact: true, blob }
@@ -396,8 +409,20 @@ export async function estimate(file: Blob, p: Probe, c: ReduceChoice): Promise<E
 }
 
 /** Apply a choice. The result keeps the original name with the new format's extension. */
-export async function reduceMedia(file: Blob, name: string, p: Probe, c: ReduceChoice, o: RunOpts = {}): Promise<{ blob: Blob; name: string }> {
+export async function reduceMedia(file: Blob, name: string, p: Probe, c: ReduceChoice, o: RunOpts = {}, target: ReduceTarget = 'media'): Promise<{ blob: Blob; name: string }> {
   if (c.mode === 'original') return { blob: file, name }
+  if (target === 'stinger' && p.kind === 'video') {
+    // WebM (VP9 with alpha + Opus): loaded only now, it is big
+    const { reduceStinger, StingerCancelled } = await import('./stinger')
+    const [w, h] = outSize(p, c)
+    try {
+      const blob = await reduceStinger(file, w, h, c, { signal: o.signal, onProgress: k => o.onProgress?.(Math.round(k * 1000), 1000) })
+      return { blob, name: reducedName(name, blob) }
+    } catch (e) {
+      if (e instanceof StingerCancelled) throw new ReduceCancelled()
+      throw e
+    }
+  }
   const blob = p.kind === 'image' ? await reduceImage(file, p, c)
     : p.kind === 'anim' ? (await reduceAnim(file, p, c, o)).blob
     : await reduceVideo(file, p, c, o)
