@@ -47,6 +47,12 @@ export async function ensureFonts(layers: Layer[]) {
       if (l.design === 'esports') for (const w of [400, 700]) specs.set(`${w} 64px "${l.style.nameFont}"`, all + '0123456789')
       continue
     }
+    if (l.kind === 'table') {
+      const all = l.title + l.columns.map(c => c.label).join('') + l.rows.flat().join('') + '0123456789#'
+      for (const w of [500, 600, 700, 800]) specs.set(`${w} 64px "${l.style.font}"`, all)
+      for (const w of [400, 700, 800]) specs.set(`${w} 64px "${l.style.headFont}"`, all)
+      continue
+    }
     if (l.kind === 'chat') {
       for (const w of [500, 700]) specs.set(`${w} 64px "${l.font}"`, 'Aa')
       continue

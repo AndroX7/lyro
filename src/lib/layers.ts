@@ -1,8 +1,9 @@
 import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx } from '../types'
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, MatchInfo, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
+import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
 
 export const DOTS = ['#ff6b3d', '#ffb547', '#4da3ff', '#3ddc97', '#c084fc', '#ff5d8f', '#5eead4']
 
@@ -58,6 +59,17 @@ function normalizePlatforms(raw: unknown): ChatPlatforms {
 
 export function newChatLayer(patch: Partial<ChatLayer>, index: number): ChatLayer {
   return { ...CHAT_DEFAULTS, name: 'TikTok chat', dot: DOTS[index % DOTS.length], ...patch, kind: 'chat', id: uid() }
+}
+
+export const TABLE_DEFAULTS: Omit<TableLayer, 'id' | 'name' | 'dot'> = {
+  kind: 'table', x: null, y: null, w: 640, h: 400, lockAspect: true, visible: true, locked: false, group: null, anim: null,
+  theme: 'neon', style: themeStyle('neon'), title: 'TOP SUPPORTERS', showTitle: true, header: true,
+  columns: [{ label: 'Name', align: 'left', width: 3 }, { label: 'Amount', align: 'right', width: 2 }], rows: [],
+  rank: true, medals: true, zebra: true, scale: 1, shown: 0, scroll: false, scrollSpeed: 0.6, shine: true, flash: true,
+}
+
+export function newTableLayer(patch: Partial<TableLayer>, index: number): TableLayer {
+  return { ...TABLE_DEFAULTS, name: 'Table', dot: DOTS[index % DOTS.length], ...patch, kind: 'table', id: uid() }
 }
 
 export const FRAME_SHAPES: readonly FrameShape[] = ['circle', 'rounded', 'rect', 'hexagon', 'diamond']
@@ -209,6 +221,40 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       bestOf: Math.round(num(r.bestOf, d.bestOf, 0, 99)),
     }
   }
+  if (r.kind === 'table') {
+    const d = TABLE_DEFAULTS
+    const theme = oneOf<TableTheme>(r.theme, THEMES.map(t => t.id), d.theme)
+    const base0 = themeStyle(theme)
+    const st = (r.style && typeof r.style === 'object' ? r.style : {}) as Record<string, unknown>
+    const style: TableStyle = {
+      font: str(st.font, base0.font), headFont: str(st.headFont, base0.headFont),
+      panel: color(st.panel, base0.panel), panelA: num(st.panelA, base0.panelA, 0, 1),
+      row: color(st.row, base0.row), rowA: num(st.rowA, base0.rowA, 0, 1),
+      title: color(st.title, base0.title), head: color(st.head, base0.head), text: color(st.text, base0.text),
+      muted: color(st.muted, base0.muted), accent: color(st.accent, base0.accent), line: color(st.line, base0.line),
+      radius: num(st.radius, base0.radius, 0, 60),
+      rowStyle: oneOf<TableRowStyle>(st.rowStyle, ['flat', 'cards', 'pills'], base0.rowStyle),
+      titleAlign: oneOf<Align>(st.titleAlign, ['left', 'center', 'right'], base0.titleAlign),
+    }
+    const columns: TableColumn[] = (Array.isArray(r.columns) ? r.columns : d.columns).slice(0, MAX_COLUMNS).map((c, i) => {
+      const o = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>
+      return { label: str(o.label, `Column ${i + 1}`).slice(0, 40), align: oneOf<Align>(o.align, ['left', 'center', 'right'], 'left'), width: num(o.width, 1, 0.3, 10) }
+    })
+    if (!columns.length) columns.push({ label: 'Column 1', align: 'left', width: 1 })
+    const rows = (Array.isArray(r.rows) ? r.rows : []).slice(0, MAX_ROWS)
+      .map(row => columns.map((_, i) => (Array.isArray(row) && typeof row[i] === 'string' ? (row[i] as string).slice(0, 200) : '')))
+    return {
+      ...base, kind: 'table',
+      name: str(r.name, 'Table'),
+      w: num(r.w, d.w, 40, 100000), h: num(r.h, d.h, 20, 100000), lockAspect: true,
+      theme, style, columns, rows,
+      title: str(r.title, d.title).slice(0, 80), showTitle: bool(r.showTitle, d.showTitle), header: bool(r.header, d.header),
+      rank: bool(r.rank, d.rank), medals: bool(r.medals, d.medals), zebra: bool(r.zebra, d.zebra),
+      scale: num(r.scale, d.scale, 0.5, 2), shown: Math.round(num(r.shown, d.shown, 0, MAX_ROWS)),
+      scroll: bool(r.scroll, d.scroll), scrollSpeed: num(r.scrollSpeed, d.scrollSpeed, 0.05, 5),
+      shine: bool(r.shine, d.shine), flash: bool(r.flash, d.flash),
+    }
+  }
   if (r.kind === 'chat') {
     const d = CHAT_DEFAULTS
     return {
@@ -268,6 +314,20 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     // glowFx / glowSpeed: the names used before the effect list grew (pulse, flicker, shine)
     fx: oneOf<TextFx>(r.fx ?? r.glowFx, TEXT_FX_IDS, d.fx), fxSpeed: num(r.fxSpeed ?? r.glowSpeed, d.fxSpeed, 0.3, 20), fxC: color(r.fxC, d.fxC),
     stroke: bool(r.stroke, d.stroke), strokeC: color(r.strokeC, d.strokeC), strokeW: num(r.strokeW, d.strokeW, 0, 60),
+    ...(normalizeMarquee(r.marquee) ? { marquee: normalizeMarquee(r.marquee) } : {}),
+  }
+}
+
+export const DEFAULT_MARQUEE: Marquee = { speed: 120, dir: 'left', gap: 120, fade: true }
+
+function normalizeMarquee(raw: unknown): Marquee | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  return {
+    speed: num(r.speed, DEFAULT_MARQUEE.speed, 5, 2000),
+    dir: r.dir === 'right' ? 'right' : 'left',
+    gap: num(r.gap, DEFAULT_MARQUEE.gap, 0, 4000),
+    fade: bool(r.fade, DEFAULT_MARQUEE.fade),
   }
 }
 
@@ -275,6 +335,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
 export function layerFonts(l: Layer): string[] {
   if (l.kind === 'text' || l.kind === 'chat') return [l.font]
   if (l.kind === 'bracket') return l.design === 'esports' ? [l.style.font, l.style.nameFont] : [l.style.font]
+  if (l.kind === 'table') return [l.style.font, l.style.headFont]
   return []
 }
 
@@ -298,6 +359,7 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
     }
   }
   if (l.kind === 'bracket') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)) }
+  if (l.kind === 'table') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)) }
   if (l.kind === 'chat') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(40, Math.round(l.h * k)), size: Math.max(8, Math.round(l.size * k)), radius: Math.round(l.radius * k) }
   const box = { w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), glowB: Math.round(l.glowB * k), strokeW: Math.round(l.strokeW * k * 10) / 10 }
   if (l.kind === 'image') return { ...l, ...pos, ...box }

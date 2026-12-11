@@ -75,8 +75,22 @@ interface LayerBase {
   link?: string
 }
 
+/** Running text (news-ticker style): the text scrolls through its box on one line, endlessly. */
+export interface Marquee {
+  /** pixels per second */
+  speed: number
+  /** the way the text moves */
+  dir: 'left' | 'right'
+  /** space between the end of the text and its next repeat, in px */
+  gap: number
+  /** fade the text out at both ends of the box */
+  fade: boolean
+}
+
 export interface TextLayer extends LayerBase {
   kind: 'text'
+  /** running text, null / absent = off */
+  marquee?: Marquee | null
   text: string
   font: string
   weight: number
@@ -283,10 +297,81 @@ export interface ChatLayer extends LayerBase {
   highlightC: string
 }
 
-export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer | ChatLayer
+/** a table's look, from its template (every colour can be changed after) */
+export type TableTheme = 'neon' | 'gold' | 'glass' | 'esports' | 'minimal' | 'candy'
+/** flat: one panel with lines; cards: a rounded card per row; pills: fully rounded rows */
+export type TableRowStyle = 'flat' | 'cards' | 'pills'
+
+export interface TableColumn {
+  label: string
+  align: Align
+  /** share of the width (relative to the other columns) */
+  width: number
+}
+
+export interface TableStyle {
+  font: string
+  /** title and header */
+  headFont: string
+  /** the panel behind everything */
+  panel: string
+  panelA: number
+  /** rows */
+  row: string
+  rowA: number
+  title: string
+  head: string
+  text: string
+  muted: string
+  /** amounts, the first row, highlights */
+  accent: string
+  line: string
+  radius: number
+  rowStyle: TableRowStyle
+  titleAlign: Align
+}
+
+/**
+ * A table on the overlay (donors, top supporters, a leaderboard…): a title, column headers and rows
+ * of text, drawn from a template. Its height follows its rows; `shown` + `scroll` turn a long list
+ * into a rolling one.
+ */
+export interface TableLayer extends LayerBase {
+  kind: 'table'
+  h: number
+  lockAspect: boolean
+  theme: TableTheme
+  style: TableStyle
+  title: string
+  showTitle: boolean
+  header: boolean
+  columns: TableColumn[]
+  /** cell texts, one array per row (as long as `columns`) */
+  rows: string[][]
+  /** a #1, #2… column on the left */
+  rank: boolean
+  /** gold / silver / bronze for the top three */
+  medals: boolean
+  /** alternate row shading */
+  zebra: boolean
+  /** text and row size, 1 = normal */
+  scale: number
+  /** rows visible at once (0 = all) */
+  shown: number
+  /** more rows than shown: roll through them like credits */
+  scroll: boolean
+  /** rows per second while rolling */
+  scrollSpeed: number
+  /** a light sweeps over the first row now and then */
+  shine: boolean
+  /** a row that was just added slides in and lights up */
+  flash: boolean
+}
+
+export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer | ChatLayer | TableLayer
 
 /** Fields that can be patched on any layer (all kinds share x/y/w/name/…). */
-export type LayerPatch = Partial<Omit<TextLayer, 'id' | 'kind'> & Omit<ImageLayer, 'id' | 'kind'> & Omit<FrameLayer, 'id' | 'kind'> & Omit<ChatLayer, 'id' | 'kind'>>
+export type LayerPatch = Partial<Omit<TextLayer, 'id' | 'kind'> & Omit<ImageLayer, 'id' | 'kind'> & Omit<FrameLayer, 'id' | 'kind'> & Omit<ChatLayer, 'id' | 'kind'> & Omit<TableLayer, 'id' | 'kind' | 'style'>>
 
 export interface Doc {
   name: string

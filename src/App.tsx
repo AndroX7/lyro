@@ -9,6 +9,7 @@ import { ResetDialog } from './components/ResetDialog'
 import { ReduceDialog } from './components/ReduceDialog'
 import { BracketDialog } from './components/BracketDialog'
 import { TransitionsDialog } from './components/TransitionsDialog'
+import { TableDialog } from './components/TableDialog'
 import { take } from './lib/slides'
 import { startChatSync } from './lib/chatActions'
 import { Toast } from './components/Toast'
@@ -39,7 +40,7 @@ function useShortcuts() {
       if (mod && key === 's') { e.preventDefault(); saveProject(); return }
       if (mod && key === 'o') { e.preventDefault(); pickAndOpenProject(); return }
       if (mod && key === 'e') { e.preventDefault(); if (s.bg) s.setResultOpen(true); return }
-      if (typing || s.resultOpen || s.resetOpen || s.transitionsOpen) return
+      if (typing || s.resultOpen || s.resetOpen || s.transitionsOpen || s.tableOpen) return
       // slides: Ctrl+Enter takes the edited slide, Alt+1…9 takes slide N, Ctrl+PageUp / PageDown opens the previous / next one
       if (mod && e.key === 'Enter') { e.preventDefault(); take(s.slideId); return }
       if (e.altKey && !mod && /^Digit[1-9]$/.test(e.code)) {
@@ -161,6 +162,7 @@ export default function App() {
       <ReduceDialog />
       <BracketDialog />
       <TransitionsDialog />
+      <TableDialog />
       <Toast />
     </div>
   )

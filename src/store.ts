@@ -73,6 +73,8 @@ interface State {
   resetOpen: boolean
   /** the "create bracket" dialog */
   bracketOpen: boolean
+  /** the "generate table" dialog */
+  tableOpen: boolean
   /** a big file waiting for the "reduce before import" choice */
   reduceReq: ReduceRequest | null
   exportFormat: ExportFormat
@@ -207,6 +209,7 @@ export const useStore = create<State>((set, get) => ({
   groupReplay: {},
   resetOpen: false,
   bracketOpen: false,
+  tableOpen: false,
   reduceReq: null,
   exportFormat: 'png',
   gifMatte: '#000000',

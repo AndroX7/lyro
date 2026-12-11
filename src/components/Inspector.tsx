@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useStore, selectedGroup, selectedLayer } from '../store'
-import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, Snow, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
+import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, Snow, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer, Marquee } from '../types'
 import { Icon } from './icons'
 import { ChatInspector } from './ChatInspector'
+import { TableInspector } from './TableInspector'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { realBoldWeight } from '../lib/fontList'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
-import { FRAME_SHAPES } from '../lib/layers'
+import { FRAME_SHAPES, DEFAULT_MARQUEE } from '../lib/layers'
 import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, replayGroup, resetImageSize, toggleMarked } from '../lib/actions'
 import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
@@ -145,7 +146,7 @@ function SecondsIn({ label, value, onChange, min = 0, max = 60, step = 0.1 }: { 
 }
 
 /** PowerPoint-style entrance animation of one layer. */
-function AnimationSection({ l }: { l: Layer }) {
+export function AnimationSection({ l }: { l: Layer }) {
   const { setLayer, commit } = useStore.getState()
   // inside a group/template, previewing replays that group so its elements play together
   const setAnimPreview = (on: boolean) => { if (!on) return; if (l.group) replayGroup(l.group); else useStore.getState().setAnimPreview(true) }
@@ -708,7 +709,7 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
     const dx = x == null ? 0 : x - b.x, dy = y == null ? 0 : y - b.y
     putLayers(picked.map(l => ({ ...l, x: layerX(l, doc.width) + dx, y: layerY(l, doc.height) + dy })))
   }
-  const kinds = { text: 0, image: 0, frame: 0, bracket: 0, chat: 0 }
+  const kinds = { text: 0, image: 0, frame: 0, bracket: 0, chat: 0, table: 0 }
   for (const l of picked) kinds[l.kind]++
   const summary = (Object.entries(kinds) as [keyof typeof kinds, number][]).filter(([, n]) => n).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`).join(' · ')
   return (
@@ -881,11 +882,59 @@ function TextInspector({ l }: { l: TextLayer }) {
         </div>
       </div>
 
+      <RunningTextSection l={l} />
       <AnimationSection l={l} />
       <PositionSection l={l}>
         <div className="field"><div className="lbl">Box width</div><NumIn k="W" label="Width" min={10} value={l.w} onChange={v => v != null && set({ w: Math.max(10, Math.round(v)) })} /></div>
       </PositionSection>
     </>
+  )
+}
+
+const SPEEDS: [string, number][] = [['Slow', 60], ['Normal', 120], ['Fast', 260]]
+
+/** running text: the text scrolls through its box on one line, like a news ticker */
+function RunningTextSection({ l }: { l: TextLayer }) {
+  const { set, setNow } = usePatch(l.id)
+  const m = l.marquee
+  const W = useStore(s => s.doc.width)
+  const patch = (p: Partial<Marquee>, now = false) => m && (now ? setNow : set)({ marquee: { ...m, ...p } })
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Running text</span>{m && <span className="pill manual">On</span>}</div>
+      <div className="field">
+        <div className="lbl fx"><span>Scroll the text through its box</span>
+          <Toggle label="Running text" on={!!m} onClick={() => setNow(m
+            ? { marquee: null }
+            // a narrow box is widened: a ticker reads best across most of the canvas
+            : { marquee: { ...DEFAULT_MARQUEE }, ...(l.w < W * 0.5 ? { w: Math.round(W * 0.8), x: Math.round(W * 0.1) } : {}) })} />
+        </div>
+        {!m && <p className="help sub">News-ticker style: one line that keeps moving. Great for announcements, donor thank-yous or socials.</p>}
+      </div>
+      {m && <>
+        <div className="field">
+          <div className="lbl"><span>Speed</span><span className="mono">{Math.round(m.speed)} px/s</span></div>
+          <div className="seg">
+            {SPEEDS.map(([label, v]) => <button key={label} className={Math.round(m.speed) === v ? 'on' : ''} onClick={() => patch({ speed: v }, true)}>{label}</button>)}
+          </div>
+          <div className="range-row" style={{ marginTop: 8 }}>
+            <input type="range" min={10} max={600} value={m.speed} aria-label="Speed" onChange={e => patch({ speed: Number(e.target.value) })} onPointerUp={() => useStore.getState().commit()} onKeyUp={() => useStore.getState().commit()} />
+          </div>
+        </div>
+        <div className="field grid2">
+          <div>
+            <div className="lbl">Direction</div>
+            <div className="seg">
+              <button className={m.dir === 'left' ? 'on' : ''} onClick={() => patch({ dir: 'left' }, true)} title="Moves to the left (reads naturally)">← Left</button>
+              <button className={m.dir === 'right' ? 'on' : ''} onClick={() => patch({ dir: 'right' }, true)} title="Moves to the right">Right →</button>
+            </div>
+          </div>
+          <div><div className="lbl">Gap</div><NumIn k="px" label="Gap between repeats" min={0} max={4000} value={m.gap} onChange={v => patch({ gap: clamp(Math.round(v ?? 0), 0, 4000) })} /></div>
+        </div>
+        <div className="field"><div className="lbl fx"><span>Soft edges</span><Toggle label="Soft edges" on={m.fade} onClick={() => patch({ fade: !m.fade }, true)} /></div></div>
+        <p className="help sub">The text box is the window it runs through: widen it with the side handles. Several lines are joined into one. Looping text effects (fire, glitch…) pause while it runs; glow and outline stay.</p>
+      </>}
+    </div>
   )
 }
 
@@ -1153,6 +1202,7 @@ export function Inspector() {
   else if (l.kind === 'frame') body = <FrameInspector key={l.id} l={l} />
   else if (l.kind === 'bracket') body = <BracketInspector key={l.id} l={l} />
   else if (l.kind === 'chat') body = <ChatInspector key={l.id} l={l} />
+  else if (l.kind === 'table') body = <TableInspector key={l.id} l={l} />
   else body = <TextInspector key={l.id} l={l} />
   return (
     <aside className="side right">

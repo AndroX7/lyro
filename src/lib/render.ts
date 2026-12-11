@@ -11,6 +11,7 @@ import { docHasMarks, drawMarked, drawSkull, markProgress, marksAnimating, skull
 import { SHADOW, drop3d, mixHex, tones } from './blood3d'
 import { drawBracketLayer } from './bracketDraw'
 import { drawChatLayer } from './chatDraw'
+import { drawTableLayer } from './tableDraw'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 
 /**
@@ -393,6 +394,67 @@ function strokeTextDashed(ctx: Ctx, l: TextLayer, W: number, H: number, offset: 
   ctx.restore()
 }
 
+/* ---------- running text ---------- */
+
+const measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null
+/** the one line a running text shows: its lines joined */
+const marqueeLine = (l: TextLayer) => l.text.split('\n').map(s => s.trim()).filter(Boolean).join('   ·   ')
+
+/** width of one repeat (text + gap), in px */
+export function marqueePeriod(l: TextLayer) {
+  if (!measureCtx || !l.marquee) return 1
+  measureCtx.font = fontSpec(l)
+  if (nativeLetterSpacing) measureCtx.letterSpacing = `${l.track}px`
+  return Math.max(1, measureCtx.measureText(marqueeLine(l)).width + l.marquee.gap)
+}
+
+/** seconds for a running text to come back to where it started (exports loop seamlessly over it) */
+export const marqueeLength = (doc: Doc) => Math.max(0, ...doc.layers.map(l => (l.kind === 'text' && l.visible && l.marquee ? marqueePeriod(l) / l.marquee.speed : 0)))
+
+const marqueeCanvas = new Map<string, HTMLCanvasElement>()
+
+/**
+ * Running text: the text on one line, repeated end to end and moving through the layer's box, cut
+ * at the box's left and right edges (softly, with `fade`). Glow and outline come along.
+ */
+function drawMarquee(ctx: CanvasRenderingContext2D, l: TextLayer, W: number, H: number, clock: number) {
+  const m = l.marquee!
+  const X = layerX(l, W), Y = layerY(l, H), h = layerHeight(l)
+  const line = marqueeLine(l)
+  const period = marqueePeriod(l)
+  const tw = period - m.gap
+  // room around the letters for the glow and outline
+  const pad = Math.ceil((l.glow ? l.glowB * 2 : 0) + (l.stroke ? l.strokeW * 2 : 0) + l.size * 0.4)
+  let c = marqueeCanvas.get(l.id)
+  if (!c) { if (marqueeCanvas.size > 50) marqueeCanvas.clear(); c = document.createElement('canvas'); marqueeCanvas.set(l.id, c) }
+  const cw = Math.max(1, Math.ceil(l.w)), ch = Math.max(1, Math.ceil(h + pad * 2))
+  if (c.width !== cw) c.width = cw
+  if (c.height !== ch) c.height = ch
+  const cx = c.getContext('2d')!
+  cx.setTransform(1, 0, 0, 1, 0, 0)
+  cx.clearRect(0, 0, cw, ch)
+  // where the first copy starts (moving left: from 0 back by the distance travelled)
+  const travelled = ((clock * m.speed) % period + period) % period
+  let x = m.dir === 'left' ? -travelled : travelled - period
+  const lineH = l.size * l.lh
+  const copy: TextLayer = { ...l, text: line, align: 'left', marquee: null, w: Math.ceil(tw) + 2, y: Math.round(pad + (h - lineH) / 2), x: 0 }
+  // drawTextLayer works in overlay coordinates: shift the copy into this small canvas
+  for (; x < cw; x += period) drawTextLayer(cx as unknown as Ctx, { ...copy, x: Math.round(x) }, cw, ch)
+  if (m.fade) {
+    const f = Math.min(cw * 0.15, l.size * 2.2) / cw
+    const g = cx.createLinearGradient(0, 0, cw, 0)
+    g.addColorStop(0, 'rgba(0,0,0,0)')
+    g.addColorStop(f, '#000')
+    g.addColorStop(1 - f, '#000')
+    g.addColorStop(1, 'rgba(0,0,0,0)')
+    cx.globalCompositeOperation = 'destination-in'
+    cx.fillStyle = g
+    cx.fillRect(0, 0, cw, ch)
+    cx.globalCompositeOperation = 'source-over'
+  }
+  ctx.drawImage(c, X, Y - pad)
+}
+
 /** Text with a looping effect: the plain and glowing letters come from cached bitmaps, textfx adds the rest. */
 /** the same layer without glow, one object per layer (so its sprite key is cached too) */
 const plainOf = new WeakMap<TextLayer, TextLayer>()
@@ -481,9 +543,11 @@ export function drawScene(
     // looping text effects (not while the typewriter is still writing the text)
     // hook counters: claw marks in place of the numeral, drawn from the 3D art every frame (they animate)
     const claws = l.kind === 'text' ? clawCount(l) : 0
-    const fx = !claws && l.kind === 'text' && hasFx(l) && (a?.chars ?? 1) >= 1
+    // running text: drawn on its own (no looping effect or cached bitmap; it moves every frame)
+    const marq = !claws && l.kind === 'text' && !!l.marquee && !!l.text.trim()
+    const fx = !marq && !claws && l.kind === 'text' && hasFx(l) && (a?.chars ?? 1) >= 1
     // the bitmap is used only where it gives the very same pixels: whole-pixel position, no scaling, all characters shown
-    const sprite = !fx && !claws && l.kind === 'text' && needsSprite(l) && Number.isInteger(X) && Number.isInteger(Y)
+    const sprite = !marq && !fx && !claws && l.kind === 'text' && needsSprite(l) && Number.isInteger(X) && Number.isInteger(Y)
       && (a?.chars ?? 1) >= 1 && (gf?.state?.scale ?? 1) === 1 && (a?.scale ?? 1) === 1
       ? textSprite(l, X, Y, W, H) : null
     const paint = (c: Ctx) => {
@@ -492,6 +556,7 @@ export function drawScene(
       if (a) applyAnim(c, a, { x: X, y: Y, w: l.w, h: layerHeight(l) }, !!sprite)
       if (claws && drawHookClaws(c, l.id, claws, clawBox(c as Ctx, l as TextLayer, W, H), (l as TextLayer).clawC ?? '#a3000f', !!opts.instantMarks,
         (l as TextLayer).glow && (l as TextLayer).glowB > 0 ? { color: (l as TextLayer).glowC, blur: (l as TextLayer).glowB } : undefined)) { /* drawn */ }
+      else if (marq) drawMarquee(c as CanvasRenderingContext2D, l as TextLayer, W, H, clock)
       else if (fx) drawFxText(c, l as TextLayer, X, Y, W, H, clock)
       else if (sprite) c.drawImage(sprite.canvas, X + sprite.ox, Y + sprite.oy)
       else if (l.kind === 'image') {
@@ -507,6 +572,7 @@ export function drawScene(
           (cc, solid) => drawFrameLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, solid ? false : !!opts.placeholders, src))
       }
       else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets, !!opts.instantMarks)
+      else if (l.kind === 'table') drawTableLayer(c as CanvasRenderingContext2D, l, W, H, { instant: !!opts.instantMarks, clock, placeholder: !!opts.placeholders })
       else if (l.kind === 'chat') drawChatLayer(c as CanvasRenderingContext2D, l, W, H, { placeholder: !!opts.placeholders })
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)
       c.restore()
@@ -519,7 +585,7 @@ export function drawScene(
     const area = a || gf?.state ? { x: 0, y: 0, w: W, h: H } : { x: X - pad, y: Y - pad, w: l.w + pad * 2, h: layerHeight(l) + pad * 2 }
     // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
     const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
-    const still = !a && !gf?.state && !fx && !claws && !asset?.media && !hasImageFx(l)
+    const still = !a && !gf?.state && !fx && !marq && !claws && !asset?.media && !hasImageFx(l)
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
   }
   if (snow?.front) drawSnow(ctx, W, H, snow, clock)

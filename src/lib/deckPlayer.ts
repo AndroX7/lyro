@@ -13,7 +13,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { ensureFxAssets } from './gl3d'
 import { createFrameReader, disposeBackground, loadBackground, type Background, type FrameReader } from './background'
 import { loadAsset, movingAssets } from './media'
-import { hasEndlessLoops } from './loops'
+import { hasEndlessLoops, hasSmoothMotion } from './loops'
 import { marksAnimating } from './marks'
 import { ensureFonts, registerCustomFont } from './fonts'
 import { drawScene } from './render'
@@ -23,6 +23,7 @@ import { drawTransition } from './transitionFx'
 import { onChat, syncChatFeeds } from './chatFeed'
 import { chatAnimating } from './chatDraw'
 import { bracketsAnimating } from './bracketAnim'
+import { tablesAnimating } from './tableDraw'
 import { presetLength, resolveTransition } from './transitions'
 import { airSlides, asDeck, findSlide, type AnyScene, type DeckScene, type SlideScene, type Take } from './scene'
 import { RENDERS_BUCKET, deckChannel, liveChannel, supabase } from './supabase'
@@ -306,7 +307,7 @@ export function createPlayer(opts: PlayerOptions) {
     for (const [g, at] of rt.groupStart) groupT[g] = (now - at) / 1000
     drawScene(ctx, doc, src, rt.assets, { t, groupT })
     const groupMoving = Object.entries(groupT).some(([g, gt]) => groupAnimatingAt(doc, g, gt))
-    const busy = (bg && bg.kind !== 'image') || groupMoving || t < 0 || chatAnimating(doc, now) || bracketsAnimating() || animatingAt(doc, t) || movingAssets(doc, rt.assets).length > 0 || marksAnimating()
+    const busy = (bg && bg.kind !== 'image') || groupMoving || t < 0 || chatAnimating(doc, now) || bracketsAnimating() || tablesAnimating() || hasSmoothMotion(doc) || animatingAt(doc, t) || movingAssets(doc, rt.assets).length > 0 || marksAnimating()
     return { busy: !!busy, fxOnly: !busy && hasEndlessLoops(doc) }
   }
 

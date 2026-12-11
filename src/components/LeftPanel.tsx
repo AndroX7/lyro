@@ -1,5 +1,6 @@
 import { openBracketDialog } from '../lib/bracketActions'
 import { addChatBox } from '../lib/chatActions'
+import { openTableDialog } from '../lib/tableActions'
 import { sourceLabel } from '../lib/chatDraw'
 import { CHAT_SOURCES } from '../lib/layers'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -173,6 +174,7 @@ function LayerKind({ l }: { l: Layer }) {
   if (l.kind === 'text') return <span className="kind" title="Text"><Icon.text /></span>
   if (l.kind === 'bracket') return <span className="kind" title="Bracket"><Icon.bracket /></span>
   if (l.kind === 'chat') return <span className="kind" title="Live comments"><Icon.chat /></span>
+  if (l.kind === 'table') return <span className="kind" title="Table"><Icon.table /></span>
   if (l.kind === 'frame' && !l.assetId) return <span className="kind" title="Frame"><Icon.frame /></span>
   return <span className={'kind' + (l.kind === 'frame' ? ' round' : '')} title={l.kind === 'frame' ? 'Frame' : assetLabel(asset)}>{url ? <img src={url} alt="" /> : <Icon.warn />}</span>
 }
@@ -372,6 +374,9 @@ export function LeftPanel() {
         </button>
         <button className="btn" disabled={!hasBg} title="A tournament bracket: single or double elimination, any number of players. Results update live." onClick={openBracketDialog}>
           <Icon.bracket />Create bracket
+        </button>
+        <button className="btn" disabled={!hasBg} title="A table on the overlay: donors, top supporters, a leaderboard… with templates" onClick={openTableDialog}>
+          <Icon.table />Generate table
         </button>
         <div className="chat-row" role="group" aria-label="Live chat">
           <span className="chat-row-lbl"><Icon.chat />Chat</span>

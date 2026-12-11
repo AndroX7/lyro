@@ -24,6 +24,7 @@ const FEATURES: { id: string; icon: string; title: string; text: string }[] = [
   { id: 'animations', icon: '✺', title: 'Animations', text: '10 entrances with speed, delay and loops.' },
   { id: 'export', icon: '⇩', title: 'Export', text: 'PNG, GIF or MP4 straight from the browser.' },
   { id: 'live', icon: '●', title: 'Live in OBS', text: 'One URL. Every edit appears on stream.' },
+  { id: 'tables', icon: '▦', title: 'Tables', text: 'Donor lists and leaderboards, six templates.' },
   { id: 'tiktok-chat', icon: '💬', title: 'Live chat', text: 'TikTok, YouTube, Twitch and Kick comments on your overlay.' },
   { id: 'slides', icon: '▤', title: 'Slides & transitions', text: 'Many overlays on one URL, switched with stingers and wipes.' },
 ]
@@ -446,6 +447,32 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>Media Source instead?</b><span>Every render has a <b>Media / file URL</b> too (untick <i>Local file</i> in OBS).</span></div>
         <div className="fix reveal"><b>Restart animations</b><span><b>Replay animations in OBS</b> in the Go live popover, or replay one template.</span></div>
         <div className="fix reveal"><b>Same link everywhere</b><span>Your link is tied to your account, not the computer.</span></div>
+      </div>
+    </>,
+  },
+  {
+    id: 'running-text', title: 'Running text', group: 'Effects', keywords: 'marquee ticker scrolling news running text crawl moving line',
+    summary: 'A text that keeps scrolling through its box, news-ticker style.',
+    body: () => <>
+      <p>Select a text layer and turn on <b>Running text</b> in the inspector. The text box becomes the window it runs through, on one line, endlessly; a narrow box is widened to most of the canvas.</p>
+      <div className="fix-grid">
+        <div className="fix reveal"><b>Speed &amp; direction</b><span>Slow / Normal / Fast or any speed in px per second, moving left or right, with the gap between repeats.</span></div>
+        <div className="fix reveal"><b>Soft edges</b><span>The text fades in and out at both ends of the box.</span></div>
+        <div className="fix reveal"><b>Your style</b><span>Font, colours, glow and outline come along; looping text effects pause while it runs. Exports loop seamlessly.</span></div>
+      </div>
+    </>,
+  },
+  {
+    id: 'tables', title: 'Tables (donors, leaderboards)', group: 'Building', keywords: 'table donation donors donatur supporters leaderboard list rows columns sort paste spreadsheet excel sheets template rank medals scroll credits',
+    summary: 'A styled table on the overlay: donors, top supporters, a leaderboard or a schedule.',
+    body: () => <>
+      <p><b>Generate table</b> (left panel) asks what it lists (Donations, Top supporters, Leaderboard, Schedule or Blank), how many columns and rows, and a template, with a live preview.</p>
+      <div className="fix-grid">
+        <div className="fix reveal"><b>Six templates</b><span>Neon, Gold, Glass, Esports, Minimal and Candy. Change any colour, the fonts, opacity, corners and the row style (flat, cards, pills) after.</span></div>
+        <div className="fix reveal"><b>Add a row fast</b><span>The inspector's <i>Add a row</i>: type, press Enter. New on top, at the bottom, or kept sorted by the amount. On stream it slides in and lights up.</span></div>
+        <div className="fix reveal"><b>Like a spreadsheet</b><span>Edit cells in place, move or delete rows, add up to 8 columns (name, alignment, width), sort by any column (amounts like "Rp 250.000" sort as numbers), or paste rows from Excel / Google Sheets.</span></div>
+        <div className="fix reveal"><b>Rank &amp; medals</b><span>A rank column with gold, silver and bronze for the top three, a light sweeping over #1, amounts in the accent colour.</span></div>
+        <div className="fix reveal"><b>Long lists</b><span>Set <i>Rows shown</i> and <i>Roll through the rest</i>: the list rolls by like credits.</span></div>
       </div>
     </>,
   },

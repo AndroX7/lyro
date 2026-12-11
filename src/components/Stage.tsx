@@ -13,7 +13,7 @@ import { loadSample, openAnyFile, pickAndFillFrame, pickAndImportBackground } fr
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 import { movingAssets } from '../lib/media'
 import { advanceCounter } from '../lib/generator'
-import { hasEndlessLoops } from '../lib/loops'
+import { hasEndlessLoops, hasSmoothMotion } from '../lib/loops'
 import { marksAnimating } from '../lib/marks'
 import { onFxReady } from '../lib/gl3d'
 import { bracketHit } from '../lib/bracketDraw'
@@ -21,6 +21,7 @@ import { pickWinner } from '../lib/bracketActions'
 import { onChat } from '../lib/chatFeed'
 import { chatAnimating } from '../lib/chatDraw'
 import { bracketsAnimating } from '../lib/bracketAnim'
+import { tablesAnimating } from '../lib/tableDraw'
 
 type Handle = 'w' | 'e' | 's' | 'se'
 type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
@@ -190,7 +191,8 @@ function usePlayback(bg: Background | null, frameRef: React.RefObject<CanvasImag
  * for it, and it halves the cost).
  */
 function useMediaPlayback(redraw: () => void) {
-  const media = useStore(s => movingAssets(s.doc, s.assets).length > 0)
+  // video / GIF elements and running text need every frame (smooth motion); effects and snow get 30 fps
+  const media = useStore(s => movingAssets(s.doc, s.assets).length > 0 || hasSmoothMotion(s.doc))
   const fx = useStore(s => hasEndlessLoops(s.doc))
   useEffect(() => {
     if (!media && !fx) return
@@ -206,13 +208,14 @@ function useMediaPlayback(redraw: () => void) {
 
 /** A bracket result changing animates (the winner travels to the next match): redraw until it settles. */
 function useBracketAnim(redraw: () => void) {
-  const results = useStore(s => s.doc.layers.map(l => (l.kind === 'bracket' ? l.id + JSON.stringify(l.results) + l.players.length : '')).join('|'))
+  // bracket results and table rows: both animate when they change
+  const results = useStore(s => s.doc.layers.map(l => (l.kind === 'bracket' ? l.id + JSON.stringify(l.results) + l.players.length : l.kind === 'table' ? l.id + JSON.stringify(l.rows) : '')).join('|'))
   useEffect(() => {
     let raf = 0, frames = 0
     const loop = () => {
       redraw()
       // the first frames register the change; then run while anything is still moving
-      if (frames++ < 2 || bracketsAnimating()) raf = requestAnimationFrame(loop)
+      if (frames++ < 2 || bracketsAnimating() || tablesAnimating()) raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
