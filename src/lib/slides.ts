@@ -133,6 +133,15 @@ export async function pickTFile(accept: string, types: string[]): Promise<string
   let name = f.name
   // stinger videos and wipe pictures: offer to resize / compress (stingers keep transparency and sound)
   if (type.startsWith('video/') || type.startsWith('image/')) {
+    // a video the browser can't play at all would show nothing in the preview or OBS: say so now
+    if (type.startsWith('video/')) {
+      const { probeMedia } = await import('./reduce')
+      if (!(await probeMedia(blob, name))) {
+        const { UNPLAYABLE } = await import('./stinger')
+        toast(UNPLAYABLE)
+        return null
+      }
+    }
     const { offerReduce } = await import('./actions')
     const picked = await offerReduce(blob, name, type.startsWith('video/') ? 'stinger' : 'media')
     if (!picked) return null

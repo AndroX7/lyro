@@ -246,6 +246,7 @@ function TransitionPreview({ t, stingerLen }: { t: TransitionPreset; stingerLen:
   const [toId, setTo] = useState(() => (air.some(x => x.id === slideId) ? slideId : air[1]?.id ?? air[0]?.id))
   const ref = useRef<HTMLCanvasElement>(null)
   const [playing, setPlaying] = useState(false)
+  const [prevErr, setPrevErr] = useState<string | null>(null)
   const from = air.find(x => x.id === fromId) ?? null
   const to = air.find(x => x.id === toId) ?? air[0]
   const overlay = t.kind === 'scene' && t.slide ? slides.find(x => x.id === t.slide) ?? null : null
@@ -281,6 +282,10 @@ function TransitionPreview({ t, stingerLen }: { t: TransitionPreset; stingerLen:
     const soundEl = t.kind !== 'cut' && t.sound && tfiles[t.sound] ? new Audio(tfiles[t.sound].url) : null
     if (lumaEl) await lumaEl.decode().catch(() => {})
     if (stingerEl) await new Promise<void>(r => { stingerEl.onloadeddata = () => r(); stingerEl.onerror = () => r(); setTimeout(r, 4000) })
+    // say so instead of quietly showing nothing
+    setPrevErr(stingerEl && (stingerEl.readyState < 2 || !stingerEl.videoWidth)
+      ? 'This stinger video can\'t be played here (no picture). Upload it again as WebM (VP9) or MP4 (H.264).'
+      : t.kind === 'stinger' && !stingerEl ? 'Upload a stinger video first.' : null)
     const ov = overlay ? await prepOverlay(overlay) : null
     const length = presetLength(t, stingerEl && Number.isFinite(stingerEl.duration) ? stingerEl.duration : stingerLen ?? undefined)
     if (stingerEl) { stingerEl.volume = t.volume; void stingerEl.play().catch(() => {}) }
@@ -313,6 +318,7 @@ function TransitionPreview({ t, stingerLen }: { t: TransitionPreset; stingerLen:
   return (
     <div className="tr-preview">
       <canvas ref={ref} width={W} height={H} className="tr-canvas checker" />
+      {prevErr && <p className="help sub live-err" role="alert">{prevErr}</p>}
       <div className="tr-prev-row">
         <select className="sel-in" value={fromId ?? ''} onChange={e => setFrom(e.target.value)} aria-label="From slide">
           {air.map(x => <option key={x.id} value={x.id}>{x.doc.name}</option>)}

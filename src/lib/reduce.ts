@@ -416,7 +416,7 @@ export async function reduceMedia(file: Blob, name: string, p: Probe, c: ReduceC
     const { reduceStinger, StingerCancelled } = await import('./stinger')
     const [w, h] = outSize(p, c)
     try {
-      const blob = await reduceStinger(file, w, h, c, { signal: o.signal, onProgress: k => o.onProgress?.(Math.round(k * 1000), 1000) })
+      const blob = await reduceStinger(file, w, h, c, p.alpha, { signal: o.signal, onProgress: k => o.onProgress?.(Math.round(k * 1000), 1000) })
       return { blob, name: reducedName(name, blob) }
     } catch (e) {
       if (e instanceof StingerCancelled) throw new ReduceCancelled()
