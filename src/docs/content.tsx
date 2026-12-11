@@ -24,6 +24,7 @@ const FEATURES: { id: string; icon: string; title: string; text: string }[] = [
   { id: 'animations', icon: '✺', title: 'Animations', text: '10 entrances with speed, delay and loops.' },
   { id: 'export', icon: '⇩', title: 'Export', text: 'PNG, GIF or MP4 straight from the browser.' },
   { id: 'live', icon: '●', title: 'Live in OBS', text: 'One URL. Every edit appears on stream.' },
+  { id: 'slides', icon: '▤', title: 'Slides & transitions', text: 'Many overlays on one URL, switched with stingers and wipes.' },
 ]
 
 
@@ -436,6 +437,37 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>Restart animations</b><span><b>Replay animations in OBS</b> in the Go live popover, or replay one template.</span></div>
         <div className="fix reveal"><b>Same link everywhere</b><span>Your link is tied to your account, not the computer.</span></div>
       </div>
+    </>,
+  },
+  {
+    id: 'slides', title: 'Slides & transitions', group: 'Output', keywords: 'slides scenes multiple overlays switch take on air program transition stinger luma wipe fade cut swipe slide zoom pixelate glitch burn operator control stream deck companion dock switcher',
+    summary: 'Several overlays on one OBS link, switched live with transitions.',
+    body: () => <>
+      <p>A project can hold several <b>slides</b> (Starting soon, BRB, Scoreboard, Ending…). OBS keeps <b>one Browser Source URL</b>; whoever runs the stream decides which slide is <b>on air</b>, in any order, and how it changes over.</p>
+      <h3>Building slides</h3>
+      <Steps items={[
+        { title: 'Add a slide', body: <>The <b>Slides</b> strip under the canvas: <b>+ Slide</b> → <i>Blank slide</i> or <i>Duplicate this slide</i>. Click a slide to edit it; everything (text, frames, animations, undo) works per slide.</> },
+        { title: 'Name and order', body: <>Double-click a name to rename it. The <b>⋯</b> menu (or right-click) moves, duplicates or deletes a slide.</> },
+        { title: 'Go live once', body: <>One link for the whole project. Every slide and transition is uploaded, so switching never waits for a download.</> },
+      ]} />
+      <h3>Putting a slide on air</h3>
+      <p>Hover a slide and press <b>▶</b>, press <b>Take</b> for the slide you are editing (<Kbd>{MOD} Enter</Kbd>), or <Kbd>Alt 1</Kbd>…<Kbd>Alt 9</Kbd> for slide 1–9. Editing a slide that isn't on air never shows up on stream until you take it.</p>
+      <h3>Transitions</h3>
+      <p>Which transition a take uses: the one picked next to <b>Take</b>; else the slide's own <i>Transition into this slide</i> (slide menu); else the project default (★ in <b>Transitions…</b>).</p>
+      <div className="fix-grid">
+        <div className="fix reveal"><b>Like OBS</b><span>Cut, Fade, Fade to colour, Swipe, Slide, Luma wipe (straight, diagonal, iris, diamond, clock, blinds, checkerboard, dissolve).</span></div>
+        <div className="fix reveal"><b>Effects</b><span>Zoom, Pixelate, Zoom blur, Glitch, Ripple, Burn and Spin, drawn on the GPU.</span></div>
+        <div className="fix reveal"><b>Custom</b><span>Stinger video (with sound and a transition point), your own luma wipe picture, a sound on any transition, or a transition <b>designed in Lyro</b>.</span></div>
+      </div>
+      <Callout kind="note" title="Stingers with sound">Use a WebM with transparency, or an MP4 on a green screen and turn on <b>Remove green screen</b> in the stinger. Set the <b>Transition point</b> to the moment it covers the screen. In OBS tick <i>Control audio via OBS</i> on the Browser Source to hear stingers and sounds in the mixer.</Callout>
+      <p><b>Designed in Lyro:</b> <i>+ Slide → Design a transition…</i> adds a transition slide. Build it like any slide: elements that animate in to cover the screen and "leave after" to clear it. The slides switch at its transition point.</p>
+      <h3>Operators, phones and Stream Deck</h3>
+      <Steps items={[
+        { title: 'Control page', body: <>Go live → copy <b>Control page</b> (<code>/control/…</code>). It shows a live preview, every slide and the transitions. Open it on a phone or add it to OBS as a <i>Custom Browser Dock</i>.</> },
+        { title: 'Operators', body: <>Go live → <b>Operators, Stream Deck &amp; slide links…</b> → add someone by username. They log in with their own account and can take slides and pick transitions, but can't edit the design.</> },
+        { title: 'Stream Deck', body: <>In the same dialog, <b>Create key</b> gives a URL like <code>/api/take?id=…&amp;key=…&amp;slide=2</code>. Use it in a Stream Deck <i>Website</i> action or Companion. <code>slide</code> accepts a number, a name, <code>next</code> or <code>prev</code>.</> },
+        { title: 'One slide per source', body: <>Add <code>?slide=2</code> to the Browser Source URL to always show that slide, whatever is on air.</> },
+      ]} />
     </>,
   },
   {

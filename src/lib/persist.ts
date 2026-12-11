@@ -1,5 +1,5 @@
 import type { CustomFont, Doc } from '../types'
-import type { StoredAsset } from './projectFile'
+import type { StoredAsset, StoredDeck } from './projectFile'
 
 /** Tiny IndexedDB key/value wrapper: images and fonts are too big for localStorage. */
 
@@ -7,12 +7,19 @@ const DB = 'lyro'
 const STORE = 'kv'
 const KEY = 'autosave'
 
-export interface AutosaveData {
+/** v1: one overlay; v2: a deck of slides with transitions */
+export type AutosaveData = {
   version: 1
   doc: Doc
   background: { blob: Blob; name: string } | null
   fonts: CustomFont[]
   assets?: StoredAsset[]
+  savedAt: number
+} | {
+  version: 2
+  deck: StoredDeck
+  fonts: CustomFont[]
+  assets: StoredAsset[]
   savedAt: number
 }
 

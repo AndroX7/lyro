@@ -8,6 +8,8 @@ import { ResultModal } from './components/ResultModal'
 import { ResetDialog } from './components/ResetDialog'
 import { ReduceDialog } from './components/ReduceDialog'
 import { BracketDialog } from './components/BracketDialog'
+import { TransitionsDialog } from './components/TransitionsDialog'
+import { take } from './lib/slides'
 import { Toast } from './components/Toast'
 import { selectedGenerator, stepCounter } from './lib/generator'
 import { addImageElement, fillFrame, toggleMarked, toggleVisibility, pickAndOpenProject, restoreAutosave, saveProject, startAutosave } from './lib/actions'
@@ -25,6 +27,7 @@ function useShortcuts() {
       const key = e.key.toLowerCase()
 
       if (e.key === 'Escape') {
+        if (s.transitionsOpen) return s.setTransitionsOpen(false)
         if (s.resetOpen) return s.setResetOpen(false)
         if (s.resultOpen) return s.setResultOpen(false)
         if (typing) return
@@ -35,7 +38,22 @@ function useShortcuts() {
       if (mod && key === 's') { e.preventDefault(); saveProject(); return }
       if (mod && key === 'o') { e.preventDefault(); pickAndOpenProject(); return }
       if (mod && key === 'e') { e.preventDefault(); if (s.bg) s.setResultOpen(true); return }
-      if (typing || s.resultOpen || s.resetOpen) return
+      if (typing || s.resultOpen || s.resetOpen || s.transitionsOpen) return
+      // slides: Ctrl+Enter takes the edited slide, Alt+1…9 takes slide N, Ctrl+PageUp / PageDown opens the previous / next one
+      if (mod && e.key === 'Enter') { e.preventDefault(); take(s.slideId); return }
+      if (e.altKey && !mod && /^Digit[1-9]$/.test(e.code)) {
+        const air = s.slides.filter(x => x.role === 'slide')
+        const x = air[Number(e.code.slice(5)) - 1]
+        if (x) { e.preventDefault(); take(x.id) }
+        return
+      }
+      if (mod && (e.key === 'PageUp' || e.key === 'PageDown')) {
+        e.preventDefault()
+        const i = s.slides.findIndex(x => x.id === s.slideId)
+        const x = s.slides[i + (e.key === 'PageUp' ? -1 : 1)]
+        if (x) s.switchSlide(x.id)
+        return
+      }
       if (mod && key === 'z') { e.preventDefault(); if (e.shiftKey) s.redo(); else s.undo(); return }
       if (mod && key === 'y') { e.preventDefault(); s.redo(); return }
       if (mod && key === 'b') {
@@ -140,6 +158,7 @@ export default function App() {
       <ResetDialog />
       <ReduceDialog />
       <BracketDialog />
+      <TransitionsDialog />
       <Toast />
     </div>
   )

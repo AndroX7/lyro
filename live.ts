@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { Connect, Plugin } from 'vite'
 import { GET as obsMedia } from './api/obs-media.ts'
+import { GET as takeApi } from './api/take.ts'
 
 /**
  * Live links for OBS. The app PUTs a rendered file to /live/<name>.<ext>; it is kept on disk
@@ -106,10 +107,18 @@ async function media(res: ServerResponse, id: string) {
   res.writeHead(r.status, Object.fromEntries(r.headers)).end(await r.text())
 }
 
+async function take(req: IncomingMessage, res: ServerResponse) {
+  const r = await takeApi(new Request(`http://localhost${req.url ?? ''}`))
+  res.writeHead(r.status, Object.fromEntries(r.headers)).end(await r.text())
+}
+
 function handler(): Connect.NextHandleFunction {
   scan()
   return (req, res, next) => {
     const url = (req.url ?? '').split('?')[0]
+    if (url === '/api/take') return void take(req, res)
+    // the slide switcher: /control and /control/<id>
+    if (/^\/control(\/[\w-]+)?\/?$/.test(url)) { req.url = '/control.html'; return next() }
     const obs = /^\/obs\/([\w-]+)(\/media)?\/?$/.exec(url)
     if (obs && obs[2]) return void media(res, obs[1])
     if (obs) { req.url = '/obs.html'; return next() }

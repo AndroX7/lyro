@@ -19,7 +19,7 @@ src/
     geometry.ts         layer box math, optional coordinates (null = auto-centre), snapping
     layers.ts           layer defaults + normalizeLayer() for old/untrusted data
     fonts.ts            bundled fonts (@fontsource, offline), custom font registration
-    projectFile.ts      .lyro project = zip { project.json, background.*, assets/*, fonts/* }
+    projectFile.ts      .lyro project = zip { project.json, slides/*, assets/*, fonts/*, tfiles/* } (v4; v1–3 single-overlay files still open)
     persist.ts          IndexedDB autosave
     files.ts            download/pick file helpers (swap for Tauri dialogs later)
     background.ts       overlay sources: still image, video (MP4/WebM/MOV), animated GIF/WebP + frame readers
@@ -42,28 +42,32 @@ src/
 - **Docs page** (`/docs`, `docs.html` → `src/docs/`): the user guide, opened from the **Docs** button in the top bar (and the login screen). Its demos draw with the real `render.ts` / `anim.ts` / `chroma.ts`, so they stay in step with the editor; the hero is plain WebGL (`Hero3D.tsx`). It loads no Supabase code.
 - Dropping an image: on the canvas → new element at the drop point; on the right strip → replaces the background. Ctrl+V pastes an image as an element.
 - **Live links for OBS:** every finished render (PNG/GIF/MP4) is published to a fixed URL. See *Live links* below.
+- **Slides:** a project holds several slides (the strip under the canvas, `src/components/SlideBar.tsx`). The edited slide lives in the store's `doc` / `bg` / history as before; the others are parked in `slides` (`ParkedSlide`) with their own history, so every editor feature works per slide. `currentSlides()` / `useAllSlides()` give all slides up to date. Assets and fonts are shared by the whole project. **Take** (▶ on a slide, Ctrl+Enter, Alt+1…9) puts a slide on air in OBS; `deckName` names the project / link, `doc.name` is the slide name.
+- **Transitions** (`src/lib/transitions.ts` presets, `src/lib/transitionFx.ts` drawing): Cut, Fade, Fade to colour, Swipe, Slide, Zoom, Luma wipes (built-in shapes or a custom picture), GPU effects (pixelate, zoom blur, glitch, ripple, burn, spin; WebGL with premultiplied alpha so transparent overlays blend correctly), Stingers (video with sound, transition point, optional chroma key) and *scene* transitions that play a transition slide designed in the editor. Files for transitions live in `tfiles`. A take uses: the transition picked next to Take → the slide's `transIn` → the project default.
 - Editing runs locally; autosave lives in the browser's IndexedDB. Only live links talk to a server. Autosave lives in the browser's IndexedDB.
 - `.lyro` files include the background image and any custom fonts the layers use, so a project opens identically on another machine.
 - Layout-only `.json` templates from the prototype can still be opened.
 
 ## Live links (OBS)
 
-**Live mode** (top bar → *Go live*, Supabase only): every change is sent as a small JSON scene (throttled to ~400 ms) and the OBS page at `/obs/<id>` draws it itself with `render.ts`, the same renderer as the editor. Background, image layers and custom fonts are uploaded once, keyed by content hash (`renders/<user>/blobs/<sha256>.<ext>`); animated backgrounds keep playing in OBS with live text on top. One URL, a few KB per change instead of a full image.
+**Live mode** (top bar → *Go live*, Supabase only): every change (all slides and transitions) is sent as a small JSON scene (v2, `src/lib/scene.ts`; links published before slides are v1 and still play) (throttled to ~400 ms) and the OBS page at `/obs/<id>` draws it itself with `render.ts`, the same renderer as the editor. Background, image layers and custom fonts are uploaded once, keyed by content hash (`renders/<user>/blobs/<sha256>.<ext>`); animated backgrounds keep playing in OBS with live text on top. One URL, a few KB per change instead of a full image.
 
 Rendered files are published too: each finished render in the result panel shows these links:
 - **Browser Source** `/obs/<id>` (Supabase) or `/live/<name>` (local): transparent player that swaps in new renders.
 - **Media / file URL** `/obs/<id>/media` or `/live/<name>.<ext>`: the raw file, for a Media Source with *Local file* off.
 
 **Supabase** (used when `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` are set, see `.env.example`):
-1. Run the files in `supabase/migrations/` in order in the SQL editor (table, `live_link()` RPC, `renders` bucket, policies, URL columns, grants, live scenes).
+1. Run the files in `supabase/migrations/` in order in the SQL editor (table, `live_link()` RPC, `renders` bucket, policies, URL columns, grants, live scenes, slides / takes / operators in `0005_slides.sql`).
 2. **Logins** (the editor asks for a username and password; the OBS pages stay public):
    - Authentication → Users → **Add user → Create new user**: email `<username>@lyro.local` (e.g. `admin@lyro.local` → log in as `admin`; any other email also works if it is typed in full), a password, and tick **Auto Confirm User**. One user per person.
    - Authentication → Sign In / Providers: turn **off** "Allow new users to sign up" and "Allow anonymous sign-ins", so only the accounts you added can get in.
    - Each account owns its live links, so the OBS link is the same on every device it logs in from.
 3. Realtime settings: keep public channel access allowed (the player listens on `live:<id>`).
 
+**Slides on air:** which slide shows is the link's `take` (`{ slide, transition, seq, by }`), written only by `take_slide()` (owner or operator), `take_with_token()` (Stream Deck key, `api/take.ts`) through `lyro_take()`, which also broadcasts it with `realtime.send` on the private channel `deck:<id>` (anyone may listen, only the database may send). The player (`src/lib/deckPlayer.ts`, used by `/obs/<id>` and the `/control` monitor) preloads every slide and transition file, runs the transition, and falls back to the public `live:<id>` ping and a 3 s poll. `/obs/<id>?slide=<n|name>` pins one slide. `/control` (`control.html` → `src/control/`) is the switcher for owners and operators (their own accounts, added in *Go live → Operators, Stream Deck & slide links…*).
+
 The OBS page shows whichever was published last, the live scene or a rendered file. Every render is a new file in `renders/<user>/<project>/`; after the upload the row stores `file_url` (that render's direct URL) plus the fixed `page_url` / `media_url`, and the same URLs come back to the app; the `live_links` row points the fixed id at the newest one (the previous file is kept, older ones are deleted). Ids are unguessable and the table can't be listed; viewers resolve one id at a time via `live_link()`.
 
-**Vercel:** set Root Directory to `app` and add the two env vars. `vercel.json` rewrites `/editor` to `editor.html`, `/docs` to `docs.html`, `/obs/:id` to `obs.html` and `/obs/:id/media` to `api/obs-media.ts` (302 to the newest file).
+**Vercel:** set Root Directory to `app` and add the two env vars. `vercel.json` rewrites `/editor` to `editor.html`, `/docs` to `docs.html`, `/obs/:id` to `obs.html`, `/control` and `/control/:id` to `control.html`, and `/obs/:id/media` to `api/obs-media.ts` (302 to the newest file). `api/take.ts` serves `/api/take` (Stream Deck).
 
 **Local** (no Supabase env): `live.ts`, a Vite plugin (dev + preview), stores files in `.live/` and serves them under `/live/`.

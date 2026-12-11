@@ -9,7 +9,7 @@ import { openSnowSettings, pickAndAddImage, startBlank, pickAndImportBackground,
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved on this device', error: 'Autosave failed' } as const
 
 export function TopBar() {
-  const name = useStore(s => s.doc.name)
+  const name = useStore(s => s.deckName)
   const hasBg = useStore(s => !!s.bg)
   const hasSnow = useStore(s => !!s.doc.snow)
   const size = useStore(s => `${s.doc.width} × ${s.doc.height}`)
@@ -17,7 +17,7 @@ export function TopBar() {
   const canRedo = useStore(s => s.future.length > 0)
   const save = useStore(s => s.save)
   const canReset = useStore(s => !!s.bg || s.doc.layers.length > 0)
-  const { setDocName, commit, undo, redo, setResultOpen, setResetOpen } = useStore.getState()
+  const { setDeckName, undo, redo, setResultOpen, setResetOpen } = useStore.getState()
   const user = useAuth(s => s.user)
   const [menu, setMenu] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -35,7 +35,7 @@ export function TopBar() {
     <header className="topbar">
       <div className="brand"><div className="brand-mark">L</div>Lyro</div>
       <div className="vsep" />
-      <input className="docname" value={name} aria-label="Project name" onChange={e => setDocName(e.target.value)} onBlur={commit}
+      <input className="docname" value={name} aria-label="Project name" title="Project name (names the OBS link and saved files)" onChange={e => setDeckName(e.target.value)}
         onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
       <span className="chip">{hasBg ? size : 'No image'}</span>
       {save !== 'idle' && <span className={'savestate ' + save}><i />{SAVE_LABEL[save]}</span>}

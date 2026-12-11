@@ -13,6 +13,7 @@ export function ResetDialog() {
 function ResetDialogInner() {
   const bg = useStore(s => s.bg)
   const count = useStore(s => s.doc.layers.length)
+  const slides = useStore(s => s.slides.length)
   const setResetOpen = useStore.getState().setResetOpen
   // Default to the least destructive option that actually does something.
   const [mode, setMode] = useState<ResetMode>(bg && count ? 'keep-overlay' : 'blank')
@@ -24,14 +25,14 @@ function ResetDialogInner() {
     {
       id: 'keep-overlay',
       title: 'Keep the overlay',
-      desc: count ? `Removes all ${count} text and image layer${count === 1 ? '' : 's'}. The imported overlay stays. You can undo this.` : 'There are no layers to remove.',
+      desc: count ? `Removes all ${count} text and image layer${count === 1 ? '' : 's'}${slides > 1 ? ' of this slide' : ''}. The imported overlay stays. You can undo this.` : 'There are no layers to remove.',
       disabled: !bg || !count,
       preview: <div className="rs-prev overlay"><i className="plate" /><i className="plate r" /></div>,
     },
     {
       id: 'blank',
       title: 'Blank canvas',
-      desc: 'Removes everything, including the overlay image. You start from the import screen. This can\'t be undone.',
+      desc: `Removes everything, including the overlay image${slides > 1 ? ` and all ${slides} slides and your transitions` : ''}. You start from the import screen. This can't be undone.`,
       disabled: !bg && !count,
       preview: <div className="rs-prev blank"><Icon.upload /></div>,
     },

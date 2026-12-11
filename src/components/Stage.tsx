@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { SlideBar } from './SlideBar'
 import { groupMembers, useStore } from '../store'
 import type { FrameLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
@@ -688,6 +689,7 @@ export function Stage() {
       </div>
 
       {isAnimated(bg) && <Timeline bg={bg} />}
+      <SlideBar />
       <div className="hintbar" style={{ visibility: bg ? 'visible' : 'hidden' }}>
         <span><kbd>T</kbd> drag on the image to place text</span>
         <span className="hide-md">Double-click to edit text in place</span>

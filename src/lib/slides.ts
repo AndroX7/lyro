@@ -1,0 +1,170 @@
+import { currentSlides, parkedSlide, useStore, type DeckData } from '../store'
+import type { Background, ParkedSlide, TFile, TransitionKind } from '../types'
+import { createFrameReader, loadBackground } from './background'
+import { canvasToBlob, pickFile } from './files'
+import { ensureFonts } from './fonts'
+import { drawScene } from './render'
+import { normalizeDoc, type StoredDeck } from './projectFile'
+import { newPreset, tfileType } from './transitions'
+import { takeLive } from './liveScene'
+import { uid } from './layers'
+
+/**
+ * Slides: one project holds several overlays, shown one at a time on the same OBS link.
+ * The operator puts any slide on air ("Take") with a transition.
+ */
+
+const toast = (m: string) => useStore.getState().showToast(m)
+
+/* ---------- storing ---------- */
+
+export function toStored(deck: DeckData): StoredDeck {
+  return {
+    name: deck.name, slideId: deck.slideId, transitions: deck.transitions, defaultTransition: deck.defaultTransition, onAir: deck.onAir,
+    slides: deck.slides.map(x => ({ id: x.id, role: x.role, transIn: x.transIn, doc: x.doc, background: x.bg && { blob: x.bg.blob, name: x.bg.name } })),
+    tfiles: Object.values(deck.tfiles).map(({ id, name, blob }) => ({ id, name, blob })),
+  }
+}
+
+export const makeTFile = (id: string, name: string, blob: Blob): TFile => ({ id, name, blob, url: URL.createObjectURL(blob) })
+
+/** Load a stored deck: backgrounds are decoded per slide (each needs its own video element). */
+export async function fromStored(d: StoredDeck): Promise<DeckData> {
+  const slides: ParkedSlide[] = []
+  for (const x of d.slides) {
+    const doc = normalizeDoc(x.doc)
+    let bg: Background | null = null
+    if (x.background) {
+      bg = await loadBackground(x.background.blob, x.background.name).catch(() => { toast(`The overlay of "${doc.name}" could not be loaded.`); return null })
+      // slides that shared a file keep sharing it
+      if (bg) bg.blob = x.background.blob
+    }
+    slides.push(parkedSlide(doc, bg, { id: x.id, role: x.role, transIn: x.transIn }))
+  }
+  const tfiles: Record<string, TFile> = {}
+  for (const f of d.tfiles) tfiles[f.id] = makeTFile(f.id, f.name, f.blob)
+  return { name: d.name, slides, slideId: d.slideId, transitions: d.transitions, defaultTransition: d.defaultTransition, tfiles, onAir: d.onAir }
+}
+
+/* ---------- adding / removing ---------- */
+
+async function blankBackground(w: number, h: number) {
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  return loadBackground(await canvasToBlob(c, 'image/png'), `transparent-${w}x${h}.png`)
+}
+
+const nextName = (prefix: string) => {
+  const names = new Set(currentSlides(useStore.getState()).map(x => x.doc.name))
+  let n = 1
+  while (names.has(`${prefix} ${n}`)) n++
+  return `${prefix} ${n}`
+}
+
+/** A new empty slide (transparent canvas the size of the current one). */
+export async function addBlankSlide(role: ParkedSlide['role'] = 'slide') {
+  const s = useStore.getState()
+  try {
+    const bg = await blankBackground(s.doc.width, s.doc.height)
+    const name = nextName(role === 'transition' ? 'Transition' : 'Slide')
+    const slide = parkedSlide({ ...normalizeDoc({}), name, width: bg.width, height: bg.height }, bg, { role })
+    useStore.getState().addSlide(slide)
+    return slide
+  } catch {
+    toast('Could not create the slide.')
+    return null
+  }
+}
+
+/** Copy a slide with its layers and overlay. */
+export async function duplicateSlide(id: string) {
+  const src = currentSlides(useStore.getState()).find(x => x.id === id)
+  if (!src) return
+  try {
+    const bg = src.bg ? await loadBackground(src.bg.blob, src.bg.name) : null
+    // same file as the original (its own decoder / video element): saved and uploaded once
+    if (bg && src.bg) bg.blob = src.bg.blob
+    const doc = { ...JSON.parse(JSON.stringify(src.doc)), name: `${src.doc.name} copy` }
+    useStore.getState().addSlide(parkedSlide(doc, bg, { role: src.role, transIn: src.transIn }))
+    toast('Slide duplicated.')
+  } catch {
+    toast('Could not copy the slide.')
+  }
+}
+
+export function deleteSlide(id: string) {
+  const s = useStore.getState()
+  const slides = currentSlides(s)
+  const x = slides.find(y => y.id === id)
+  if (!x) return
+  if (x.role === 'slide' && slides.filter(y => y.role === 'slide').length <= 1) return toast('A project keeps at least one slide.')
+  if (!confirm(`Delete "${x.doc.name}"? This can't be undone.`)) return
+  s.removeSlide(id)
+  toast('Slide deleted.')
+}
+
+/** A transition designed in the editor: a new transition slide plus a preset that plays it. */
+export async function addDesignedTransition() {
+  const slide = await addBlankSlide('transition')
+  if (!slide) return
+  const s = useStore.getState()
+  const preset = newPreset('scene', { name: slide.doc.name, slide: slide.id, duration: 1.5, point: 0.75 })
+  s.setTransitions([...s.transitions, preset])
+  s.setTransitionsOpen(false)
+  toast('Design the transition here: give elements entrance animations that cover the screen, then leave. The slides switch at the transition point.')
+}
+
+export function addPreset(kind: TransitionKind) {
+  const s = useStore.getState()
+  const p = newPreset(kind)
+  s.setTransitions([...s.transitions, p])
+  return p
+}
+
+/** Upload a stinger video, wipe picture or sound into the deck's file library; returns its id. */
+export async function pickTFile(accept: string, types: string[]): Promise<string | null> {
+  const f = await pickFile(accept)
+  if (!f) return null
+  const type = tfileType(f, f.name)
+  if (!types.some(t => type === t || type.startsWith(t))) { toast('That file type is not supported here.'); return null }
+  if (f.size > 50 * 1024 * 1024) { toast('Files over 50 MB can\'t go live. Use a shorter or smaller file.'); return null }
+  let blob: Blob
+  try { blob = new Blob([await f.arrayBuffer()], { type }) } catch { toast('That file could not be read.'); return null }
+  const file = makeTFile(uid('F'), f.name, blob)
+  useStore.getState().addTFile(file)
+  return file.id
+}
+
+/* ---------- on air ---------- */
+
+/** Put a slide on air with a transition (null = the slide's own or the deck default). */
+export function take(slideId: string, transition: string | null = useStore.getState().takeTransition) {
+  const s = useStore.getState()
+  const slide = currentSlides(s).find(x => x.id === slideId)
+  if (!slide || slide.role !== 'slide') return
+  s.setOnAir(slideId)
+  void takeLive(slideId, transition)
+}
+
+/* ---------- thumbnails ---------- */
+
+/** Draw a small preview of a slide (finished state, first frame of animated overlays). */
+export async function drawThumb(canvas: HTMLCanvasElement, slide: Pick<ParkedSlide, 'doc' | 'bg'>) {
+  const { doc, bg } = slide
+  const k = canvas.width / doc.width
+  canvas.height = Math.max(1, Math.round(doc.height * k))
+  await ensureFonts(doc.layers)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  // animated GIF / WebP: a reader of its own for the first frame, closed again right after drawing
+  const reader = bg?.kind === 'anim' ? createFrameReader(bg) : null
+  try {
+    const src = !bg ? null : bg.kind === 'image' ? bg.img : bg.kind === 'video' ? (bg.video.readyState >= 2 ? bg.video : null) : await reader!.get(0).catch(() => null)
+    ctx.setTransform(k, 0, 0, k, 0, 0)
+    drawScene(ctx, doc, src, useStore.getState().assets, { instantMarks: true })
+  } finally {
+    reader?.dispose()
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+}

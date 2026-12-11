@@ -1,14 +1,15 @@
-import { emptyDoc, selectedLayer, useStore } from '../store'
+import { deckOf, emptyDoc, selectedLayer, useStore } from '../store'
 import { ensureFxAssets } from './gl3d'
 import type { Asset, CustomFont, Doc, ExportFormat, ResetMode } from '../types'
 import { groupHasAnimation, hasAnimations } from './anim'
 import { replayGroupLive } from './liveScene'
 import { BACKGROUND_ACCEPT, BACKGROUND_TYPES, createFrameReader, isAnimated, loadBackground, sniffType, type Background } from './background'
-import { layerAssetId, newTextLayer, tidyGroups, uid } from './layers'
+import { newTextLayer, tidyGroups, uid } from './layers'
 import { canvasToBlob, downloadBlob, pickFile, slug } from './files'
 import { ensureFonts, fontFamilyFromFile, registerCustomFont } from './fonts'
 import { drawScene } from './render'
-import { PROJECT_EXT, ProjectError, normalizeDoc, packProject, unpackProject, type StoredAsset } from './projectFile'
+import { PROJECT_EXT, ProjectError, deckAssetIds, normalizeDeck, normalizeDoc, packProject, singleSlideDeck, unpackProject, usedTFiles, type StoredAsset } from './projectFile'
+import { fromStored, toStored } from './slides'
 import { clearAutosave, readAutosave, writeAutosave } from './persist'
 import { SAMPLE_LAYERS, sampleOverlay } from './sample'
 import { MEDIA_ACCEPT, MEDIA_TYPES, loadAsset, movingAssets } from './media'
@@ -209,16 +210,18 @@ export async function openProject(file: Blob) {
     const s = useStore.getState()
     if (p.layoutOnly) {
       // Layout-only template: keep the current image, apply the text layers.
-      const doc = s.bg ? { ...p.doc, width: s.doc.width, height: s.doc.height } : p.doc
+      const tpl = p.deck.slides[0].doc
+      const doc = s.bg ? { ...tpl, width: s.doc.width, height: s.doc.height } : tpl
       // keep the image elements and frames already in this project
-      useStore.setState({ doc: tidyGroups({ ...doc, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups, bgKey: s.doc.bgKey, groupFx: s.doc.groupFx, snow: s.doc.snow }), sel: [], editing: null })
+      useStore.setState({ doc: tidyGroups({ ...doc, name: s.doc.name, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups, bgKey: s.doc.bgKey, groupFx: s.doc.groupFx, snow: s.doc.snow }), sel: [], editing: null })
       s.commit()
       return toast(`Loaded ${doc.layers.length} text layers from the template.`)
     }
     for (const f of p.fonts) await registerCustomFont(f).catch(() => toast(`Font "${f.family}" in this project could not be loaded.`))
-    const bg = p.background ? await makeBackground(p.background.blob, p.background.name) : null
-    s.replaceProject(p.doc, bg, p.fonts, await makeAssets(p.assets))
-    toast(`Opened "${p.doc.name}".`)
+    const deck = await fromStored(p.deck)
+    s.replaceDeck(deck, p.fonts, await makeAssets(p.assets))
+    const n = deck.slides.filter(x => x.role === 'slide').length
+    toast(`Opened "${deck.name}"${n > 1 ? ` (${n} slides)` : ''}.`)
   } catch (e) {
     toast(errMsg(e, 'This file could not be opened.'))
   }
@@ -235,10 +238,10 @@ export async function pickAndImportBackground() {
 }
 
 export async function saveProject() {
-  const { doc, bg, fonts, assets } = useStore.getState()
+  const s = useStore.getState()
   try {
-    const blob = await packProject(doc, bg && { blob: bg.blob, name: bg.name }, fonts, storedAssets(assets))
-    downloadBlob(blob, slug(doc.name, 'overlay') + PROJECT_EXT)
+    const blob = await packProject(toStored(deckOf(s)), s.fonts, storedAssets(s.assets))
+    downloadBlob(blob, slug(s.deckName, 'overlay') + PROJECT_EXT)
     toast('Project saved with its images, layout and fonts.')
   } catch (e) {
     toast(errMsg(e, 'Could not save the project.'))
@@ -258,7 +261,7 @@ export async function resetProject(mode: ResetMode) {
     s.clearLayers()
     return toast(`Removed ${n} layer${n === 1 ? '' : 's'}. The overlay is kept. Ctrl+Z to undo.`)
   }
-  s.replaceProject({ ...emptyDoc(), name: s.doc.name === 'Sample scoreboard' ? emptyDoc().name : s.doc.name }, null, s.fonts, {})
+  s.replaceProject({ ...emptyDoc(), name: s.deckName === 'Sample scoreboard' ? emptyDoc().name : s.deckName }, null, s.fonts, {})
   await clearAutosave().catch(() => {})
   toast('Canvas cleared. Import an overlay to start again.')
 }
@@ -326,7 +329,10 @@ export async function renderComposite(canvas: HTMLCanvasElement) {
 }
 
 export function outputName(fmt: ExportFormat) {
-  return `${slug(useStore.getState().doc.name, 'overlay')}.${FORMAT_INFO[fmt].ext}`
+  const s = useStore.getState()
+  // with several slides, the file is named after the project and the slide
+  const many = s.slides.length > 1 && s.doc.name !== s.deckName
+  return `${slug(many ? `${s.deckName} ${s.doc.name}` : s.deckName, 'overlay')}.${FORMAT_INFO[fmt].ext}`
 }
 
 export async function downloadResult(canvas: HTMLCanvasElement) {
@@ -353,12 +359,11 @@ export async function copyResult(canvas: HTMLCanvasElement) {
 export async function restoreAutosave() {
   try {
     const data = await readAutosave()
-    if (data?.doc) {
+    if (data) {
       for (const f of data.fonts ?? []) await registerCustomFont(f).catch(() => {})
-      const bg = data.background ? await makeBackground(data.background.blob, data.background.name).catch(() => null) : null
-      // normalize: autosaves from v1 have layers without `kind`
-      const doc = normalizeDoc(data.doc)
-      useStore.getState().replaceProject(doc, bg, data.fonts ?? [], await makeAssets(data.assets ?? []))
+      // v1 autosaves hold one overlay (and may have layers without `kind`; normalizeDoc fixes them)
+      const stored = data.version === 2 ? normalizeDeck(data.deck) : data.doc ? singleSlideDeck(normalizeDoc(data.doc), data.background) : null
+      if (stored) useStore.getState().replaceDeck(await fromStored(stored), data.fonts ?? [], await makeAssets(data.assets ?? []))
     }
   } catch {
     toast('Could not restore your last session.')
@@ -370,19 +375,23 @@ export async function restoreAutosave() {
 export function startAutosave() {
   let timer: ReturnType<typeof setTimeout> | undefined
   const flush = async () => {
-    const { doc, bg, fonts, assets } = useStore.getState()
+    const s = useStore.getState()
     useStore.setState({ save: 'saving' })
     try {
-      // only keep images still referenced by a layer
-      const used = new Set(doc.layers.map(layerAssetId))
-      await writeAutosave({ version: 1, doc, background: bg && { blob: bg.blob, name: bg.name }, fonts, assets: storedAssets(assets).filter(a => used.has(a.id)), savedAt: Date.now() })
+      const deck = toStored(deckOf(s))
+      // only keep images still referenced by a layer, and transition files still used by a preset
+      const used = deckAssetIds(deck.slides)
+      const usedT = usedTFiles(deck.transitions)
+      deck.tfiles = deck.tfiles.filter(f => usedT.has(f.id))
+      await writeAutosave({ version: 2, deck, fonts: s.fonts, assets: storedAssets(s.assets).filter(a => used.has(a.id)), savedAt: Date.now() })
       useStore.setState({ save: 'saved' })
     } catch {
       useStore.setState({ save: 'error' })
     }
   }
   return useStore.subscribe((s, prev) => {
-    if (!s.hydrated || (s.doc === prev.doc && s.bg === prev.bg && s.fonts === prev.fonts && s.assets === prev.assets)) return
+    if (!s.hydrated || (s.doc === prev.doc && s.bg === prev.bg && s.fonts === prev.fonts && s.assets === prev.assets && s.slides === prev.slides
+      && s.deckName === prev.deckName && s.transitions === prev.transitions && s.defaultTransition === prev.defaultTransition && s.tfiles === prev.tfiles && s.onAir === prev.onAir)) return
     clearTimeout(timer)
     timer = setTimeout(flush, 700)
   })

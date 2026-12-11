@@ -8,8 +8,9 @@ export default defineConfig(({ mode }) => ({
   build: {
     rolldownOptions: {
       // index.html: landing page (/), editor.html: the editor (/editor),
-      // obs.html: the OBS Browser Source player for Supabase live links, docs.html: the user guide
-      input: { landing: 'index.html', main: 'editor.html', obs: 'obs.html', docs: 'docs.html' },
+      // obs.html: the OBS Browser Source player for Supabase live links, docs.html: the user guide,
+      // control.html: the slide switcher for owners and operators (/control/<id>)
+      input: { landing: 'index.html', main: 'editor.html', obs: 'obs.html', docs: 'docs.html', control: 'control.html' },
     },
   },
 }))

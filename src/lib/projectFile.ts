@@ -1,65 +1,149 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
-import type { CustomFont, Doc } from '../types'
+import type { CustomFont, Doc, SlideRole, TransitionPreset } from '../types'
 import { normalizeSnow } from './snow'
 import { layerAssetId, normalizeGroupFx, normalizeKey, normalizeLayer, tidyGroups } from './layers'
+import { DEFAULT_TRANSITION, normalizePresets, tfileType } from './transitions'
 
 /**
  * .lyro project file = zip containing:
- *   project.json      manifest + layout
- *   background.<ext>  the overlay image (optional)
- *   fonts/<file>      custom fonts used by the project
- *   assets/<id>.<ext> images used by image layers (v2+) and frames (v3+)
+ *   project.json       manifest + layout
+ *   background.<ext>   the overlay image (v1–3, one slide)
+ *   slides/<n>.<ext>   each slide's overlay image (v4+, slides)
+ *   fonts/<file>       custom fonts used by the project
+ *   assets/<id>.<ext>  images used by image layers (v2+) and frames (v3+)
+ *   tfiles/<id>.<ext>  stinger videos, wipe pictures and sounds used by transitions (v4+)
  */
 
-export const PROJECT_VERSION = 3
+export const PROJECT_VERSION = 4
 export const PROJECT_EXT = '.lyro'
 const MAX_SIDE = 16384
 
 export class ProjectError extends Error {}
 
+type FileRef = { file: string; name: string; type: string }
+
 interface Manifest {
   app: 'lyro'
   version: number
-  doc: Doc
-  background: { file: string; name: string; type: string } | null
+  /** v1–3 */
+  doc?: Doc
+  background?: FileRef | null
+  /** v4 */
+  deck?: { name: string; slideId: string; defaultTransition: string; onAir: string | null; transitions: TransitionPreset[] }
+  slides?: { id: string; role: SlideRole; transIn: string | null; doc: Doc; background: FileRef | null }[]
+  tfiles?: (FileRef & { id: string })[]
   fonts: { family: string; file: string; fileName: string }[]
   assets?: { id: string; file: string; name: string; type: string }[]
 }
 
 export interface StoredAsset { id: string; name: string; blob: Blob }
+export type StoredFile = StoredAsset
 
-export interface LoadedProject {
+export interface StoredSlide {
+  id: string
+  role: SlideRole
+  transIn: string | null
   doc: Doc
   background: { blob: Blob; name: string } | null
+}
+
+/** A whole deck in storable form (project files, autosave). */
+export interface StoredDeck {
+  name: string
+  slides: StoredSlide[]
+  slideId: string
+  transitions: TransitionPreset[]
+  defaultTransition: string
+  onAir: string | null
+  tfiles: StoredFile[]
+}
+
+export interface LoadedProject {
+  deck: StoredDeck
   fonts: CustomFont[]
   assets: StoredAsset[]
   /** true when the file only held a layout (legacy JSON template) */
   layoutOnly: boolean
 }
 
+/** One slide, as older versions stored a project. */
+export function singleSlideDeck(doc: Doc, background: StoredSlide['background']): StoredDeck {
+  const id = 'S' + crypto.randomUUID().replace(/-/g, '').slice(0, 10)
+  return {
+    name: doc.name, slides: [{ id, role: 'slide', transIn: null, doc, background }],
+    slideId: id, transitions: normalizePresets(null), defaultTransition: DEFAULT_TRANSITION, onAir: null, tfiles: [],
+  }
+}
+
+/** Coerce an untrusted stored deck (keeps ids, fixes references). */
+export function normalizeDeck(d: StoredDeck): StoredDeck {
+  const slides = d.slides.filter(x => x && typeof x.id === 'string').map(x => ({
+    id: x.id, role: (x.role === 'transition' ? 'transition' : 'slide') as SlideRole,
+    transIn: typeof x.transIn === 'string' ? x.transIn : null, doc: normalizeDoc(x.doc), background: x.background,
+  }))
+  if (!slides.some(x => x.role === 'slide')) slides.unshift(singleSlideDeck(normalizeDoc({}), null).slides[0])
+  const transitions = normalizePresets(d.transitions)
+  return {
+    name: typeof d.name === 'string' && d.name.trim() ? d.name : slides[0].doc.name,
+    slides,
+    slideId: slides.some(x => x.id === d.slideId) ? d.slideId : slides[0].id,
+    transitions,
+    defaultTransition: transitions.some(t => t.id === d.defaultTransition) ? d.defaultTransition : transitions[0].id,
+    onAir: slides.some(x => x.id === d.onAir) ? d.onAir : null,
+    tfiles: d.tfiles ?? [],
+  }
+}
+
+/** asset ids used by any slide */
+export const deckAssetIds = (slides: { doc: Doc }[]) => new Set(slides.flatMap(x => x.doc.layers.map(layerAssetId)).filter(Boolean))
+const deckFontFamilies = (slides: { doc: Doc }[]) => new Set(slides.flatMap(x => x.doc.layers.map(l => (l.kind === 'text' ? l.font : l.kind === 'bracket' ? l.style.font : ''))))
+/** transition files still referenced by a preset */
+export const usedTFiles = (transitions: TransitionPreset[]) => new Set(transitions.flatMap(t => [t.file, t.sound]).filter((x): x is string => !!x))
+
 const extFor = (type: string) =>
   ({ 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' } as Record<string, string>)[type] ?? 'png'
 
-export async function packProject(doc: Doc, background: { blob: Blob; name: string } | null, fonts: CustomFont[], assets: StoredAsset[]): Promise<Blob> {
-  const used = new Set(doc.layers.map(l => (l.kind === 'text' ? l.font : l.kind === 'bracket' ? l.style.font : '')))
+export async function packProject(deck: StoredDeck, fonts: CustomFont[], assets: StoredAsset[]): Promise<Blob> {
+  const used = deckFontFamilies(deck.slides)
   const keptFonts = fonts.filter(f => used.has(f.family))
-  const usedAssets = new Set(doc.layers.map(layerAssetId))
+  const usedAssets = deckAssetIds(deck.slides)
   const keptAssets = assets.filter(a => usedAssets.has(a.id))
+  const keptT = usedTFiles(deck.transitions)
+  const tfiles = deck.tfiles.filter(f => keptT.has(f.id))
   const files: Zippable = {}
+  const add = async (path: string, blob: Blob) => { files[path] = [new Uint8Array(await blob.arrayBuffer()), { level: 0 }] }
+  // slides sharing one picture (duplicated slides) store it once
+  const bgFiles = new Map<Blob, FileRef>()
+  const slides: NonNullable<Manifest['slides']> = []
+  for (const [i, x] of deck.slides.entries()) {
+    let ref: FileRef | null = null
+    if (x.background) {
+      ref = bgFiles.get(x.background.blob) ?? null
+      if (!ref) {
+        const type = x.background.blob.type || 'image/png'
+        ref = { file: `slides/${i}.${extFor(type)}`, name: x.background.name, type }
+        bgFiles.set(x.background.blob, ref)
+        await add(ref.file, x.background.blob)
+      }
+    }
+    slides.push({ id: x.id, role: x.role, transIn: x.transIn, doc: x.doc, background: ref })
+  }
   const manifest: Manifest = {
     app: 'lyro',
     version: PROJECT_VERSION,
-    doc,
-    background: background ? { file: `background.${extFor(background.blob.type)}`, name: background.name, type: background.blob.type || 'image/png' } : null,
+    deck: { name: deck.name, slideId: deck.slideId, defaultTransition: deck.defaultTransition, onAir: deck.onAir, transitions: deck.transitions },
+    slides,
+    tfiles: tfiles.map(f => {
+      const type = tfileType(f.blob, f.name)
+      return { id: f.id, name: f.name, type, file: `tfiles/${f.id.replace(/[^\w-]/g, '_')}.${(f.name.split('.').pop() || 'bin').replace(/[^\w]/g, '')}` }
+    }),
     fonts: keptFonts.map((f, i) => ({ family: f.family, fileName: f.fileName, file: `fonts/${i}-${f.fileName.replace(/[^\w.-]/g, '_')}` })),
     assets: keptAssets.map(a => ({ id: a.id, name: a.name, type: a.blob.type || 'image/png', file: `assets/${a.id.replace(/[^\w-]/g, '_')}.${extFor(a.blob.type)}` })),
   }
   files['project.json'] = strToU8(JSON.stringify(manifest, null, 2))
-  if (background && manifest.background) {
-    files[manifest.background.file] = [new Uint8Array(await background.blob.arrayBuffer()), { level: 0 }]
-  }
   keptFonts.forEach((f, i) => { files[manifest.fonts[i].file] = new Uint8Array(f.data) })
-  for (const [i, a] of keptAssets.entries()) files[manifest.assets![i].file] = [new Uint8Array(await a.blob.arrayBuffer()), { level: 0 }]
+  for (const [i, a] of keptAssets.entries()) await add(manifest.assets![i].file, a.blob)
+  for (const [i, f] of tfiles.entries()) await add(manifest.tfiles![i].file, f.blob)
   return new Blob([zipSync(files) as Uint8Array<ArrayBuffer>], { type: 'application/zip' })
 }
 
@@ -99,7 +183,7 @@ export async function unpackProject(file: Blob): Promise<LoadedProject> {
     if (!j || typeof j !== 'object' || !Array.isArray(j.layers)) throw new ProjectError('This file is not a Lyro project or template.')
     const doc = normalizeDoc(j)
     // a layout-only template has no image binaries, so drop image layers
-    return { doc: tidyGroups({ ...doc, layers: doc.layers.filter(l => l.kind === 'text') }), background: null, fonts: [], assets: [], layoutOnly: true }
+    return { deck: singleSlideDeck(tidyGroups({ ...doc, layers: doc.layers.filter(l => l.kind === 'text') }), null), fonts: [], assets: [], layoutOnly: true }
   }
 
   let entries: Record<string, Uint8Array>
@@ -113,11 +197,27 @@ export async function unpackProject(file: Blob): Promise<LoadedProject> {
     throw new ProjectError('This project was made with a newer version of Lyro. Please update the app.')
   }
 
-  const doc = normalizeDoc(manifest.doc)
-  let background: LoadedProject['background'] = null
-  if (manifest.background && entries[manifest.background.file]) {
-    const data = entries[manifest.background.file]
-    background = { blob: new Blob([data as Uint8Array<ArrayBuffer>], { type: manifest.background.type || 'image/png' }), name: manifest.background.name || 'background' }
+  const blobOf = (ref: FileRef | null | undefined) => {
+    const data = ref && entries[ref.file]
+    return data ? { blob: new Blob([data as Uint8Array<ArrayBuffer>], { type: ref.type || 'image/png' }), name: ref.name || 'background' } : null
+  }
+  let deck: StoredDeck
+  if (manifest.version >= 4 && Array.isArray(manifest.slides)) {
+    // one Blob per stored file, so slides sharing a picture keep sharing it
+    const shared = new Map<string, ReturnType<typeof blobOf>>()
+    const bgOf = (ref: FileRef | null) => {
+      if (!ref) return null
+      if (!shared.has(ref.file)) shared.set(ref.file, blobOf(ref))
+      return shared.get(ref.file) ?? null
+    }
+    const d = manifest.deck
+    deck = normalizeDeck({
+      name: d?.name ?? '', slideId: d?.slideId ?? '', defaultTransition: d?.defaultTransition ?? '', onAir: d?.onAir ?? null, transitions: d?.transitions ?? [],
+      slides: manifest.slides.map(x => ({ id: String(x.id), role: x.role, transIn: x.transIn, doc: x.doc, background: bgOf(x.background) })),
+      tfiles: (manifest.tfiles ?? []).filter(f => entries[f.file]).map(f => ({ id: f.id, name: f.name, blob: new Blob([entries[f.file] as Uint8Array<ArrayBuffer>], { type: f.type }) })),
+    })
+  } else {
+    deck = singleSlideDeck(normalizeDoc(manifest.doc), blobOf(manifest.background))
   }
   const fonts: CustomFont[] = (manifest.fonts ?? [])
     .filter(f => entries[f.file])
@@ -128,5 +228,5 @@ export async function unpackProject(file: Blob): Promise<LoadedProject> {
   const assets: StoredAsset[] = (manifest.assets ?? [])
     .filter(a => entries[a.file])
     .map(a => ({ id: a.id, name: a.name, blob: new Blob([entries[a.file] as Uint8Array<ArrayBuffer>], { type: a.type || 'image/png' }) }))
-  return { doc, background, fonts, assets, layoutOnly: false }
+  return { deck, fonts, assets, layoutOnly: false }
 }

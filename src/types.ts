@@ -261,3 +261,76 @@ export interface CustomFont {
 
 export type { Background } from './lib/background'
 import type { Media } from './lib/media'
+
+/* ---------- slides & transitions ---------- */
+
+export type TransitionKind = 'cut' | 'fade' | 'fade-color' | 'swipe' | 'slide' | 'zoom' | 'luma' | 'shader' | 'stinger' | 'scene'
+export type TransitionDir = 'left' | 'right' | 'up' | 'down'
+export type TransitionEasing = 'linear' | 'ease-in-out' | 'ease-out'
+/** built-in wipe shapes (luma maps drawn by the app) */
+export type LumaPattern = 'linear' | 'diagonal' | 'iris' | 'diamond' | 'clock' | 'blinds' | 'checker' | 'noise'
+/** GPU effects (lib/transitionFx.ts) */
+export type ShaderFx = 'pixelate' | 'zoom-blur' | 'glitch' | 'ripple' | 'burn' | 'spin'
+
+/**
+ * How one slide replaces another (OBS style). Files (stinger video, luma image, sound) live in the
+ * deck's file library (`tfiles`), referenced by id.
+ */
+export interface TransitionPreset {
+  id: string
+  name: string
+  kind: TransitionKind
+  /** seconds; a stinger lasts as long as its video */
+  duration: number
+  easing: TransitionEasing
+  /** swipe / slide / linear & diagonal wipes */
+  dir: TransitionDir
+  /** fade-color: the colour passed through; burn: the edge glow */
+  color: string
+  /** luma: built-in shape, ignored when `file` is set */
+  pattern: LumaPattern
+  /** luma: soft edge 0..1 */
+  softness: number
+  /** luma: reveal in reverse order */
+  invert: boolean
+  shader: ShaderFx
+  /** luma: custom wipe image; stinger: the video */
+  file: string | null
+  /** stinger / scene: seconds into the transition where the slides switch */
+  point: number
+  /** stinger: green-screen removal on the video */
+  key: ChromaKey | null
+  /** stinger: volume of the video's own audio, 0..1 */
+  volume: number
+  /** scene: the transition slide drawn on top */
+  slide: string | null
+  /** extra sound played with the transition (any kind) */
+  sound: string | null
+  soundVolume: number
+}
+
+/** A file used by transitions: stinger video, luma image or sound. */
+export interface TFile {
+  id: string
+  name: string
+  blob: Blob
+  url: string
+}
+
+/** 'slide': can go on air; 'transition': a designed transition (used by a "scene" transition), never on air by itself. */
+export type SlideRole = 'slide' | 'transition'
+
+/** A slide that is not being edited right now (the edited one lives in the store's doc / bg / history). */
+export interface ParkedSlide {
+  id: string
+  role: SlideRole
+  /** transition preset used when this slide goes on air (null = the deck default) */
+  transIn: string | null
+  doc: Doc
+  bg: Background | null
+  past: string[]
+  future: string[]
+  lastSnap: string
+  committedDoc: Doc
+}
+import type { Background } from './lib/background'

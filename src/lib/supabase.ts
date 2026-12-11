@@ -9,3 +9,5 @@ export const supabase = url && key ? createClient(url, key) : null
 export const RENDERS_BUCKET = 'renders'
 /** Realtime channel the editor pings after each publish; the OBS player re-fetches on it. */
 export const liveChannel = (id: string) => `live:${id}`
+/** Private channel the server broadcasts takes on (only the database may send; anyone with the id may listen). */
+export const deckChannel = (id: string) => `deck:${id}`
