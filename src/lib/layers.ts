@@ -1,7 +1,8 @@
 import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx } from '../types'
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
-import type { Align, AnimAfter, AnimEasing, AnimType, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketFormat, BracketLayer, BracketResult, BracketView, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
+import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 
 export const DOTS = ['#ff6b3d', '#ffb547', '#4da3ff', '#3ddc97', '#c084fc', '#ff5d8f', '#5eead4']
 
@@ -32,6 +33,11 @@ const FRAME_DEFAULTS: Omit<FrameLayer, 'id' | 'name' | 'dot'> = {
   visible: true, locked: false, group: null, anim: null,
 }
 
+const BRACKET_DEFAULTS: Omit<BracketLayer, 'id' | 'name' | 'dot'> = {
+  kind: 'bracket', x: null, y: null, w: 1200, h: 600, lockAspect: true, visible: true, locked: false, group: null, anim: null,
+  title: '', format: 'single', view: 'all', players: [], results: {}, third: false, reset: true, style: DEFAULT_STYLE,
+}
+
 export const FRAME_SHAPES: readonly FrameShape[] = ['circle', 'rounded', 'rect', 'hexagon', 'diamond']
 
 export function newTextLayer(patch: Partial<TextLayer>, index: number): TextLayer {
@@ -40,6 +46,10 @@ export function newTextLayer(patch: Partial<TextLayer>, index: number): TextLaye
 
 export function newImageLayer(patch: Partial<ImageLayer> & { assetId: string }, index: number): ImageLayer {
   return { ...IMAGE_DEFAULTS, name: `Image ${index + 1}`, dot: DOTS[index % DOTS.length], ...patch, kind: 'image', id: uid() }
+}
+
+export function newBracketLayer(patch: Partial<BracketLayer>, index: number): BracketLayer {
+  return { ...BRACKET_DEFAULTS, name: `Bracket ${index + 1}`, dot: DOTS[index % DOTS.length], ...patch, kind: 'bracket', id: uid() }
 }
 
 export function newFrameLayer(patch: Partial<FrameLayer>, index: number): FrameLayer {
@@ -135,6 +145,34 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       ...look(),
     }
   }
+  if (r.kind === 'bracket') {
+    const d = BRACKET_DEFAULTS
+    const st = (r.style && typeof r.style === 'object' ? r.style : {}) as Record<string, unknown>
+    const res: Record<string, BracketResult> = {}
+    if (r.results && typeof r.results === 'object') {
+      for (const [id, v] of Object.entries(r.results as Record<string, unknown>)) {
+        const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+        const sc = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(999, Math.round(x))) : null)
+        res[id] = { s1: sc(o.s1), s2: sc(o.s2), win: o.win === 1 || o.win === 2 ? o.win : null }
+      }
+    }
+    return {
+      ...base, kind: 'bracket',
+      name: str(r.name, `Bracket ${index + 1}`),
+      w: num(r.w, d.w, 1, 100000), h: num(r.h, d.h, 1, 100000),
+      lockAspect: true,
+      title: str(r.title, ''),
+      format: oneOf<BracketFormat>(r.format, ['single', 'double'], d.format),
+      view: oneOf<BracketView>(r.view, ['all', 'upper', 'lower'], d.view),
+      players: Array.isArray(r.players) ? r.players.slice(0, MAX_PLAYERS).map(p => (typeof p === 'string' ? p.slice(0, 60) : '')) : [],
+      results: res,
+      third: bool(r.third, d.third), reset: bool(r.reset, d.reset),
+      style: {
+        font: str(st.font, DEFAULT_STYLE.font), card: color(st.card, DEFAULT_STYLE.card), text: color(st.text, DEFAULT_STYLE.text),
+        muted: color(st.muted, DEFAULT_STYLE.muted), accent: color(st.accent, DEFAULT_STYLE.accent), line: color(st.line, DEFAULT_STYLE.line),
+      },
+    }
+  }
   if (r.kind === 'image') {
     const d = IMAGE_DEFAULTS
     return {
@@ -176,7 +214,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
 }
 
 /** Image used by a layer ('' for none), for image layers and filled frames. */
-export const layerAssetId = (l: Layer) => (l.kind === 'text' ? '' : l.assetId)
+export const layerAssetId = (l: Layer) => (l.kind === 'image' || l.kind === 'frame' ? l.assetId : '')
 
 /**
  * Scale a layer by `k` around (ox, oy). `x`/`y` are its resolved position (auto-centred layers get fixed).
@@ -190,6 +228,7 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
       track: Math.round(l.track * k * 10) / 10, strokeW: Math.round(l.strokeW * k * 10) / 10, glowB: Math.round(l.glowB * k),
     }
   }
+  if (l.kind === 'bracket') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)) }
   const box = { w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), glowB: Math.round(l.glowB * k), strokeW: Math.round(l.strokeW * k * 10) / 10 }
   if (l.kind === 'image') return { ...l, ...pos, ...box }
   return { ...l, ...pos, ...box, radius: Math.round(l.radius * k), borderW: Math.round(l.borderW * k * 10) / 10 }

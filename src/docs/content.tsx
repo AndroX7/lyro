@@ -308,6 +308,26 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
+    id: 'bracket', title: 'Tournament bracket', group: 'Effects', keywords: 'bracket tournament single double elimination upper lower grand final reset seed bye challonge esports cup playoff knockout 3rd place',
+    summary: 'A live tournament bracket: single or double elimination, any number of players, results set with a click.',
+    body: () => <>
+      <p><b>Create bracket</b> (bottom of the left panel) asks for a name, the format and the players, one per line in seed order. Byes are added for the top seeds when the count is not a power of two, and those players simply wait for the next round.</p>
+      <div className="method-grid">
+        {[['Single elimination', 'Lose once and you are out. Optional match for 3rd place.'], ['Double elimination', 'A first loss drops you to the lower bracket, a second one knocks you out. The grand final can be reset if the lower-bracket player wins it.'], ['Show', 'Both brackets, the upper only or the lower only (double elimination).']].map(([t, d], i) => (
+          <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
+        ))}
+      </div>
+      <ul className="ticks">
+        <li>Set a winner by clicking their name in the inspector's match list, or by double-clicking it on the canvas; click again to undo. Typing both scores picks the winner too.</li>
+        <li>Winners move on and losers drop to the lower bracket by themselves. Changing an earlier result clears only the results that depended on it.</li>
+        <li>Renaming players keeps the results; adding, removing or shuffling players starts the bracket over.</li>
+        <li>The match being played has an accent edge, the path a winner took is drawn in the accent colour, and the champion gets a crown.</li>
+        <li>Themes (Dark, Light, Blood, Neon), the font and every colour are in the inspector. Drag the corners to scale it; the height follows the bracket.</li>
+        <li>It is a layer like any other: it animates, exports, and updates live in OBS as you enter results.</li>
+      </ul>
+    </>,
+  },
+  {
     id: 'eliminated', title: 'Eliminated mark', group: 'Effects', keywords: 'eliminated dead out knocked skull mark player card scoreboard grey dark tournament battle royale',
     summary: 'Tick a player off: their picture or card goes dark and a skull pops up on top.',
     body: () => <>

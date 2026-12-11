@@ -1,3 +1,4 @@
+import { openBracketDialog } from '../lib/bracketActions'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
@@ -147,7 +148,7 @@ function ReplaceList() {
   const gens = useStore(s => generators(s.doc).join()).split(',').filter(Boolean)
   // a generator's icon and number show up once, as its generator card
   const layers = all.filter((l): l is TextLayer => l.kind === 'text' && !l.link)
-  const pictures = all.filter((l): l is FrameLayer | ImageLayer => l.kind !== 'text' && !l.link)
+  const pictures = all.filter((l): l is FrameLayer | ImageLayer => (l.kind === 'image' || l.kind === 'frame') && !l.link)
   const genList = gens.map(g => <GeneratorCard key={g} link={g} />)
   const sel = useStore(s => s.sel)
   const hasBg = useStore(s => !!s.bg)
@@ -164,9 +165,10 @@ function ReplaceList() {
 }
 
 function LayerKind({ l }: { l: Layer }) {
-  const asset = useStore(s => (l.kind === 'text' ? undefined : s.assets[l.assetId]))
+  const asset = useStore(s => (l.kind === 'image' || l.kind === 'frame' ? s.assets[l.assetId] : undefined))
   const url = asset?.url
   if (l.kind === 'text') return <span className="kind" title="Text"><Icon.text /></span>
+  if (l.kind === 'bracket') return <span className="kind" title="Bracket"><Icon.bracket /></span>
   if (l.kind === 'frame' && !l.assetId) return <span className="kind" title="Frame"><Icon.frame /></span>
   return <span className={'kind' + (l.kind === 'frame' ? ' round' : '')} title={l.kind === 'frame' ? 'Frame' : assetLabel(asset)}>{url ? <img src={url} alt="" /> : <Icon.warn />}</span>
 }
@@ -363,6 +365,9 @@ export function LeftPanel() {
         </button>
         <button className="btn" disabled={!hasBg} title="Your own picture with a linked hook count shown as claw marks (white at I and II, bloody at III, when the picture is eliminated)" onClick={() => void addHookCounter()}>
           <Icon.hook />Hook counter
+        </button>
+        <button className="btn" disabled={!hasBg} title="A tournament bracket: single or double elimination, any number of players. Results update live." onClick={openBracketDialog}>
+          <Icon.bracket />Create bracket
         </button>
       </div>
     </aside>

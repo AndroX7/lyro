@@ -161,7 +161,53 @@ export interface FrameLayer extends LayerBase, ImageLook {
   key: ChromaKey | null
 }
 
-export type Layer = TextLayer | ImageLayer | FrameLayer
+export type BracketFormat = 'single' | 'double'
+/** which part of a double-elimination bracket is shown */
+export type BracketView = 'all' | 'upper' | 'lower'
+
+/** A played (or partly entered) match: scores, and which side won (1 = top, 2 = bottom). */
+export interface BracketResult {
+  s1: number | null
+  s2: number | null
+  win: 1 | 2 | null
+}
+
+export interface BracketStyle {
+  font: string
+  /** match card */
+  card: string
+  /** names, scores */
+  text: string
+  /** seeds, round titles, losers, empty slots */
+  muted: string
+  /** the winner's row, matches being played, the champion */
+  accent: string
+  /** connector lines */
+  line: string
+}
+
+/**
+ * A tournament bracket (single or double elimination). The matches are derived from the players
+ * (in seed order) and the format; only the results are stored, keyed by match id (lib/bracket.ts).
+ */
+export interface BracketLayer extends LayerBase {
+  kind: 'bracket'
+  h: number
+  lockAspect: boolean
+  title: string
+  format: BracketFormat
+  view: BracketView
+  /** names in seed order (1st = seed 1) */
+  players: string[]
+  results: Record<string, BracketResult>
+  /** single elimination: a match for 3rd place */
+  third: boolean
+  /** double elimination: a second grand final when the lower-bracket player wins the first */
+  reset: boolean
+  style: BracketStyle
+}
+
+export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer
 
 /** Fields that can be patched on any layer (all kinds share x/y/w/name/…). */
 export type LayerPatch = Partial<Omit<TextLayer, 'id' | 'kind'> & Omit<ImageLayer, 'id' | 'kind'> & Omit<FrameLayer, 'id' | 'kind'>>

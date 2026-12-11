@@ -41,7 +41,7 @@ const extFor = (type: string) =>
   ({ 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' } as Record<string, string>)[type] ?? 'png'
 
 export async function packProject(doc: Doc, background: { blob: Blob; name: string } | null, fonts: CustomFont[], assets: StoredAsset[]): Promise<Blob> {
-  const used = new Set(doc.layers.map(l => (l.kind === 'text' ? l.font : '')))
+  const used = new Set(doc.layers.map(l => (l.kind === 'text' ? l.font : l.kind === 'bracket' ? l.style.font : '')))
   const keptFonts = fonts.filter(f => used.has(f.family))
   const usedAssets = new Set(doc.layers.map(layerAssetId))
   const keptAssets = assets.filter(a => usedAssets.has(a.id))

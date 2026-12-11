@@ -9,6 +9,7 @@ import { realBoldWeight } from './fontList'
 import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, marksAnimating, skullSpots } from './marks'
 import { SHADOW, drop3d, mixHex, tones } from './blood3d'
+import { drawBracketLayer } from './bracketDraw'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 
 /**
@@ -504,6 +505,7 @@ export function drawScene(
         else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media, !!src,
           (cc, solid) => drawFrameLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, solid ? false : !!opts.placeholders, src))
       }
+      else if (l.kind === 'bracket') drawBracketLayer(c, l, W, H)
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)
       c.restore()
     }
@@ -514,7 +516,7 @@ export function drawScene(
     // an entrance animation can move the layer anywhere: then darken the whole canvas area it may cover
     const area = a || gf?.state ? { x: 0, y: 0, w: W, h: H } : { x: X - pad, y: Y - pad, w: l.w + pad * 2, h: layerHeight(l) + pad * 2 }
     // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
-    const asset = l.kind === 'text' ? undefined : assets[l.assetId]
+    const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
     const still = !a && !gf?.state && !fx && !claws && !asset?.media && !hasImageFx(l)
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
   }

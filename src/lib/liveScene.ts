@@ -80,7 +80,7 @@ async function publishScene() {
     const a = assets[layerAssetId(l)]
     if (a && !sceneAssets[a.id]) sceneAssets[a.id] = { name: a.name, path: await putFile(uid, a.blob, a.blob, a.name, a.blob.type || sniffType(a.blob, a.name)) }
   }
-  const families = new Set(doc.layers.map(l => (l.kind === 'text' ? l.font : '')))
+  const families = new Set(doc.layers.map(l => (l.kind === 'text' ? l.font : l.kind === 'bracket' ? l.style.font : '')))
   const sceneFonts: Scene['fonts'] = []
   for (const f of fonts.filter(f => families.has(f.family))) {
     const type = FONT_TYPES[f.fileName.split('.').pop()?.toLowerCase() ?? ''] ?? 'font/ttf'

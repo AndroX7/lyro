@@ -36,6 +36,8 @@ interface State {
   /** groups replaying on their own in the editor: group id → performance.now() at replay */
   groupReplay: Record<string, number>
   resetOpen: boolean
+  /** the "create bracket" dialog */
+  bracketOpen: boolean
   /** a big file waiting for the "reduce before import" choice */
   reduceReq: ReduceRequest | null
   exportFormat: ExportFormat
@@ -74,6 +76,7 @@ interface State {
   /** replay one group's animations in the editor (and stop it when `on` is false) */
   setGroupReplay: (group: string, on: boolean) => void
   setResetOpen: (open: boolean) => void
+  setBracketOpen: (open: boolean) => void
   setReduceReq: (req: ReduceRequest | null) => void
   /** remove every text and image layer but keep the overlay (undoable) */
   clearLayers: () => void
@@ -139,6 +142,7 @@ export const useStore = create<State>((set, get) => ({
   animLoop: false,
   groupReplay: {},
   resetOpen: false,
+  bracketOpen: false,
   reduceReq: null,
   exportFormat: 'png',
   gifMatte: '#000000',
@@ -211,6 +215,7 @@ export const useStore = create<State>((set, get) => ({
     return { groupReplay }
   }),
   setResetOpen: resetOpen => set({ resetOpen, editing: null }),
+  setBracketOpen: bracketOpen => set({ bracketOpen, editing: null }),
   setReduceReq: reduceReq => set({ reduceReq }),
   clearLayers: () => {
     set(s => ({ doc: { ...s.doc, layers: [], groups: {} }, sel: [], editing: null, tool: 'select' }))

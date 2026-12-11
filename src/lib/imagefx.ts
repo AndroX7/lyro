@@ -81,10 +81,10 @@ const strokeOn = (l: LookLayer) => !!l.stroke && l.strokeW > 0
 
 export const hasImageFx = (l: Layer): l is LookLayer =>
   // `!!l.ifx`: layers from older saves / live scenes may not have the field
-  l.kind !== 'text' && l.visible && !!l.ifx && l.ifx !== 'none' && (!imageFxNeedsGlow(l.ifx) || glowOn(l))
+  (l.kind === 'image' || l.kind === 'frame') && l.visible && !!l.ifx && l.ifx !== 'none' && (!imageFxNeedsGlow(l.ifx) || glowOn(l))
 
 /** anything to draw besides the picture itself */
-export const hasLook = (l: Layer): l is LookLayer => l.kind !== 'text' && (glowOn(l) || strokeOn(l) || hasImageFx(l))
+export const hasLook = (l: Layer): l is LookLayer => (l.kind === 'image' || l.kind === 'frame') && (glowOn(l) || strokeOn(l) || hasImageFx(l))
 
 export const docHasImageFx = (doc: Doc) => doc.layers.some(hasImageFx)
 

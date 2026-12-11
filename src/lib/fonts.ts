@@ -40,6 +40,12 @@ export function fontFamilyFromFile(name: string) {
 export async function ensureFonts(layers: Layer[]) {
   const specs = new Map<string, string>()
   for (const l of layers) {
+    if (l.kind === 'bracket') {
+      // the weights a bracket draws with: names, winners, titles
+      const all = l.players.join('') + l.title + 'Round Final'
+      for (const w of [500, 600, 700, 800]) specs.set(`${w} 64px "${l.style.font}"`, all)
+      continue
+    }
     if (l.kind !== 'text') continue
     const spec = fontSpec({ ...l, size: 64 })
     specs.set(spec, (specs.get(spec) ?? '') + l.text)

@@ -95,7 +95,7 @@ export async function saveTemplate(ids: string[], name?: string) {
   const { width: W, height: H } = doc
   const b = boundsOf(picked, W, H)
   const usedAssets = new Set(picked.map(layerAssetId))
-  const families = new Set(picked.map(l => (l.kind === 'text' ? l.font : '')))
+  const families = new Set(picked.map(l => (l.kind === 'text' ? l.font : l.kind === 'bracket' ? l.style.font : '')))
   // a whole group keeps its name
   const group = picked[0].group
   const wholeGroup = !!group && picked.length > 1 && picked.every(l => l.group === group) && doc.layers.filter(l => l.group === group).length === picked.length

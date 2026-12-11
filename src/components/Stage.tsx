@@ -14,6 +14,8 @@ import { advanceCounter } from '../lib/generator'
 import { hasEndlessLoops } from '../lib/loops'
 import { marksAnimating } from '../lib/marks'
 import { onFxReady } from '../lib/gl3d'
+import { bracketHit } from '../lib/bracketDraw'
+import { pickWinner } from '../lib/bracketActions'
 
 type Handle = 'w' | 'e' | 's' | 'se'
 type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
@@ -41,7 +43,8 @@ function resizePatch(l: Layer, d: Resize, h: Handle, dx: number, dy: number, fre
     const k = Math.max(0.1, (ow + dx) / ow)
     return { w: Math.round(ow * k), size: Math.max(6, Math.round(d.osize * k)), x: ox, y: oy }
   }
-  const keep = l.lockAspect !== free // Shift temporarily flips the aspect lock
+  // Shift temporarily flips the aspect lock; a bracket always keeps its proportions (its layout decides them)
+  const keep = l.kind === 'bracket' || l.lockAspect !== free
   const ratio = ow / oh
   let w = ow, hgt = oh, x = ox
   if (h === 'e') w = ow + dx
@@ -538,6 +541,12 @@ export function Stage() {
       return
     }
     if (l.kind === 'text' && !l.locked) setEditing(l.id)
+    // a bracket: double-click a player to make them the winner of that match (again to undo)
+    if (l.kind === 'bracket') {
+      const p = toBoard(e)
+      const hit = bracketHit(l, W, H, p.x, p.y)
+      if (hit) pickWinner(l.id, hit.id, hit.row)
+    }
   }
 
   /** top-most visible frame under a client point */
@@ -625,8 +634,8 @@ export function Stage() {
                 if (!l.visible) return null
                 const isSel = sel.includes(l.id)
                 const single = isSel && !multi
-                const asset = l.kind === 'text' ? undefined : assets[l.assetId]
-                const missing = l.kind !== 'text' && !!l.assetId && !asset
+                const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
+                const missing = (l.kind === 'image' || l.kind === 'frame') && !!l.assetId && !asset
                 const panning = l.kind === 'frame' && l.id === editing && !!asset
                 const ghost = panning && asset ? frameImageRect(l as FrameLayer, 0, 0, asset.img.naturalWidth, asset.img.naturalHeight) : null
                 return (

@@ -472,3 +472,36 @@ b.inline{display:inline;color:var(--text)}
 /* hook counter: player name in its card */
 .gfield .gname{width:100%;margin-top:8px;height:32px}
 button.gname{justify-content:center}
+
+/* bracket: create dialog and inspector */
+.bk-dialog{width:min(860px,100%)}
+.bk-grid{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;margin-top:16px}
+.bk-col{display:flex;flex-direction:column;min-width:0}
+.bk-col .txt-in,.bk-col textarea{width:100%;background:var(--field);border:1px solid var(--line-2);border-radius:var(--r-sm);color:var(--text);padding:8px 10px;font:inherit;font-size:13px}
+.bk-col .txt-in:focus,.bk-col textarea:focus{outline:none;border-color:var(--accent)}
+.bk-players{flex:1;min-height:240px;resize:vertical;font-family:var(--mono)!important;font-size:12px!important;line-height:1.55}
+.bk-gap{margin-top:14px}
+.bk-sub{margin:-4px 0 10px 22px}
+.bk-formats{grid-template-columns:1fr 1fr;margin:0}
+.bk-prev{aspect-ratio:120/52;padding:4px;background:var(--bg)}
+.lbl .dim,.check .dim{color:var(--faint);font-weight:400}
+.bk-warn{color:var(--danger)}
+.check{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text);margin-bottom:8px;cursor:pointer}
+.check input{accent-color:var(--accent);width:14px;height:14px}
+.bk-edit{min-height:120px;font-family:var(--mono);font-size:12px;line-height:1.5}
+.bk-hint{margin:0 0 10px}
+.bk-round{margin-bottom:12px}
+.bk-round-h{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin-bottom:6px}
+.bk-match{position:relative;display:grid;gap:2px;padding:4px 4px 4px 26px;border-radius:8px;background:var(--panel-2);border:1px solid var(--line);margin-bottom:6px}
+.bk-match.ready{border-color:var(--accent)}
+.bk-match.waiting{opacity:.55}
+.bk-num{position:absolute;left:0;top:0;bottom:0;width:22px;display:grid;place-items:center;font:600 10px var(--mono);color:var(--faint)}
+.bk-side{display:grid;grid-template-columns:1fr 46px;gap:4px;align-items:center}
+.bk-name{text-align:left;height:26px;padding:0 8px;border-radius:5px;font-size:12px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bk-name:not(:disabled):hover{background:var(--field-h)}
+.bk-name:disabled{color:var(--muted);font-weight:500;cursor:default}
+.bk-side.won .bk-name{background:var(--accent-soft);color:var(--accent);font-weight:800}
+.bk-side.lost .bk-name{color:var(--faint);text-decoration:line-through;text-decoration-color:var(--line-2)}
+.bk-score{height:26px;text-align:center;font-family:var(--mono);font-size:12px;padding:0 4px}
+.bk-swatches{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media (max-width:720px){.bk-grid{grid-template-columns:1fr}}

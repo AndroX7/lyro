@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useStore, selectedGroup, selectedLayer } from '../store'
-import type { Align, AnimType, ChromaKey, ImageFx, Snow, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
+import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, Snow, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
 import { Icon } from './icons'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { realBoldWeight } from '../lib/fontList'
@@ -17,6 +17,9 @@ import { IMAGE_FX, imageFxInfo, imageFxNeedsGlow } from '../lib/imagefx'
 import { DEFAULT_SNOW } from '../lib/snow'
 import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
+import { DEFAULT_STYLE, bracketSize, championOf, matchCount, resolve, roundTitle, type Match } from '../lib/bracket'
+import { clearResults, parsePlayers, pickWinner, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
+import { bracketHeightFor } from '../lib/bracketDraw'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -704,7 +707,7 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
     const dx = x == null ? 0 : x - b.x, dy = y == null ? 0 : y - b.y
     putLayers(picked.map(l => ({ ...l, x: layerX(l, doc.width) + dx, y: layerY(l, doc.height) + dy })))
   }
-  const kinds = { text: 0, image: 0, frame: 0 }
+  const kinds = { text: 0, image: 0, frame: 0, bracket: 0 }
   for (const l of picked) kinds[l.kind]++
   const summary = (Object.entries(kinds) as [keyof typeof kinds, number][]).filter(([, n]) => n).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`).join(' · ')
   return (
@@ -885,6 +888,178 @@ function TextInspector({ l }: { l: TextLayer }) {
   )
 }
 
+const BRACKET_THEMES: { name: string; style: Omit<BracketStyle, 'font'> }[] = [
+  { name: 'Dark', style: { card: DEFAULT_STYLE.card, text: DEFAULT_STYLE.text, muted: DEFAULT_STYLE.muted, accent: DEFAULT_STYLE.accent, line: DEFAULT_STYLE.line } },
+  { name: 'Light', style: { card: '#ffffff', text: '#1d2230', muted: '#8a93a3', accent: '#2f6bff', line: '#c9d0dc' } },
+  { name: 'Blood', style: { card: '#140c0d', text: '#f4e9e9', muted: '#8f6f72', accent: '#c4121f', line: '#4a2226' } },
+  { name: 'Neon', style: { card: '#0e1020', text: '#eaf6ff', muted: '#6f7aa8', accent: '#19e3ff', line: '#2a3160' } },
+]
+
+const STYLE_SWATCHES: [keyof Omit<BracketStyle, 'font'>, string][] = [['card', 'Card'], ['text', 'Names'], ['muted', 'Seeds & titles'], ['accent', 'Accent'], ['line', 'Lines']]
+
+/** a bracket: tournament settings, players, the matches' results, and its look */
+function BracketInspector({ l }: { l: BracketLayer }) {
+  const fonts = useStore(s => s.fonts)
+  const { commit } = useStore.getState()
+  const [draft, setDraft] = useState(l.players.join('\n'))
+  const [title, setTitle] = useState(l.title)
+  // follow changes made elsewhere (undo, shuffle, the canvas): adjusted while rendering, not in an effect
+  const [seen, setSeen] = useState({ players: l.players, title: l.title })
+  if (seen.players !== l.players || seen.title !== l.title) {
+    setSeen({ players: l.players, title: l.title })
+    if (seen.players !== l.players) setDraft(l.players.join('\n'))
+    if (seen.title !== l.title) setTitle(l.title)
+  }
+  const ms = resolve(l)
+  const champ = championOf(ms)
+  const n = l.players.length
+  const k = Math.log2(bracketSize(n))
+  const double = l.format === 'double' && k >= 2
+  const played = Object.keys(l.results).length
+  const total = matchCount(l) + (ms.some(m => m.id === 'GF2' && !m.unused) ? 1 : 0)
+  const pending = parsePlayers(draft)
+  const dirty = pending.join('\n') !== l.players.join('\n')
+  const keepsResults = pending.length === n
+
+  const applyPlayers = () => {
+    if (pending.length < 2) { useStore.getState().showToast('A bracket needs at least 2 players.'); return }
+    updateBracket(l.id, { players: pending })
+    if (!keepsResults && played) useStore.getState().showToast('The number of players changed, so the results were cleared.')
+  }
+  const reshape = (patch: Partial<BracketLayer>) => {
+    if (played && !window.confirm('This changes the matches, so the results entered so far will be cleared. Continue?')) return
+    updateBracket(l.id, patch)
+  }
+  const setStyle = (patch: Partial<BracketStyle>, now = false) => updateBracket(l.id, { style: { ...l.style, ...patch } }, now)
+
+  // the matches to fill in, round by round (byes and the unneeded second final left out)
+  const rounds: { title: string; list: Match[] }[] = []
+  for (const m of ms) {
+    if (m.walkover) continue
+    const t = roundTitle(m.side, m.round, m.side === 'L' ? 2 * k - 2 : k, double)
+    const r = rounds.find(x => x.title === t) ?? rounds[rounds.push({ title: t, list: [] }) - 1]
+    r.list.push(m)
+  }
+  rounds.sort((a, b) => Math.min(...a.list.map(m => m.num)) - Math.min(...b.list.map(m => m.num)))
+  const who = (p: Match['p1']) => (typeof p === 'number' ? l.players[p] || `Player ${p + 1}` : p === 'bye' ? 'Bye' : 'TBD')
+  const score = (m: Match, side: 1 | 2, v: number | null) => {
+    const r = { ...(l.results[m.id] ?? { s1: null, s2: null, win: null }), [side === 1 ? 's1' : 's2']: v }
+    // both scores in and different: the higher one wins (a tie leaves the pick to you)
+    if (r.s1 != null && r.s2 != null && r.s1 !== r.s2) r.win = r.s1 > r.s2 ? 1 : 2
+    setMatchResult(l.id, m.id, r)
+  }
+
+  return (
+    <>
+      <InspectorHead l={l} />
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Tournament</span>{champ != null ? <span className="pill manual">Winner: {who(champ)}</span> : <span className="pill auto">{played} / {total} played</span>}</div>
+        <div className="field">
+          <div className="lbl">Name</div>
+          <input className="in" value={title} placeholder="Tournament name (optional)" maxLength={80} aria-label="Tournament name"
+            onChange={e => { setTitle(e.target.value); updateBracket(l.id, { title: e.target.value }, false) }} onBlur={() => commit()} />
+        </div>
+        <div className="field">
+          <div className="lbl">Format</div>
+          <div className="seg">
+            <button className={l.format === 'single' ? 'on' : ''} onClick={() => l.format !== 'single' && reshape({ format: 'single' })}>Single elimination</button>
+            <button className={l.format === 'double' ? 'on' : ''} onClick={() => l.format !== 'double' && reshape({ format: 'double' })}>Double elimination</button>
+          </div>
+        </div>
+        {double && (
+          <div className="field">
+            <div className="lbl">Show</div>
+            <div className="seg">
+              {(['all', 'upper', 'lower'] as const).map(v => <button key={v} className={l.view === v ? 'on' : ''} onClick={() => updateBracket(l.id, { view: v })}>{v === 'all' ? 'Both brackets' : v === 'upper' ? 'Upper only' : 'Lower only'}</button>)}
+            </div>
+          </div>
+        )}
+        <div className="lbl fx">
+          {l.format === 'single'
+            ? <><span>Match for 3rd place</span><Toggle label="Match for 3rd place" on={l.third} onClick={() => reshape({ third: !l.third })} /></>
+            : <><span>Grand final reset</span><Toggle label="Grand final reset" on={l.reset} onClick={() => reshape({ reset: !l.reset })} /></>}
+        </div>
+      </div>
+
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Players</span><span className="pill auto">{n}</span></div>
+        <textarea className="in bk-edit" value={draft} spellCheck={false} aria-label="Players, one per line, in seed order" onChange={e => setDraft(e.target.value)} />
+        {dirty && (
+          <div className="mini-btns">
+            <button className="btn primary" onClick={applyPlayers}>{keepsResults ? 'Update names' : `Apply ${pending.length} players`}</button>
+            <button className="btn" onClick={() => setDraft(l.players.join('\n'))}>Undo</button>
+          </div>
+        )}
+        <p className="help sub">One per line, in seed order. Renaming keeps the results; adding or removing players starts the bracket over.</p>
+        <div className="mini-btns">
+          <button className="btn" onClick={() => (!played || window.confirm('Shuffling the seeds clears the results. Continue?')) && shufflePlayers(l.id)}>Shuffle seeds</button>
+          <button className="btn" disabled={!played} onClick={() => window.confirm('Clear every result?') && clearResults(l.id)}><Icon.reset />Clear results</button>
+        </div>
+      </div>
+
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Matches</span></div>
+        <p className="help sub bk-hint">Click a name to make them the winner (click again to undo), or type the scores. Double-clicking a name on the canvas works too.</p>
+        {rounds.map(r => (
+          <div key={r.title} className="bk-round">
+            <div className="bk-round-h">{r.title}</div>
+            {r.list.map(m => {
+              const open = typeof m.p1 === 'number' && typeof m.p2 === 'number' && !m.unused
+              return (
+                <div key={m.id} className={'bk-match' + (m.ready ? ' ready' : '') + (!open ? ' waiting' : '')}>
+                  <span className="bk-num">{m.num}</span>
+                  {([1, 2] as const).map(side => {
+                    const p = side === 1 ? m.p1 : m.p2
+                    const won = m.winner !== null && m.winner === p
+                    return (
+                      <div key={side} className={'bk-side' + (won ? ' won' : m.winner !== null ? ' lost' : '')}>
+                        <button className="bk-name" disabled={!open} onClick={() => pickWinner(l.id, m.id, side)} title={open ? (won ? 'Undo the win' : `${who(p)} wins`) : undefined}>{who(p)}</button>
+                        <input className="in bk-score" type="number" min={0} max={999} disabled={!open} aria-label={`${who(p)} score`}
+                          value={(side === 1 ? m.res.s1 : m.res.s2) ?? ''}
+                          onChange={e => score(m, side, e.target.value === '' ? null : Math.max(0, Math.min(999, Math.round(Number(e.target.value)))))} />
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Look</span></div>
+        <div className="field">
+          <div className="lbl">Theme</div>
+          <div className="seg">
+            {BRACKET_THEMES.map(t => <button key={t.name} className={(Object.keys(t.style) as (keyof typeof t.style)[]).every(c => l.style[c] === t.style[c]) ? 'on' : ''} onClick={() => setStyle(t.style, true)}>{t.name}</button>)}
+          </div>
+        </div>
+        <div className="field">
+          <div className="lbl">Font</div>
+          <select className="sel-in" value={l.style.font} aria-label="Bracket font" onChange={e => {
+            if (e.target.value === '__upload') { pickAndAddFont(); return }
+            setStyle({ font: e.target.value }, true)
+          }}>
+            {BUILTIN_FONTS.map(f => <option key={f.family}>{f.family}</option>)}
+            {fonts.length > 0 && <optgroup label="Your fonts">{fonts.map(f => <option key={f.family}>{f.family}</option>)}</optgroup>}
+            <option value="__upload">Upload font…</option>
+          </select>
+        </div>
+        <div className="bk-swatches">
+          {STYLE_SWATCHES.map(([key, label]) => <div key={key}><div className="lbl">{label}</div><Swatch label={label} value={l.style[key]} onChange={v => setStyle({ [key]: v })} /></div>)}
+        </div>
+        <div className="field bk-gap">
+          <div className="lbl">Width <span className="dim">height follows the bracket</span></div>
+          <NumIn k="W" label="Width" min={200} max={20000} value={l.w} onChange={v => v != null && v >= 50 && useStore.getState().setLayer(l.id, { w: Math.round(v), h: bracketHeightFor(l, Math.round(v)) })} />
+        </div>
+      </div>
+      <PositionSection l={l} />
+      <AnimationSection l={l} />
+    </>
+  )
+}
+
 export function Inspector() {
   const l = useStore(selectedLayer)
   const sel = useStore(s => s.sel)
@@ -895,6 +1070,7 @@ export function Inspector() {
   else if (!l) body = <CanvasInfo />
   else if (l.kind === 'image') body = <ImageInspector key={l.id} l={l} />
   else if (l.kind === 'frame') body = <FrameInspector key={l.id} l={l} />
+  else if (l.kind === 'bracket') body = <BracketInspector key={l.id} l={l} />
   else body = <TextInspector key={l.id} l={l} />
   return (
     <aside className="side right">
