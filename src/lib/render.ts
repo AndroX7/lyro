@@ -506,7 +506,7 @@ export function drawScene(
         else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media, !!src,
           (cc, solid) => drawFrameLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, solid ? false : !!opts.placeholders, src))
       }
-      else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets)
+      else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets, !!opts.instantMarks)
       else if (l.kind === 'chat') drawChatLayer(c as CanvasRenderingContext2D, l, W, H, { placeholder: !!opts.placeholders })
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)
       c.restore()

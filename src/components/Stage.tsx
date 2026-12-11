@@ -19,6 +19,7 @@ import { bracketHit } from '../lib/bracketDraw'
 import { pickWinner } from '../lib/bracketActions'
 import { onChat } from '../lib/chatFeed'
 import { chatAnimating } from '../lib/chatDraw'
+import { bracketsAnimating } from '../lib/bracketAnim'
 
 type Handle = 'w' | 'e' | 's' | 'se'
 type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
@@ -200,6 +201,21 @@ function useMediaPlayback(redraw: () => void) {
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
   }, [media, fx, redraw])
+}
+
+/** A bracket result changing animates (the winner travels to the next match): redraw until it settles. */
+function useBracketAnim(redraw: () => void) {
+  const results = useStore(s => s.doc.layers.map(l => (l.kind === 'bracket' ? l.id + JSON.stringify(l.results) + l.players.length : '')).join('|'))
+  useEffect(() => {
+    let raf = 0, frames = 0
+    const loop = () => {
+      redraw()
+      // the first frames register the change; then run while anything is still moving
+      if (frames++ < 2 || bracketsAnimating()) raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [results, redraw])
 }
 
 /** A new comment (or an avatar that finished loading) redraws; keep going while comments slide in or fade out. */
@@ -406,6 +422,7 @@ export function Stage() {
   useMediaPlayback(redraw)
   useMarkAnim(redraw)
   useChatPlayback(redraw)
+  useBracketAnim(redraw)
   // the 3D effect art loads in the background: draw again once it is there
   useEffect(() => onFxReady(redraw), [redraw])
 

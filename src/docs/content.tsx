@@ -320,6 +320,7 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>Horizontal or vertical</b><span>Rounds left → right, or bottom → top (the final on top) for 9:16 and side panels.</span></div>
         <div className="fix reveal"><b>Team logos</b><span><i>Team logos</i> in the inspector: click a slot to import a PNG (GIFs and videos animate). Logos follow the team name, so shuffling keeps them.</span></div>
         <div className="fix reveal"><b>Dates &amp; best of</b><span>Every match in <i>Matches</i> has a date, a time and its own best-of; <i>Best of</i> under Layout sets the default for all.</span></div>
+        <div className="fix reveal"><b>Results animate</b><span>Pick a winner and their logo and name travel along the bracket line into the next match, the line lighting up behind them; the loser's logo greys out and their name and line dim. OBS plays it too (exports show the end state).</span></div>
         <div className="fix reveal"><b>Your text and colours</b><span>Team name font, label font, the winner's name colour, card, lines and accent under <i>Look</i>.</span></div>
       </div>
       <div className="method-grid">

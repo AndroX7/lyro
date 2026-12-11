@@ -2,6 +2,7 @@ import type { Asset, BracketLayer } from '../types'
 import { bracketSize, championOf, formatMatchDate, logoOf, matchBo, matchInfo, resolve, roundTitle, type Match, type Who } from './bracket'
 import { layerX, layerY } from './geometry'
 import { assetFrame } from './media'
+import { DIM, REVEAL, TRAVEL, clamp01, easeInOut, pathUpTo, pointAlong, sinceChange } from './bracketAnim'
 
 /**
  * Laying out and drawing a bracket. Everything is laid out in design units and drawn scaled to fit
@@ -64,14 +65,16 @@ function metricsOf(l: BracketLayer): Metrics {
 }
 
 export interface Card { m: Match; x: number; y: number }
-interface Line { pts: [number, number][]; on: boolean }
+/** a winner moves on from `from` to `to`, into its row `slot` */
+interface Link { from: Card; to: Card; slot: 'a' | 'b' }
 interface Label { x: number; y: number; text: string; kind: 'round' | 'section' | 'title'; /** sits right above a row of blocks (vertical) */ above?: boolean }
 
 export interface BracketLayout {
   w: number
   h: number
   cards: Card[]
-  lines: Line[]
+  links: Link[]
+  vertical: boolean
   labels: Label[]
   champion: number | null
   finalId: string
@@ -98,7 +101,7 @@ export function layoutOf(l: BracketLayer): BracketLayout {
   const P = bracketSize(l.players.length), k = Math.log2(P)
   const double = l.format === 'double' && k >= 2
   const showUpper = !double || l.view !== 'lower', showLower = double && l.view !== 'upper'
-  const cards: Card[] = [], lines: Line[] = [], labels: Label[] = []
+  const cards: Card[] = [], links: Link[] = [], labels: Label[] = []
   /** logical position of each match block: m = main axis, c = cross axis */
   const pos = new Map<string, { m: number; c: number }>()
   const label = (m: number, c: number, text: string, kind: Label['kind'], above = false) => labels.push({ ...at(m, c), text, kind, above })
@@ -203,21 +206,13 @@ export function layoutOf(l: BracketLayer): BracketLayout {
     if (!p || m.walkover) continue
     cards.push({ m, ...at(p.m, p.c) })
   }
-  const shown = new Set(cards.map(c => c.m.id))
-  // the middle of the team rows, across the main axis
-  const crossMid = vertical ? mx.left + mx.cw / 2 : mx.head + mx.ch / 2
-  // elbow lines from each match to the one its winner moves on to
+  // links from each match to the one its winner moves on to (drawn from the rows, see linkPath)
+  const cardOf = new Map(cards.map(c => [c.m.id, c]))
   for (const c of cards) {
-    for (const s of [c.m.a, c.m.b]) {
-      if (!('win' in s) || !shown.has(s.win)) continue
-      const from = pos.get(s.win)!, to = pos.get(c.m.id)!
-      const m0 = from.m + mainSize, c0 = from.c + crossMid
-      // horizontal lines end at the rows (past the time column); vertical ones at the top of the block
-      const m1 = to.m + (vertical ? 0 : mx.left), c1 = to.c + crossMid
-      const mm = m0 + (m1 - m0) / 2
-      const src = byId.get(s.win)!
-      const pts = [[m0, c0], [mm, c0], [mm, c1], [m1, c1]].map(([m, cc]) => { const q = at(m, cc); return [q.x, q.y] as [number, number] })
-      lines.push({ pts, on: typeof src.winner === 'number' })
+    for (const slot of ['a', 'b'] as const) {
+      const s = c.m[slot]
+      const from = 'win' in s ? cardOf.get(s.win) : undefined
+      if (from) links.push({ from, to: c, slot })
     }
   }
   // vertical brackets grow upwards: the first round at the bottom, the final on top. Laid out top-down
@@ -226,7 +221,6 @@ export function layoutOf(l: BracketLayer): BracketLayout {
     const lo = Math.min(...cards.map(c => c.y)), hi = Math.max(...cards.map(c => c.y + bh))
     const flip = (y: number) => lo + hi - y
     for (const c of cards) c.y = flip(c.y + bh)
-    for (const ln of lines) ln.pts = ln.pts.map(([x, y]) => [x, flip(y)] as [number, number])
     for (const lb of labels) if (lb.above) lb.y = flip(lb.y + 14 + bh) - 14
   }
   let w = 0, h = 0
@@ -235,7 +229,7 @@ export function layoutOf(l: BracketLayer): BracketLayout {
   // the match that decided the tournament (where the champion gets the crown)
   const gf2 = byId.get('GF2')
   const finalId = double ? (gf2 && !gf2.unused ? 'GF2' : 'GF1') : `W${k}-0`
-  const out = { w: Math.max(w + PAD, 300), h: h + PAD, cards, lines, labels, champion: championOf(ms), finalId, nums: new Map(ms.map(m => [m.id, m.num])), mx }
+  const out = { w: Math.max(w + PAD, 300), h: h + PAD, cards, links, vertical, labels, champion: championOf(ms), finalId, nums: new Map(ms.map(m => [m.id, m.num])), mx }
   layouts.set(l, out)
   return out
 }
@@ -272,7 +266,7 @@ function shade(hex: string, amt: number) {
 type Font = (size: number, weight?: number, family?: string) => string
 
 /** Draw a bracket layer at its place on the overlay. */
-export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer, W: number, H: number, assets: Record<string, Asset> = {}) {
+export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer, W: number, H: number, assets: Record<string, Asset> = {}, instant = false) {
   const lay = layoutOf(l)
   const X = layerX(l, W), Y = layerY(l, H)
   const k = Math.min(l.w / lay.w, l.h / lay.h)
@@ -284,20 +278,40 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
   ctx.scale(k, k)
   ctx.textBaseline = 'middle'
 
-  // lines first, under the cards; the path a winner has taken stands out
+  // seconds since each match got its winner (Infinity = settled); drives every animation below
+  const ages = new Map(lay.cards.map(c => [c.m.id, sinceChange(`${l.id}:${c.m.id}`, String(c.m.winner ?? ''), instant)]))
+  const glowC = esports ? st.win : st.accent
+  const neutral = esports ? rgba(st.line, 0.45) : st.line
+  const radius = esports ? 3 : 8
+
+  // lines first, under the cards
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
-  for (const on of [false, true]) {
-    ctx.strokeStyle = esports ? rgba(st.line, on ? 0.95 : 0.45) : on ? rgba(st.accent, 0.85) : st.line
-    ctx.lineWidth = esports ? 2 : on ? 2.5 : 2
-    ctx.beginPath()
-    for (const ln of lay.lines) if (ln.on === on) elbow(ctx, ln.pts, esports ? 3 : 8)
-    ctx.stroke()
-  }
-  // esports: a dot where two lines meet
-  if (esports) {
-    ctx.fillStyle = rgba(st.line, 0.95)
-    for (const ln of lay.lines) { const [x, y] = ln.pts[2]; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill() }
+  const tokens: { link: Link; pts: Pt[]; u: number }[] = []
+  for (const link of lay.links) {
+    const m = link.from.m
+    const decided = typeof m.winner === 'number' && !m.unused
+    const wr = decided ? (m.winner === m.p1 ? 0 : 1) : null
+    const pts = linkPath(lay, link, wr)
+    const age = ages.get(m.id) ?? Infinity
+    const u = !decided ? 0 : age < TRAVEL ? easeInOut(age / TRAVEL) : 1
+    // the plain line (all of it until the winner has travelled it)
+    if (u < 1) stroke(ctx, pts, neutral, esports ? 2 : 2, radius)
+    if (decided) {
+      // the winner's way, lit, growing behind the travelling token
+      ctx.save()
+      ctx.shadowColor = rgba(glowC, 0.75)
+      ctx.shadowBlur = 10
+      stroke(ctx, pathUpTo(pts, u), glowC, 2.6, radius)
+      ctx.restore()
+      if (u < 1) tokens.push({ link, pts, u })
+      // the loser's way stops short, dimmed
+      if (!lay.vertical) {
+        const [x0] = pts[0], mid = pts[1][0]
+        const y = rowMid(lay, link.from, wr === 0 ? 1 : 0)
+        stroke(ctx, [[x0, y], [x0 + (mid - x0) * 0.55, y]], rgba(st.line, 0.18 * clamp01(age / DIM)), 2, 0)
+      }
+    }
   }
 
   for (const lb of lay.labels) {
@@ -309,9 +323,86 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
 
   for (const c of lay.cards) {
     const crowned = c.m.id === lay.finalId ? lay.champion : null
-    if (esports) drawEsportsCard(ctx, l, lay, c, crowned, assets, f)
-    else drawClassicCard(ctx, l, lay, c, crowned, assets, f)
+    if (esports) drawEsportsCard(ctx, l, lay, c, crowned, assets, f, ages)
+    else drawClassicCard(ctx, l, lay, c, crowned, assets, f, ages)
   }
+  // winners on their way to the next match, over everything
+  for (const t of tokens) {
+    const m = t.link.from.m
+    const team = typeof m.winner === 'number' ? l.players[m.winner] : undefined
+    if (team) drawToken(ctx, l, team, assets[logoOf(l, team) ?? ''], pointAlong(t.pts, t.u), t.u, esports, glowC, f)
+  }
+  ctx.restore()
+}
+
+type Pt = [number, number]
+
+/** the middle of a team row (0 = top) of a block */
+const rowMid = (lay: BracketLayout, c: Card, row: 0 | 1) => c.y + lay.mx.head + row * (lay.mx.rowH + lay.mx.rowGap) + lay.mx.rowH / 2
+
+/**
+ * The line a winner takes from `link.from` into its row of `link.to`. Horizontal: out of the winner's
+ * row (`row`, or the middle while undecided) into the target row; vertical: up from the block's top
+ * into the bottom of the next one.
+ */
+function linkPath(lay: BracketLayout, link: Link, row: 0 | 1 | null): Pt[] {
+  const mx = lay.mx, { from, to } = link
+  if (lay.vertical) {
+    const x0 = from.x + mx.left + mx.cw / 2, y0 = from.y
+    const x1 = to.x + mx.left + mx.cw * (link.slot === 'a' ? 0.3 : 0.7), y1 = to.y + mx.head + mx.ch
+    const my = (y0 + y1) / 2
+    return [[x0, y0], [x0, my], [x1, my], [x1, y1]]
+  }
+  const x0 = from.x + mx.left + mx.cw, y0 = row == null ? from.y + mx.head + mx.ch / 2 : rowMid(lay, from, row)
+  const x1 = to.x + mx.left, y1 = rowMid(lay, to, link.slot === 'a' ? 0 : 1)
+  const xm = x0 + (x1 - x0) / 2
+  return [[x0, y0], [xm, y0], [xm, y1], [x1, y1]]
+}
+
+function stroke(ctx: CanvasRenderingContext2D, pts: Pt[], color: string, width: number, radius: number) {
+  if (pts.length < 2) return
+  ctx.strokeStyle = color
+  ctx.lineWidth = width
+  ctx.beginPath()
+  elbow(ctx, pts, radius)
+  ctx.stroke()
+}
+
+/** the winner's logo and name, travelling along the line (grows out of the row, lands in the next one) */
+function drawToken(ctx: CanvasRenderingContext2D, l: BracketLayer, team: string, logo: Asset | undefined, [x, y]: Pt, u: number, esports: boolean, glow: string, f: Font) {
+  const s = u < 0.14 ? 1 - (1 - u / 0.14) ** 3 : u > 0.86 ? 1 - 0.4 * ((u - 0.86) / 0.14) : 1
+  const h = esports ? 42 : 26
+  const label = esports ? team.toUpperCase() : team
+  ctx.save()
+  ctx.font = esports ? f(Math.round(h * 0.62), 400, l.style.nameFont) : f(13, 800)
+  const tw = Math.min(ctx.measureText(label).width, esports ? 170 : 130)
+  const w = h * 0.9 + tw + h * 0.5
+  ctx.translate(x, y)
+  ctx.scale(s, s)
+  ctx.globalAlpha *= Math.min(1, s * 1.4)
+  // a glowing pill
+  ctx.shadowColor = rgba(glow, 0.9)
+  ctx.shadowBlur = 18
+  ctx.fillStyle = rgba(l.style.card, 0.96)
+  ctx.beginPath()
+  ctx.roundRect(-w / 2, -h / 2, w, h, h / 2)
+  ctx.fill()
+  ctx.shadowBlur = 0
+  ctx.strokeStyle = glow
+  ctx.lineWidth = 2
+  ctx.stroke()
+  // logo (or a dot in the glow colour)
+  const d = h - 10, lx = -w / 2 + 5
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(lx + d / 2, 0, d / 2, 0, Math.PI * 2)
+  ctx.clip()
+  if (!drawLogo(ctx, logo, lx, -d / 2, d, d)) { ctx.fillStyle = rgba(glow, 0.85); ctx.fillRect(lx, -d / 2, d, d) }
+  ctx.restore()
+  ctx.fillStyle = glow
+  ctx.shadowColor = rgba(glow, 0.8)
+  ctx.shadowBlur = 8
+  ctx.fillText(fit(ctx, label, tw), lx + d + h * 0.25, esports ? 2 : 0.5)
   ctx.restore()
 }
 
@@ -344,7 +435,25 @@ function drawLogo(ctx: CanvasRenderingContext2D, a: Asset | undefined, x: number
   return true
 }
 
-function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: BracketLayout, c: Card, crowned: number | null, assets: Record<string, Asset>, f: Font) {
+/**
+ * How a team row looks right now: the loser dims (0..1) after the result, the winner glows (brighter
+ * just after winning), and a row whose team is still on its way here fades it in on arrival.
+ */
+function rowState(m: Match, slot: 'a' | 'b', p: Who, ages: Map<string, number>) {
+  const won = m.winner !== null && m.winner === p && typeof p === 'number'
+  const lost = m.winner !== null && !won
+  const age = ages.get(m.id) ?? Infinity
+  const dim = lost ? clamp01(age / DIM) : 0
+  const glow = won ? 1 + (age < 1.4 ? 0.9 * (1 - age / 1.4) : 0) : 0
+  const src = m[slot]
+  const from = 'win' in src ? src.win : 'lose' in src ? src.lose : null
+  const srcAge = from ? ages.get(from) ?? Infinity : Infinity
+  // a winner arrives at the end of its trip; a loser dropping to the lower bracket once it has dimmed
+  const reveal = typeof p === 'number' && from ? clamp01((srcAge - ('win' in src ? TRAVEL : DIM)) / REVEAL) : 1
+  return { won, lost, dim, glow, reveal }
+}
+
+function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: BracketLayout, c: Card, crowned: number | null, assets: Record<string, Asset>, f: Font, ages: Map<string, number>) {
   const st = l.style, m = c.m, mx = lay.mx
   const CW = mx.cw, CH = mx.ch, ROW = mx.rowH
   const x = c.x, y = c.y + mx.head
@@ -390,41 +499,53 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
 
   for (const [row, p, score, slot] of [[0, m.p1, m.res.s1, 'a'], [1, m.p2, m.res.s2, 'b']] as const) {
     const ry = y + row * ROW, cy = ry + ROW / 2
-    const won = m.winner !== null && m.winner === p && typeof p === 'number'
-    const lost = m.winner !== null && !won
+    const { won, lost, dim, glow, reveal } = rowState(m, slot, p, ages)
+    const fade = 1 - 0.65 * dim
     if (won) {
       // the winner's row, lit
-      ctx.fillStyle = rgba(st.accent, 0.16)
+      ctx.fillStyle = rgba(st.accent, 0.12 + 0.06 * glow)
       ctx.beginPath()
       ctx.roundRect(x + (m.ready ? 4 : 0), ry, CW - 36 - (m.ready ? 4 : 0), ROW, row === 0 ? [7, 0, 0, 0] : [0, 0, 0, 7])
       ctx.fill()
     }
+    ctx.save()
+    ctx.globalAlpha *= reveal
     // seed
     ctx.font = f(10.5, 600)
-    ctx.fillStyle = st.muted
+    ctx.fillStyle = rgba(st.muted, fade)
     ctx.textAlign = 'center'
     if (typeof p === 'number') ctx.fillText(String(p + 1), x + 16, cy)
     ctx.textAlign = 'left'
-    // logo
+    // logo: greyed out for the loser, glowing for the winner
     let nx = x + 30
     if (mx.logos) {
       const a = typeof p === 'number' ? assets[logoOf(l, l.players[p]) ?? ''] : undefined
       ctx.save()
-      if (lost) ctx.globalAlpha *= 0.5
+      if (lost) { ctx.globalAlpha *= 1 - 0.6 * dim; if (dim > 0) ctx.filter = `grayscale(${dim})` }
+      if (won) { ctx.shadowColor = rgba(st.accent, 0.8); ctx.shadowBlur = 8 * glow }
       drawLogo(ctx, a, nx, ry + 4, ROW - 8, ROW - 8)
       ctx.restore()
       nx += ROW - 2
     }
-    // name (or where it comes from)
+    // name
     const known = typeof p === 'number' || p === 'bye'
     ctx.font = known ? f(13.5, won ? 800 : 600) : f(12, 500)
-    ctx.fillStyle = !known || p === 'bye' ? rgba(st.muted, 0.8) : lost ? rgba(st.text, 0.45) : st.text
+    ctx.fillStyle = !known || p === 'bye' ? rgba(st.muted, 0.8) : lost ? rgba(st.text, 0.9 * fade) : st.text
     const label = known ? name(l, p) : fromText(c, slot, lay.nums)
     const crown = won && p === crowned
     const shownName = fit(ctx, label, x + CW - 36 - nx - (crown ? 18 : 0))
+    if (won) { ctx.shadowColor = rgba(st.accent, 0.7); ctx.shadowBlur = 6 * glow }
     ctx.fillText(shownName, nx, cy + 0.5)
+    ctx.shadowBlur = 0
     // the champion's crown, in the deciding final
     if (crown) drawCrown(ctx, nx + ctx.measureText(shownName).width + 12, cy, st.accent)
+    ctx.restore()
+    // still on its way here: where it comes from, fading out
+    if (reveal < 1) {
+      ctx.font = f(12, 500)
+      ctx.fillStyle = rgba(st.muted, 0.8 * (1 - reveal))
+      ctx.fillText(fromText(c, slot, lay.nums), x + 30, cy + 0.5)
+    }
     // score box
     ctx.fillStyle = won ? st.accent : rgba(st.text, 0.06)
     ctx.beginPath()
@@ -433,7 +554,7 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     if (score != null || m.winner !== null) {
       ctx.font = f(13.5, 800)
       ctx.textAlign = 'center'
-      ctx.fillStyle = won ? '#ffffff' : lost ? rgba(st.text, 0.45) : st.text
+      ctx.fillStyle = won ? '#ffffff' : lost ? rgba(st.text, 0.9 * fade) : st.text
       ctx.fillText(score != null ? String(score) : won ? 'W' : '–', x + CW - 18, cy + 0.5)
       ctx.textAlign = 'left'
     }
@@ -461,7 +582,7 @@ function brushed(ctx: CanvasRenderingContext2D, x: number, y: number, w: number,
   ctx.restore()
 }
 
-function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: BracketLayout, c: Card, crowned: number | null, assets: Record<string, Asset>, f: Font) {
+function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: BracketLayout, c: Card, crowned: number | null, assets: Record<string, Asset>, f: Font, ages: Map<string, number>) {
   const st = l.style, m = c.m, mx = lay.mx
   const x0 = c.x + mx.left, y0 = c.y + mx.head
   const { label, date, time } = headerTexts(l, m)
@@ -500,15 +621,17 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
   for (const [row, p, score, slot] of [[0, m.p1, m.res.s1, 'a'], [1, m.p2, m.res.s2, 'b']] as const) {
     const ry = y0 + row * (mx.rowH + mx.rowGap)
     const H = mx.rowH
-    const won = m.winner !== null && m.winner === p && typeof p === 'number'
-    const lost = m.winner !== null && !won
+    const { won, lost, dim, glow, reveal } = rowState(m, slot, p, ages)
+    const fade = 1 - 0.7 * dim
     const known = typeof p === 'number' || p === 'bye'
-    // logo panel
+    // logo panel: the loser's logo greys out and dims, the winner's glows
     ctx.fillStyle = panel
     ctx.fillRect(x0, ry, mx.logo, H)
     const team = typeof p === 'number' ? l.players[p] : undefined
     ctx.save()
-    if (lost) ctx.globalAlpha *= 0.55
+    ctx.globalAlpha *= reveal * (lost ? 1 - 0.65 * dim : 1)
+    if (lost && dim > 0) ctx.filter = `grayscale(${dim})`
+    if (won) { ctx.shadowColor = rgba(st.win, 0.75); ctx.shadowBlur = 12 * glow }
     const drew = drawLogo(ctx, assets[logoOf(l, team) ?? ''], x0 + 6, ry + 6, mx.logo - 12, H - 12)
     if (!drew && team) {
       // no logo: the team's initials
@@ -524,10 +647,21 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     ctx.fillStyle = panelHi
     ctx.fillRect(nx, ry, mx.nameW, H)
     brushed(ctx, nx, ry, mx.nameW, H, st.text)
+    if (won) {
+      // a soft light along the winner's panel
+      const g = ctx.createLinearGradient(nx, 0, nx + mx.nameW, 0)
+      g.addColorStop(0, rgba(st.win, 0.16 * glow * reveal))
+      g.addColorStop(1, 'rgba(0,0,0,0)')
+      ctx.fillStyle = g
+      ctx.fillRect(nx, ry, mx.nameW, H)
+    }
     const crown = won && p === crowned
+    ctx.save()
     if (known) {
+      ctx.globalAlpha *= reveal
       ctx.font = f(Math.round(H * 0.68), 400, st.nameFont)
-      ctx.fillStyle = p === 'bye' ? rgba(st.muted, 0.8) : won ? st.win : lost ? rgba(st.text, 0.42) : st.text
+      ctx.fillStyle = p === 'bye' ? rgba(st.muted, 0.8) : won ? st.win : lost ? rgba(st.text, fade) : st.text
+      if (won) { ctx.shadowColor = rgba(st.win, 0.85); ctx.shadowBlur = 12 * glow }
     } else {
       ctx.font = f(14, 600)
       ctx.fillStyle = rgba(st.muted, 0.9)
@@ -535,17 +669,27 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     const text = known ? name(l, p).toUpperCase() : fromText(c, slot, lay.nums)
     const shownName = fit(ctx, text, mx.nameW - 24 - (crown ? 20 : 0))
     ctx.fillText(shownName, nx + 12, ry + H / 2 + (known ? 2 : 0))
+    ctx.shadowBlur = 0
     if (crown) drawCrown(ctx, nx + 12 + ctx.measureText(shownName).width + 14, ry + H / 2, st.win)
+    ctx.restore()
+    // still on its way here: where it comes from, fading out
+    if (known && reveal < 1) {
+      ctx.font = f(14, 600)
+      ctx.fillStyle = rgba(st.muted, 0.9 * (1 - reveal))
+      ctx.fillText(fromText(c, slot, lay.nums), nx + 12, ry + H / 2)
+    }
     // score panel
     const sx = nx + mx.nameW + mx.scoreGap
     ctx.fillStyle = panel
     ctx.fillRect(sx, ry, mx.scoreW, H)
     if (score != null || m.winner !== null) {
+      ctx.save()
       ctx.font = f(Math.round(H * 0.72), 400, st.nameFont)
-      ctx.fillStyle = won ? st.text : lost ? rgba(st.text, 0.42) : st.text
+      ctx.fillStyle = lost ? rgba(st.text, fade) : st.text
+      if (won) { ctx.shadowColor = rgba(st.win, 0.6); ctx.shadowBlur = 8 * glow }
       ctx.textAlign = 'center'
       ctx.fillText(score != null ? String(score) : won ? 'W' : '–', sx + mx.scoreW / 2, ry + H / 2 + 2)
-      ctx.textAlign = 'left'
+      ctx.restore()
     }
   }
   ctx.restore()
