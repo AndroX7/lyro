@@ -1,11 +1,41 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../store'
-import type { ChatLayer, ChatSource, LayerPatch } from '../types'
+import type { ChatEnter, ChatLayer, ChatSource, LayerPatch } from '../types'
 import { InspectorHead, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
 import { BUILTIN_FONTS } from '../lib/fonts'
 import { pickAndAddFont } from '../lib/actions'
-import { chatMessages, chatStatus, chatVersion, onChat, pushTestComment, validSession } from '../lib/chatFeed'
+import { chatDemoOn, chatMessages, chatStatus, chatVersion, onChat, pushTestComment, setChatDemo, validSession } from '../lib/chatFeed'
 import { chatShows, multiPlatform, sourceLabel } from '../lib/chatDraw'
+import { CHAT_SOURCES } from '../lib/layers'
+
+/** where to open each platform's chat so Social Stream can read it */
+const SETUP: Record<ChatSource, React.ReactNode> = {
+  tiktok: <>while you are live, open your <b>TikTok LIVE</b> page (or its pop-out chat) in that browser and turn Social Stream on for it.</>,
+  youtube: <>open your stream's <b>pop-out chat</b> (in the chat menu ⋮ → <i>Pop-out chat</i>, or <code>youtube.com/live_chat?v=VIDEO_ID</code>) in that browser and turn Social Stream on for it.</>,
+  twitch: <>open your channel's <b>pop-out chat</b> (<code>twitch.tv/popout/CHANNEL/chat</code>) in that browser and turn Social Stream on for it.</>,
+  kick: <>open your channel's <b>chat</b> on kick.com (the pop-out chat from the chat menu works best) in that browser and turn Social Stream on for it.</>,
+}
+/** one-click looks: they set the bubble, colours and highlight together */
+const PRESETS: { name: string; patch: Partial<ChatLayer> }[] = [
+  { name: 'Glass', patch: { bubble: true, bubbleC: '#0b0d12', bubbleA: 0.55, radius: 18, nameC: '#ffd166', textC: '#ffffff', highlightC: '#ffd166', avatar: true } },
+  { name: 'Solid', patch: { bubble: true, bubbleC: '#15181d', bubbleA: 0.95, radius: 8, nameC: '#9be8b0', textC: '#f4f6f8', highlightC: '#9be8b0', avatar: true } },
+  { name: 'Minimal', patch: { bubble: false, nameC: '#ffffff', textC: '#e9ecf1', highlightC: '#ff6b3d', avatar: true } },
+  { name: 'Neon', patch: { bubble: true, bubbleC: '#0e1020', bubbleA: 0.8, radius: 40, nameC: '#19e3ff', textC: '#eaf6ff', highlightC: '#ff2bd6', avatar: true } },
+]
+const ENTERS: { id: ChatEnter; label: string }[] = [{ id: 'slide', label: 'Slide up' }, { id: 'pop', label: 'Pop' }, { id: 'side', label: 'From side' }, { id: 'fade', label: 'Fade' }]
+
+/** a 0..1 value as a percentage slider */
+function Percent({ label, value, min = 0, onChange, onDone, hint }: { label: string; value: number; min?: number; onChange: (v: number) => void; onDone: () => void; hint?: string }) {
+  return (
+    <div className="field">
+      <div className="lbl"><span title={hint}>{label}</span><span className="mono">{Math.round(value * 100)}%</span></div>
+      <div className="range-row"><input type="range" min={Math.round(min * 100)} max={100} value={Math.round(value * 100)} aria-label={label} title={hint}
+        onChange={e => onChange(Number(e.target.value) / 100)} onPointerUp={onDone} onKeyUp={onDone} /></div>
+    </div>
+  )
+}
+
+const TESTER: Record<ChatSource, string> = { tiktok: 'lyro_tester', youtube: 'yt_tester', twitch: 'twitch_tester', kick: 'kick_tester' }
 
 const STATUS = {
   none: { label: 'Not set up', cls: 'auto' },
@@ -23,10 +53,13 @@ export function ChatInspector({ l }: { l: ChatLayer }) {
   const setNow = (patch: LayerPatch) => { setLayer(l.id, patch); commit() }
   const [show, setShow] = useState(false)
   const [guide, setGuide] = useState(!l.session)
+  const demo = chatDemoOn()
+  // the demo belongs to this panel: it stops when another layer is picked
+  useEffect(() => () => setChatDemo(false), [])
   const status = !validSession(l.session) ? 'none' : chatStatus(l.session) ?? 'connecting'
   const all = chatMessages(l.session)
   const shown = all.filter(m => chatShows(l, m.type))
-  const sources: ChatSource[] = l.platforms === 'all' ? ['tiktok', 'youtube'] : l.platforms
+  const sources: ChatSource[] = l.platforms === 'all' ? [...CHAT_SOURCES] : l.platforms
   const has = (p: ChatSource) => l.platforms !== 'all' && l.platforms.includes(p)
   // turn one platform on / off (at least one stays on)
   const flip = (p: ChatSource) => {
@@ -36,7 +69,7 @@ export function ChatInspector({ l }: { l: ChatLayer }) {
   }
   const test = () => {
     const type = sources[Math.floor(Math.random() * sources.length)]
-    pushTestComment(l.session, { type, name: type === 'youtube' ? 'yt_tester' : 'lyro_tester' })
+    pushTestComment(l.session, { type, name: TESTER[type] })
   }
 
   return (
@@ -63,8 +96,7 @@ export function ChatInspector({ l }: { l: ChatLayer }) {
         {guide && (
           <ol className="chat-guide">
             <li>Install <b>Social Stream Ninja</b> (free) from <a href="https://socialstream.ninja" target="_blank" rel="noopener noreferrer">socialstream.ninja</a>: the Chrome extension or the desktop app.</li>
-            {sources.includes('tiktok') && <li><b>TikTok:</b> while you are live, open your <b>TikTok LIVE</b> page (or its pop-out chat) in that browser and turn Social Stream on for it.</li>}
-            {sources.includes('youtube') && <li><b>YouTube:</b> open your stream's <b>pop-out chat</b> (in the chat menu ⋮ → <i>Pop-out chat</i>, or <code>youtube.com/live_chat?v=VIDEO_ID</code>) in that browser and turn Social Stream on for it. Keep the tab open.</li>}
+            {sources.map(p => <li key={p}><b>{sourceLabel(p)}:</b> {SETUP[p]} Keep the tab open.</li>)}
             <li>In Social Stream's settings → <i>Global settings → Mechanics</i>, turn on <b>Enable remote API control of extension</b> and <b>Send chat messages to API server</b>.</li>
             <li>Copy your <b>session ID</b> (shown in the Social Stream popup, or after <code>?session=</code> in its dock link) and paste it above.</li>
             <li>Press <b>Test comment</b> to check the look, then go live: OBS shows the comments by itself.</li>
@@ -74,20 +106,58 @@ export function ChatInspector({ l }: { l: ChatLayer }) {
         <div className="field">
           <div className="lbl">Show comments from</div>
           <div className="seg">
-            <button className={has('tiktok') ? 'on' : ''} aria-pressed={has('tiktok')} onClick={() => flip('tiktok')}>TikTok</button>
-            <button className={has('youtube') ? 'on' : ''} aria-pressed={has('youtube')} onClick={() => flip('youtube')}>YouTube</button>
-            <button className={l.platforms === 'all' ? 'on' : ''} aria-pressed={l.platforms === 'all'} onClick={() => setNow({ platforms: l.platforms === 'all' ? ['tiktok'] : 'all' })} title="Also Twitch, Kick… whatever Social Stream captures">All</button>
+            {CHAT_SOURCES.map(p => <button key={p} className={has(p) ? 'on' : ''} aria-pressed={has(p)} onClick={() => flip(p)}>{sourceLabel(p)}</button>)}
+            <button className={l.platforms === 'all' ? 'on' : ''} aria-pressed={l.platforms === 'all'} onClick={() => setNow({ platforms: l.platforms === 'all' ? ['tiktok'] : 'all' })} title="Every platform Social Stream captures (Facebook, Instagram…)">All</button>
           </div>
-          <p className="help sub">{l.platforms === 'all' ? 'Every platform Social Stream captures (Twitch, Kick… too).' : `Showing ${sources.map(sourceLabel).join(' + ')}. Pick both to mix them in one box.`}</p>
+          <p className="help sub">{l.platforms === 'all' ? 'Every platform Social Stream captures, also Facebook, Instagram and others.' : `Showing ${sources.map(sourceLabel).join(' + ')}. Pick several to mix them in one box.`}</p>
         </div>
       </div>
 
-      <PositionSection l={l}>
-        <div className="field grid2">
-          <div><div className="lbl">Width</div><NumIn k="W" label="Width" value={l.w} min={40} onChange={v => set({ w: Math.max(40, Math.round(v ?? l.w)) })} /></div>
-          <div><div className="lbl">Height</div><NumIn k="H" label="Height" value={l.h} min={40} onChange={v => set({ h: Math.max(40, Math.round(v ?? l.h)) })} /></div>
+
+      <div className="sec chat-style">
+        <div className="sec-h"><span className="eyebrow">Style</span>
+          <button className={'btn chat-demo' + (demo ? ' on' : '')} onClick={() => setChatDemo(!demo, sources)} title="Made-up comments keep arriving so you can see the animations and fading (only here, never in OBS)">
+            {demo ? <><i className="chat-live" />Stop demo</> : <>▶ Play demo</>}
+          </button>
         </div>
-      </PositionSection>
+        <div className="chat-presets">
+          {PRESETS.map(pr => {
+            const on = (Object.keys(pr.patch) as (keyof ChatLayer)[]).every(k => l[k] === pr.patch[k])
+            return (
+              <button key={pr.name} className={'chat-preset' + (on ? ' on' : '')} onClick={() => setNow(pr.patch)} aria-pressed={on}>
+                <span className={'chat-swatch ' + pr.name.toLowerCase()} style={{ ['--b' as string]: pr.patch.bubbleC ?? 'transparent', ['--n' as string]: pr.patch.nameC, ['--h' as string]: pr.patch.highlightC }}>
+                  <i /><i /><i />
+                </span>
+                {pr.name}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Fading</span></div>
+        <Percent label="Box opacity" value={l.opacity} min={0.1} onChange={opacity => set({ opacity })} onDone={commit} hint="How see-through the whole chat box is" />
+        <Percent label="Older comments fade to" value={l.fadeOld} onChange={fadeOld => set({ fadeOld })} onDone={commit}
+          hint="The newest comment is always fully visible; each older one is dimmer, down to this for the oldest" />
+        <div className="chat-fade-preview" aria-hidden="true">
+          {Array.from({ length: 5 }, (_, i) => <i key={i} style={{ opacity: l.opacity * (1 - (1 - l.fadeOld) * (4 - i) / 4) }} />)}
+          <span>oldest → newest</span>
+        </div>
+        <div className="field"><div className="lbl fx"><span title="Comments fade out as they reach the top of the box">Soft top edge</span><Toggle label="Soft top edge" on={l.topFade} onClick={() => setNow({ topFade: !l.topFade })} /></div></div>
+      </div>
+
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Animation</span></div>
+        <div className="field">
+          <div className="lbl">New comments</div>
+          <div className="seg">
+            {ENTERS.map(x => <button key={x.id} className={l.enter === x.id ? 'on' : ''} onClick={() => setNow({ enter: x.id })}>{x.label}</button>)}
+          </div>
+        </div>
+        <div className="field"><div className="lbl fx"><span>Highlight the newest comment</span><Toggle label="Highlight the newest comment" on={l.highlight} onClick={() => setNow({ highlight: !l.highlight })} /></div></div>
+        {l.highlight && <div className="field"><div className="lbl">Highlight colour</div><Swatch label="Highlight colour" value={l.highlightC} onChange={highlightC => set({ highlightC })} /></div>}
+      </div>
 
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Comments</span></div>
@@ -130,6 +200,13 @@ export function ChatInspector({ l }: { l: ChatLayer }) {
           </div>
         </>}
       </div>
+
+      <PositionSection l={l}>
+        <div className="field grid2">
+          <div><div className="lbl">Width</div><NumIn k="W" label="Width" value={l.w} min={40} onChange={v => set({ w: Math.max(40, Math.round(v ?? l.w)) })} /></div>
+          <div><div className="lbl">Height</div><NumIn k="H" label="Height" value={l.h} min={40} onChange={v => set({ h: Math.max(40, Math.round(v ?? l.h)) })} /></div>
+        </div>
+      </PositionSection>
     </>
   )
 }

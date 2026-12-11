@@ -5,7 +5,7 @@ import { syncChatFeeds } from './chatFeed'
 import { sourceLabel } from './chatDraw'
 
 /**
- * The TikTok chat / YouTube chat buttons: add a live comments box at the bottom right of the slide.
+ * The TikTok / YouTube / Twitch / Kick chat buttons: add a live comments box at the bottom right of the slide.
  * If the slide already has one, that platform is added to it, so both can share one box.
  * Comments come from Social Stream Ninja; the inspector walks through the setup.
  */
@@ -18,7 +18,7 @@ export function addChatBox(source: ChatSource) {
       s.showToast(`This slide's chat box already shows ${sourceLabel(source)} comments: its settings are on the right.`)
     } else {
       const platforms = [...existing.platforms, source]
-      s.setLayer(existing.id, { platforms, name: existing.name === 'TikTok chat' || existing.name === 'YouTube chat' ? 'Live chat' : existing.name })
+      s.setLayer(existing.id, { platforms, name: /^(TikTok|YouTube|Twitch|Kick) chat$/.test(existing.name) ? 'Live chat' : existing.name })
       s.commit()
       s.showToast(`${sourceLabel(source)} comments added to your chat box (${platforms.map(sourceLabel).join(' + ')}).`)
     }

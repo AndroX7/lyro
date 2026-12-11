@@ -234,8 +234,11 @@ export interface BracketLayer extends LayerBase {
   bestOf: number
 }
 
+/** how a new comment arrives */
+export type ChatEnter = 'slide' | 'pop' | 'side' | 'fade'
+
 /** platforms with their own chat button */
-export type ChatSource = 'tiktok' | 'youtube'
+export type ChatSource = 'tiktok' | 'youtube' | 'twitch' | 'kick'
 /** which platforms a chat box shows: some of them, or every platform Social Stream Ninja captures */
 export type ChatPlatforms = 'all' | ChatSource[]
 
@@ -268,6 +271,16 @@ export interface ChatLayer extends LayerBase {
   avatar: boolean
   /** small platform label next to the name (when showing every platform) */
   badge: boolean
+  /** the whole box, 0.1..1 */
+  opacity: number
+  /** how see-through the oldest comment gets (newest = 100%); 1 = no fading */
+  fadeOld: number
+  /** comments fade out softly as they reach the top of the box */
+  topFade: boolean
+  enter: ChatEnter
+  /** the newest comment lights up for a moment */
+  highlight: boolean
+  highlightC: string
 }
 
 export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer | ChatLayer

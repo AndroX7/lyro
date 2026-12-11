@@ -1,5 +1,7 @@
 import { openBracketDialog } from '../lib/bracketActions'
 import { addChatBox } from '../lib/chatActions'
+import { sourceLabel } from '../lib/chatDraw'
+import { CHAT_SOURCES } from '../lib/layers'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
@@ -371,12 +373,15 @@ export function LeftPanel() {
         <button className="btn" disabled={!hasBg} title="A tournament bracket: single or double elimination, any number of players. Results update live." onClick={openBracketDialog}>
           <Icon.bracket />Create bracket
         </button>
-        <button className="btn" disabled={!hasBg} title="Show your TikTok LIVE comments on the overlay (via Social Stream Ninja)" onClick={() => addChatBox('tiktok')}>
-          <Icon.chat />TikTok chat
-        </button>
-        <button className="btn" disabled={!hasBg} title="Show your YouTube live chat on the overlay (via Social Stream Ninja). With a TikTok box already there, both share it." onClick={() => addChatBox('youtube')}>
-          <Icon.chat />YouTube chat
-        </button>
+        <div className="chat-row" role="group" aria-label="Live chat">
+          <span className="chat-row-lbl"><Icon.chat />Chat</span>
+          {CHAT_SOURCES.map(p => (
+            <button key={p} className="btn" disabled={!hasBg} onClick={() => addChatBox(p)}
+              title={`Show your ${sourceLabel(p)} live comments on the overlay (via Social Stream Ninja). With a chat box already on the slide, ${sourceLabel(p)} is added to it.`}>
+              {sourceLabel(p)}
+            </button>
+          ))}
+        </div>
       </div>
     </aside>
   )

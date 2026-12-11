@@ -7,7 +7,8 @@ import { assetFrame } from './media'
  * Laying out and drawing a bracket. Everything is laid out in design units and drawn scaled to fit
  * the layer's box, so resizing the layer scales it like a picture.
  *
- *  - rounds follow each other along the main axis (left → right, or top → bottom when vertical); a
+ *  - rounds follow each other along the main axis (left → right, or bottom → top when vertical, the
+ *    final on top); a
  *    match sits halfway between the two it is fed by, joined by elbow lines
  *  - double elimination: the upper bracket first, the lower bracket beside it on the cross axis, the
  *    grand final(s) after both, between the two finals; `view` can show only one of the halves
@@ -64,7 +65,7 @@ function metricsOf(l: BracketLayer): Metrics {
 
 export interface Card { m: Match; x: number; y: number }
 interface Line { pts: [number, number][]; on: boolean }
-interface Label { x: number; y: number; text: string; kind: 'round' | 'section' | 'title' }
+interface Label { x: number; y: number; text: string; kind: 'round' | 'section' | 'title'; /** sits right above a row of blocks (vertical) */ above?: boolean }
 
 export interface BracketLayout {
   w: number
@@ -100,7 +101,7 @@ export function layoutOf(l: BracketLayer): BracketLayout {
   const cards: Card[] = [], lines: Line[] = [], labels: Label[] = []
   /** logical position of each match block: m = main axis, c = cross axis */
   const pos = new Map<string, { m: number; c: number }>()
-  const label = (m: number, c: number, text: string, kind: Label['kind']) => labels.push({ ...at(m, c), text, kind })
+  const label = (m: number, c: number, text: string, kind: Label['kind'], above = false) => labels.push({ ...at(m, c), text, kind, above })
 
   let top = PAD
   if (l.title.trim()) { labels.push({ x: PAD, y: top + 26, text: l.title.trim(), kind: 'title' }); top += TITLE }
@@ -111,12 +112,12 @@ export function layoutOf(l: BracketLayer): BracketLayout {
   const HEAD = vertical ? 0 : 34
   const colM = (c: number) => mainStart + c * (mainSize + gapMain)
   const roundLabel = (col: number, crossStart: number, text: string) => {
-    if (vertical) label(colM(col) - 14, crossStart, text, 'round')
+    if (vertical) label(colM(col) - 14, crossStart, text, 'round', true)
     else label(colM(col), crossStart + 18, text, 'round')
   }
   /** a label right before a single block (finals, 3rd place) */
   const cardLabel = (p: { m: number; c: number }, text: string) => {
-    if (vertical) label(p.m - 14, p.c, text, 'round')
+    if (vertical) label(p.m - 14, p.c, text, 'round', true)
     else label(p.m, p.c - 12, text, 'round')
   }
   const sectionLabel = (crossStart: number, text: string) => {
@@ -218,6 +219,15 @@ export function layoutOf(l: BracketLayer): BracketLayout {
       const pts = [[m0, c0], [mm, c0], [mm, c1], [m1, c1]].map(([m, cc]) => { const q = at(m, cc); return [q.x, q.y] as [number, number] })
       lines.push({ pts, on: typeof src.winner === 'number' })
     }
+  }
+  // vertical brackets grow upwards: the first round at the bottom, the final on top. Laid out top-down
+  // above, then mirrored; round titles stay right above their row.
+  if (vertical && cards.length) {
+    const lo = Math.min(...cards.map(c => c.y)), hi = Math.max(...cards.map(c => c.y + bh))
+    const flip = (y: number) => lo + hi - y
+    for (const c of cards) c.y = flip(c.y + bh)
+    for (const ln of lines) ln.pts = ln.pts.map(([x, y]) => [x, flip(y)] as [number, number])
+    for (const lb of labels) if (lb.above) lb.y = flip(lb.y + 14 + bh) - 14
   }
   let w = 0, h = 0
   for (const c of cards) { w = Math.max(w, c.x + bw); h = Math.max(h, c.y + bh) }

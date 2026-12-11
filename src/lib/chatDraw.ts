@@ -4,11 +4,16 @@ import { layerX, layerY } from './geometry'
 
 /**
  * Draws a chat layer: the newest comments stacked from the bottom of its box, each in an optional
- * bubble with avatar and name. A new comment slides the stack up; with a lifetime, old ones fade out.
+ * bubble with avatar and name. A new comment arrives (slide / pop / from the side / fade), pushes
+ * the stack up, and lights up for a moment. Older comments get dimmer the higher they are, fade
+ * softly at the top edge, and with a lifetime fade out on their own.
  */
 
-const ENTER = 0.35
+const ENTER = 0.42
 const FADE = 0.6
+/** how long a new comment stays highlighted, then its glow fades over the last part */
+const HIGHLIGHT = 2.6
+const HIGHLIGHT_OUT = 0.9
 
 const SAMPLES: Omit<ChatMsg, 'at'>[] = [
   { id: 's1', name: 'nova.gg', text: 'Let\'s gooo 🔥🔥', avatar: null, type: 'tiktok', nameColor: null },
@@ -46,7 +51,7 @@ function visible(l: ChatLayer, now: number, placeholder: boolean): ChatMsg[] {
 export function chatAnimating(doc: Doc, now = performance.now()) {
   return doc.layers.some(l => l.kind === 'chat' && l.visible && chatMessages(l.session).some(m => {
     const age = (now - m.at) / 1000
-    return age < ENTER || (l.life > 0 && age < l.life + FADE)
+    return age < ENTER || (l.highlight && age < HIGHLIGHT) || (l.life > 0 && age < l.life + FADE)
   }))
 }
 
@@ -120,35 +125,76 @@ export function drawChatLayer(ctx: CanvasRenderingContext2D, l: ChatLayer, W: nu
   })
   const newest = items[items.length - 1]
   const enterAge = (now - newest.m.at) / 1000
-  const e = enterAge >= ENTER ? 1 : 1 - (1 - Math.max(0, enterAge / ENTER)) ** 3
-  // the whole stack slides up by the new comment's height
-  let bottom = Y + l.h + (1 - e) * (newest.hgt + between)
+  const p = Math.min(1, Math.max(0, enterAge / ENTER))
+  const e = 1 - (1 - p) ** 3
+  // the whole stack slides up by the new comment's height (a fade just appears in place)
+  let bottom = Y + l.h + (l.enter === 'fade' ? 0 : (1 - e) * (newest.hgt + between))
+  // older comments dim by how far up they are: newest 100%, the oldest slot `fadeOld`
+  const span = Math.max(1, l.max - 1)
+  const fadeZone = l.topFade ? Math.min(l.h * 0.3, s * 4) : 0
 
   for (let i = items.length - 1; i >= 0; i--) {
     const { m, lines, hgt } = items[i]
     const top = bottom - hgt
     if (bottom < Y) break
+    const isNew = i === items.length - 1
     const age = (now - m.at) / 1000
-    let alpha = i === items.length - 1 ? e : 1
+    // rank 0 = newest; while a comment arrives the others ease into their new rank
+    const rank = items.length - 1 - i - (isNew ? 0 : 1 - e)
+    let alpha = l.opacity * (1 - (1 - l.fadeOld) * Math.min(1, Math.max(0, rank) / span))
+    if (isNew && l.enter !== 'slide') alpha *= e
     if (l.life > 0 && age > l.life) alpha *= Math.max(0, 1 - (age - l.life) / FADE)
-    if (alpha > 0) {
+    if (fadeZone > 0 && top < Y + fadeZone) alpha *= Math.max(0, (top - Y + hgt * 0.35) / (fadeZone + hgt * 0.35))
+    if (alpha > 0.003) {
+      ctx.save()
       ctx.globalAlpha = alpha
+      // the newest one's own entrance
+      if (isNew && p < 1) {
+        if (l.enter === 'side') ctx.translate(-(1 - e) * Math.min(l.w, 240), 0)
+        if (l.enter === 'pop') {
+          const k = 0.7 + 0.3 * backOut(p)
+          ctx.translate(X, top + hgt)
+          ctx.scale(k, k)
+          ctx.translate(-X, -(top + hgt))
+        }
+      }
       // bubble hugs its content
       ctx.font = textFont
       const contentW = Math.max(...lines.map(t => ctx.measureText(t).width), measureName(ctx, m, l, nameFont, s))
       const bw = Math.min(l.w, pad * 2 + av + gapX + contentW)
+      const r = Math.min(l.radius, hgt / 2)
+      // a fresh comment glows for a moment
+      const glow = isNew && l.highlight && age < HIGHLIGHT ? Math.min(1, (HIGHLIGHT - age) / HIGHLIGHT_OUT) : 0
       if (l.bubble) {
         ctx.fillStyle = hexA(l.bubbleC, l.bubbleA)
         ctx.beginPath()
-        ctx.roundRect(X, top, bw, hgt, Math.min(l.radius, hgt / 2))
+        ctx.roundRect(X, top, bw, hgt, r)
+        if (glow > 0) { ctx.shadowColor = hexA(l.highlightC, 0.55 * glow); ctx.shadowBlur = s * 0.9 }
+        ctx.fill()
+        ctx.shadowColor = 'transparent'
+        if (glow > 0) {
+          ctx.strokeStyle = hexA(l.highlightC, 0.9 * glow)
+          ctx.lineWidth = Math.max(1.5, s * 0.08)
+          ctx.stroke()
+        }
+      } else if (glow > 0) {
+        // no bubble: a short bar marks the new one
+        ctx.fillStyle = hexA(l.highlightC, glow)
+        ctx.beginPath()
+        ctx.roundRect(X, top + pad, Math.max(3, s * 0.14), hgt - pad * 2, 2)
         ctx.fill()
       }
-      if (l.avatar) drawAvatar(ctx, m, X + pad, top + pad, av, l.font)
-      const tx = X + pad + av + gapX
+      const indent = !l.bubble && glow > 0 ? s * 0.4 : 0
+      // without a bubble, a soft shadow keeps the text readable on any background
+      const shadow = () => { if (!l.bubble) { ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = s * 0.3; ctx.shadowOffsetY = s * 0.06 } }
+      if (l.avatar) drawAvatar(ctx, m, X + pad + indent, top + pad, av, l.font)
+      const tx = X + pad + av + gapX + indent
       let ty = top + pad
       ctx.font = nameFont
       ctx.fillStyle = (l.nameColors && m.nameColor) || l.nameC
+      shadow()
       ctx.fillText(m.name, tx, ty)
+      ctx.shadowColor = 'transparent'
       if (l.badge && multiPlatform(l) && m.type) {
         const nx = tx + ctx.measureText(m.name).width + s * 0.4
         const key = Object.keys(PLATFORM_LABEL).find(k => m.type.startsWith(k)) ?? m.type
@@ -165,11 +211,19 @@ export function drawChatLayer(ctx: CanvasRenderingContext2D, l: ChatLayer, W: nu
       ty += nameH
       ctx.font = textFont
       ctx.fillStyle = l.textC
+      shadow()
       for (const t of lines) { ctx.fillText(t, tx, ty); ty += lineH }
+      ctx.restore()
     }
     bottom = top - between
   }
   ctx.restore()
+}
+
+/** overshoots a little, then settles (the pop entrance) */
+function backOut(p: number) {
+  const c = 1.9
+  return 1 + (c + 1) * (p - 1) ** 3 + c * (p - 1) ** 2
 }
 
 function measureName(ctx: CanvasRenderingContext2D, m: ChatMsg, l: ChatLayer, font: string, s: number) {

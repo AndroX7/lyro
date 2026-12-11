@@ -1,7 +1,7 @@
 import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx } from '../types'
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, MatchInfo, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, MatchInfo, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 
 export const DOTS = ['#ff6b3d', '#ffb547', '#4da3ff', '#3ddc97', '#c084fc', '#ff5d8f', '#5eead4']
@@ -43,9 +43,11 @@ export const CHAT_DEFAULTS: Omit<ChatLayer, 'id' | 'name' | 'dot'> = {
   kind: 'chat', x: null, y: null, w: 560, h: 520, lockAspect: false, visible: true, locked: false, group: null, anim: null,
   session: '', platforms: ['tiktok'], max: 6, life: 0, font: 'Inter', size: 26, nameC: '#ffd166', textC: '#ffffff', nameColors: true,
   bubble: true, bubbleC: '#0b0d12', bubbleA: 0.72, radius: 18, avatar: true, badge: true,
+  opacity: 1, fadeOld: 0.4, topFade: true, enter: 'slide', highlight: true, highlightC: '#ffd166',
 }
 
-const CHAT_SOURCES: readonly ChatSource[] = ['tiktok', 'youtube']
+/** platforms with their own chat button, in the order they are offered */
+export const CHAT_SOURCES: readonly ChatSource[] = ['tiktok', 'youtube', 'twitch', 'kick']
 
 /** 'all', or a list of known platforms (older boxes stored a single 'tiktok') */
 function normalizePlatforms(raw: unknown): ChatPlatforms {
@@ -224,6 +226,9 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       bubble: bool(r.bubble, d.bubble), bubbleC: color(r.bubbleC, d.bubbleC), bubbleA: num(r.bubbleA, d.bubbleA, 0, 1),
       radius: num(r.radius, d.radius, 0, 200),
       avatar: bool(r.avatar, d.avatar), badge: bool(r.badge, d.badge),
+      opacity: num(r.opacity, d.opacity, 0.1, 1), fadeOld: num(r.fadeOld, d.fadeOld, 0, 1), topFade: bool(r.topFade, d.topFade),
+      enter: oneOf<ChatEnter>(r.enter, ['slide', 'pop', 'side', 'fade'], d.enter),
+      highlight: bool(r.highlight, d.highlight), highlightC: color(r.highlightC, d.highlightC),
     }
   }
   if (r.kind === 'image') {

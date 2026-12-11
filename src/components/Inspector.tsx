@@ -1027,7 +1027,7 @@ function BracketInspector({ l }: { l: BracketLayer }) {
           <div className="lbl">Direction</div>
           <div className="seg">
             <button className={l.orient === 'horizontal' ? 'on' : ''} onClick={() => l.orient !== 'horizontal' && setBracketLayout(l.id, { orient: 'horizontal' })}>Horizontal →</button>
-            <button className={l.orient === 'vertical' ? 'on' : ''} onClick={() => l.orient !== 'vertical' && setBracketLayout(l.id, { orient: 'vertical' })}>Vertical ↓</button>
+            <button className={l.orient === 'vertical' ? 'on' : ''} onClick={() => l.orient !== 'vertical' && setBracketLayout(l.id, { orient: 'vertical' })}>Vertical ↑</button>
           </div>
         </div>
         <div className="field">

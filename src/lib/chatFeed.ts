@@ -53,7 +53,42 @@ export function syncChatFeeds(sessions: Iterable<string>) {
   for (const s of want) if (!feeds.has(s)) open(s)
 }
 
-export const chatMessages = (session: string): readonly ChatMsg[] => feeds.get(session.trim())?.msgs ?? []
+export function chatMessages(session: string): readonly ChatMsg[] {
+  const real = feeds.get(session.trim())?.msgs ?? []
+  if (!demo) return real
+  return [...real, ...demo.msgs].sort((a, b) => a.at - b.at).slice(-KEEP)
+}
+
+/* ---------- demo (editor only): a stream of made-up comments to style the box with ---------- */
+
+const DEMO_LINES: [string, string][] = [
+  ['nova.gg', 'Let\'s gooo 🔥🔥🔥'], ['rizky_live', 'That clutch was insane'], ['anya', 'Hi from Jakarta! 👋'],
+  ['budi.santoso', 'GG WP both teams'], ['kaito', 'Who\'s winning this?'], ['mod_team', 'Remember to follow for the next match ❤️'],
+  ['sora', 'first time here, love the overlay'], ['dimas_07', 'ALPHA ALPHA ALPHA'], ['lunaa', 'can you play one more round pls'],
+  ['xavier', 'that was a 1v3 😱'], ['putri', 'hello from Bandung 🌧️'], ['reza.gaming', 'W stream'],
+]
+let demo: { msgs: ChatMsg[]; timer: ReturnType<typeof setInterval>; stop: ReturnType<typeof setTimeout>; n: number } | null = null
+
+export const chatDemoOn = () => !!demo
+
+/** Start / stop a demo: a made-up comment from one of `types` every ~1.4 s, for a minute. Never leaves this page. */
+export function setChatDemo(on: boolean, types: string[] = ['tiktok']) {
+  if (demo) { clearInterval(demo.timer); clearTimeout(demo.stop); demo = null }
+  if (on) {
+    const d = { msgs: [] as ChatMsg[], n: 0, timer: 0 as unknown as ReturnType<typeof setInterval>, stop: 0 as unknown as ReturnType<typeof setTimeout> }
+    const tick = () => {
+      const [name, text] = DEMO_LINES[d.n % DEMO_LINES.length]
+      d.msgs = [...d.msgs, { id: `demo-${d.n}`, name, text, avatar: null, type: types[d.n % types.length] ?? 'tiktok', nameColor: null, at: performance.now() }].slice(-KEEP)
+      d.n++
+      emit()
+    }
+    d.timer = setInterval(tick, 1400)
+    d.stop = setTimeout(() => setChatDemo(false), 60_000)
+    demo = d
+    tick()
+  }
+  emit()
+}
 export const chatStatus = (session: string): ChatStatus | null => feeds.get(session.trim())?.status ?? null
 
 /** Show a made-up comment (the editor's "Test comment"); it is never sent anywhere. */

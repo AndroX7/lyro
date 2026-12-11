@@ -24,7 +24,7 @@ const FEATURES: { id: string; icon: string; title: string; text: string }[] = [
   { id: 'animations', icon: '✺', title: 'Animations', text: '10 entrances with speed, delay and loops.' },
   { id: 'export', icon: '⇩', title: 'Export', text: 'PNG, GIF or MP4 straight from the browser.' },
   { id: 'live', icon: '●', title: 'Live in OBS', text: 'One URL. Every edit appears on stream.' },
-  { id: 'tiktok-chat', icon: '💬', title: 'Live chat', text: 'TikTok and YouTube comments on your overlay.' },
+  { id: 'tiktok-chat', icon: '💬', title: 'Live chat', text: 'TikTok, YouTube, Twitch and Kick comments on your overlay.' },
   { id: 'slides', icon: '▤', title: 'Slides & transitions', text: 'Many overlays on one URL, switched with stingers and wipes.' },
 ]
 
@@ -317,7 +317,7 @@ export const SECTIONS: Section[] = [
       <h3>Design, logos and schedule</h3>
       <div className="fix-grid">
         <div className="fix reveal"><b>Esports or Classic</b><span><b>Esports</b>: team logo, big team name, a separate score box, "M1 - BO5" and the date above each match, the time on the side. <b>Classic</b>: compact cards. Switch any time under <i>Layout</i>.</span></div>
-        <div className="fix reveal"><b>Horizontal or vertical</b><span>Rounds left → right, or top → bottom for 9:16 and side panels.</span></div>
+        <div className="fix reveal"><b>Horizontal or vertical</b><span>Rounds left → right, or bottom → top (the final on top) for 9:16 and side panels.</span></div>
         <div className="fix reveal"><b>Team logos</b><span><i>Team logos</i> in the inspector: click a slot to import a PNG (GIFs and videos animate). Logos follow the team name, so shuffling keeps them.</span></div>
         <div className="fix reveal"><b>Dates &amp; best of</b><span>Every match in <i>Matches</i> has a date, a time and its own best-of; <i>Best of</i> under Layout sets the default for all.</span></div>
         <div className="fix reveal"><b>Your text and colours</b><span>Team name font, label font, the winner's name colour, card, lines and accent under <i>Look</i>.</span></div>
@@ -449,21 +449,22 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'tiktok-chat', title: 'TikTok & YouTube live comments', group: 'Output', keywords: 'tiktok youtube pop-out chat comments live social stream ninja ssn youtube twitch kick viewers messages feed',
-    summary: 'Show your TikTok LIVE and YouTube live chat comments on the overlay, in the editor and in OBS.',
+    id: 'tiktok-chat', title: 'Live comments: TikTok, YouTube, Twitch, Kick', group: 'Output', keywords: 'tiktok youtube twitch kick pop-out chat comments live social stream ninja ssn youtube twitch kick viewers messages feed',
+    summary: 'Show your TikTok, YouTube, Twitch and Kick live comments on the overlay, in the editor and in OBS.',
     body: () => <>
-      <p>The <b>TikTok chat</b> and <b>YouTube chat</b> buttons (left panel) add a box that shows your live comments as they come in: newest at the bottom, with profile pictures and names. Press both and the two platforms share one box, each comment labelled. Lyro reads the comments through <b>Social Stream Ninja</b>, a free tool that captures them on your computer (TikTok has no public chat API, and this way YouTube needs no API key or quota).</p>
+      <p>The <b>Chat</b> buttons at the bottom of the left panel (<b>TikTok</b>, <b>YouTube</b>, <b>Twitch</b>, <b>Kick</b>) add a box that shows your live comments as they come in: newest at the bottom, with profile pictures and names. Press several and the platforms share one box, each comment labelled. Lyro reads the comments through <b>Social Stream Ninja</b>, a free tool that captures them on your computer (TikTok has no public chat API, and this way YouTube needs no API key or quota).</p>
       <Steps items={[
         { title: 'Install Social Stream Ninja', body: <>From <code>socialstream.ninja</code>: the Chrome extension or the desktop app.</> },
-        { title: 'Open your chats', body: <><b>TikTok:</b> open your LIVE page (or its pop-out chat). <b>YouTube:</b> open your stream's pop-out chat (chat menu ⋮ → <i>Pop-out chat</i>, or <code>youtube.com/live_chat?v=VIDEO_ID</code>). Turn Social Stream on for each tab and keep them open.</> },
+        { title: 'Open your chats', body: <><b>TikTok:</b> open your LIVE page (or its pop-out chat). <b>YouTube:</b> open your stream's pop-out chat (chat menu ⋮ → <i>Pop-out chat</i>, or <code>youtube.com/live_chat?v=VIDEO_ID</code>). <b>Twitch:</b> <code>twitch.tv/popout/CHANNEL/chat</code>. <b>Kick:</b> your channel's (pop-out) chat on kick.com. Turn Social Stream on for each tab and keep them open.</> },
         { title: 'Turn on the API', body: <>Social Stream settings → <i>Global settings → Mechanics</i>: turn on <b>Enable remote API control of extension</b> and <b>Send chat messages to API server</b>.</> },
-        { title: 'Paste the session ID', body: <>Click <b>TikTok chat</b> or <b>YouTube chat</b> in Lyro and paste your Social Stream session ID in the inspector. The status turns <b>Connected</b>; <b>Test comment</b> shows a sample.</> },
+        { title: 'Paste the session ID', body: <>Click a <b>Chat</b> button in Lyro and paste your Social Stream session ID in the inspector. The status turns <b>Connected</b>; <b>Test comment</b> shows a sample.</> },
         { title: 'Go live', body: <>The OBS page connects by itself and shows the comments; the editor can be closed.</> },
       ]} />
       <div className="fix-grid">
         <div className="fix reveal"><b>Only comments</b><span>Gifts, follows, likes and joins are left out. Lyro only reads; nothing is posted.</span></div>
-        <div className="fix reveal"><b>Pick platforms</b><span>TikTok, YouTube or both in one box; <b>All</b> also shows Twitch, Kick… whatever Social Stream captures.</span></div>
-        <div className="fix reveal"><b>Your style</b><span>Font, size, colours, bubble, profile pictures, how many comments, and fade after N seconds.</span></div>
+        <div className="fix reveal"><b>Pick platforms</b><span>Any mix of TikTok, YouTube, Twitch and Kick in one box; <b>All</b> also shows Facebook, Instagram… whatever Social Stream captures.</span></div>
+        <div className="fix reveal"><b>Your style</b><span>Presets (Glass, Solid, Minimal, Neon), font, size, colours, bubble, profile pictures, how many comments, and fade after N seconds. <b>▶ Play demo</b> streams made-up comments in the editor while you style it.</span></div>
+        <div className="fix reveal"><b>Fading &amp; motion</b><span>Box opacity; older comments get dimmer the higher they go (newest always 100%); a soft top edge; new comments slide up, pop, come in from the side or fade, and light up for a moment.</span></div>
       </div>
       <Callout kind="note" title="Keep your OBS link private">The session ID travels with the overlay so OBS can connect: anyone with your OBS link could read it.</Callout>
     </>,

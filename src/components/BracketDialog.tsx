@@ -88,7 +88,7 @@ function BracketDialogInner() {
             <div className="lbl bk-gap">Direction</div>
             <div className="seg">
               <button className={orient === 'horizontal' ? 'on' : ''} onClick={() => setOrient('horizontal')}>Horizontal →</button>
-              <button className={orient === 'vertical' ? 'on' : ''} onClick={() => setOrient('vertical')}>Vertical ↓</button>
+              <button className={orient === 'vertical' ? 'on' : ''} onClick={() => setOrient('vertical')}>Vertical ↑</button>
             </div>
             <p className="help sub bk-sub">Logos, match dates and colours can be set after creating it, in the inspector.</p>
           </div>
