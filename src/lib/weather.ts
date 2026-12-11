@@ -22,7 +22,10 @@ export const FLOWERS: { id: FlowerKind; name: string }[] = [
   { id: 'sakura', name: 'Sakura' }, { id: 'daisy', name: 'Daisy' }, { id: 'plumeria', name: 'Plumeria' }, { id: 'lavender', name: 'Violet' },
 ]
 
-export const DEFAULT_MIST: Mist = { on: false, c1: '#3a7bff', c2: '#7a4dff', c3: '#c6e6ff', density: 0.6, cover: 'edges', speed: 1, front: false }
+export const DEFAULT_MIST: Mist = { on: false, c1: '#3a7bff', c2: '#7a4dff', c3: '#c6e6ff', density: 0.6, cover: 'edges', speed: 1, reach: 0.45, feather: 0.5, front: false }
+
+/** quick picks for how far the mist reaches */
+export const REACH_STOPS: { name: string; reach: number }[] = [{ name: 'Edges', reach: 0.18 }, { name: 'Mid', reach: 0.45 }, { name: 'Center', reach: 0.95 }]
 
 /** per season: the settings that suit it best */
 const SEASON_DEFAULTS: Record<Season, Partial<Weather>> = {
@@ -83,6 +86,7 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
       on: bool(m.on, false), c1: color(m.c1, DEFAULT_MIST.c1), c2: color(m.c2, DEFAULT_MIST.c2), c3: color(m.c3, DEFAULT_MIST.c3),
       density: num(m.density, DEFAULT_MIST.density, 0.05, 1), cover: oneOf<MistCover>(m.cover, ['edges', 'bottom', 'full'], DEFAULT_MIST.cover),
       speed: num(m.speed, 1, 0.2, 3), front: bool(m.front, false),
+      reach: num(m.reach, DEFAULT_MIST.reach, 0.05, 1), feather: num(m.feather, DEFAULT_MIST.feather, 0, 1),
     },
   }
 }

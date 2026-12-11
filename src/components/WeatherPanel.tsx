@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import type { FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Weather, WeatherLayer } from '../types'
 import { Swatch, Toggle } from './Inspector'
-import { DEFAULT_MIST, FLOWERS, SEASONS, defaultWeather, withSeason } from '../lib/weather'
+import { DEFAULT_MIST, FLOWERS, REACH_STOPS, SEASONS, defaultWeather, withSeason } from '../lib/weather'
 import { drawWeatherPreview } from '../lib/weatherDraw'
 
 /**
@@ -153,6 +153,7 @@ export function WeatherSection() {
           <div className="lbl">Where</div>
           <div className="seg">{(['edges', 'bottom', 'full'] as MistCover[]).map(c => <button key={c} className={w.mist.cover === c ? 'on' : ''} onClick={() => setMist({ cover: c }, true)}>{c === 'edges' ? 'Edges' : c === 'bottom' ? 'Ground' : 'Everywhere'}</button>)}</div>
         </div>
+        <ReachControl m={w.mist} set={setMist} commit={commit} />
         <div className="field">
           <div className="lbl fx"><span>Density</span><span className="mono dim">{Math.round(w.mist.density * 100)}%</span></div>
           <div className="range-row"><input type="range" min={5} max={100} value={Math.round(w.mist.density * 100)} aria-label="Mist density" onChange={e => setMist({ density: Number(e.target.value) / 100 })} onPointerUp={() => commit()} onKeyUp={() => commit()} /></div>
@@ -166,6 +167,49 @@ export function WeatherSection() {
         </div>
         <button className="linkbtn" onClick={() => setMist({ ...DEFAULT_MIST, on: true }, true)}>Reset mist</button>
       </>}
+    </div>
+  )
+}
+
+const REACH_TEXT: Record<MistCover, { label: string; stops: string[]; hint: string }> = {
+  edges: { label: 'How far in', stops: ['Edges', 'Mid', 'Center'], hint: 'From a thin band along the sides and bottom, to covering the middle' },
+  bottom: { label: 'Height', stops: ['Low', 'Half', 'High'], hint: 'How high the ground fog rises' },
+  full: { label: 'Coverage', stops: ['Light', 'Most', 'Full'], hint: 'How small the clear patch in the middle gets' },
+}
+
+/**
+ * How far the mist reaches (and how soft its inner edge is), with quick picks and a little diagram of
+ * the covered area that follows the sliders (plain CSS, no GPU work).
+ */
+function ReachControl({ m, set, commit }: { m: Mist; set: (p: Partial<Mist>, now?: boolean) => void; commit: () => void }) {
+  const t = REACH_TEXT[m.cover]
+  const r = Math.round(m.reach * 100), f = Math.round(m.feather * 100)
+  const fog = `color-mix(in srgb, ${m.c2} 85%, transparent)`
+  const soft = 4 + f * 0.45
+  // the covered area: a ring from the edges, a band from the bottom, or everything but a clear centre
+  const shape = m.cover === 'bottom'
+    ? `linear-gradient(to top, ${fog} 0%, ${fog} ${Math.max(0, r - soft)}%, transparent ${Math.min(100, r + soft * 0.4)}%)`
+    : m.cover === 'full'
+      ? `radial-gradient(ellipse 75% 75% at 50% 50%, transparent ${Math.max(0, 100 - r - soft)}%, ${fog} ${Math.min(100, 100 - r + soft * 0.4)}%)`
+      : `radial-gradient(ellipse 72% 80% at 50% 38%, transparent ${Math.max(0, 100 - r * 1.05 - soft)}%, ${fog} ${Math.min(100, 100 - r * 1.05 + soft * 0.4)}%)`
+  return (
+    <div className="field wx-reach">
+      <div className="lbl fx"><span title={t.hint}>{t.label}</span><span className="mono dim">{r}%</span></div>
+      <div className="wx-reach-row">
+        <div className="wx-reach-map" aria-hidden="true" style={{ backgroundImage: shape }}><i /></div>
+        <div className="wx-reach-ctl">
+          <div className="seg">
+            {REACH_STOPS.map((s, i) => (
+              <button key={s.name} className={Math.abs(m.reach - s.reach) < 0.04 ? 'on' : ''} onClick={() => set({ reach: s.reach }, true)}>{t.stops[i]}</button>
+            ))}
+          </div>
+          <div className="range-row"><input type="range" min={5} max={100} value={r} aria-label={t.label} title={t.hint}
+            onChange={e => set({ reach: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} /></div>
+        </div>
+      </div>
+      <div className="lbl fx wx-feather"><span title="How gradually the mist fades out at its inner edge">Soft edge</span><span className="mono dim">{f}%</span></div>
+      <div className="range-row"><input type="range" min={0} max={100} value={f} aria-label="Soft edge"
+        onChange={e => set({ feather: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} /></div>
     </div>
   )
 }

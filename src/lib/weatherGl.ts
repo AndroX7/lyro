@@ -217,7 +217,7 @@ precision highp float;
 varying vec2 v_uv;
 uniform vec2 u_res;
 uniform float u_t, u_loop;
-uniform float u_mist, u_density, u_cover, u_mspeed;
+uniform float u_mist, u_density, u_cover, u_mspeed, u_reach, u_feather;
 uniform vec3 u_c1, u_c2, u_c3;
 uniform float u_sky, u_sunX, u_rays, u_clouds, u_haze, u_skyA, u_wind;
 const float TAU = 6.28318530718;
@@ -287,16 +287,27 @@ void main() {
     float w2 = fbm3(vec3(p + o2 + 5.2, 3.1));
     float f = fbm(vec3(p * 1.2 + vec2(w1, w2) * 1.6 + o2, 4.3));
     float mask;
+    // reach: how far in from where it gathers (0 = a thin band, 1 = all the way); the inner boundary
+    // wavers with the fog itself so it never looks like a shape, and feather softens it
+    float edge = u_reach + (w1 - 0.5) * (0.12 + 0.25 * u_feather);
+    float soft = 0.04 + 0.5 * u_feather;
     if (u_cover < 0.5) {
-      // edges: thick at the sides and bottom corners, clear in the middle, with wisps reaching in
-      float side = 1.0 - smoothstep(0.0, 0.3 + 0.18 * w1, min(uv.x, 1.0 - uv.x));
-      float bottom = smoothstep(0.5 - 0.2 * w2, 1.0, uv.y);
-      float corner = smoothstep(0.55, 1.0, uv.y) * (1.0 - smoothstep(0.0, 0.45, min(uv.x, 1.0 - uv.x)));
-      mask = clamp(side + bottom * 0.7 + corner * 0.5, 0.0, 1.0);
+      // edges: distance in from the sides and the bottom (the top counts half as much), 0 at an edge, 1 at the centre
+      float dx = min(uv.x, 1.0 - uv.x) * 2.0;
+      float dy = (1.0 - uv.y) * 1.15;
+      float dt = uv.y * 2.3;
+      float dn = min(min(dx, dy), dt);
+      mask = 1.0 - smoothstep(edge - soft, edge + soft * 0.35, dn);
+      // thicker right at the edge
+      mask *= 0.75 + 0.25 * (1.0 - smoothstep(0.0, max(edge, 0.05), dn));
     } else if (u_cover < 1.5) {
-      mask = smoothstep(0.45 - 0.2 * w1, 1.0, uv.y);
+      // ground: rises from the bottom up to the reach share of the height
+      mask = 1.0 - smoothstep(edge - soft, edge + soft * 0.35, 1.0 - uv.y);
     } else {
-      mask = 0.75;
+      // everywhere: a clear patch in the middle that shrinks as reach grows (none at full reach)
+      float dc = length((uv - 0.5) * vec2(1.0, 1.15)) / 0.7;
+      float hole = 1.0 - edge;
+      mask = 0.85 * smoothstep(hole - soft, hole + soft * 0.35, dc);
     }
     // a soft body, plus thin bright tendrils (ridged noise along the warped flow) like curling smoke
     float body = smoothstep(0.3, 0.78, f);
@@ -468,6 +479,8 @@ export class WeatherEngine {
       gl.uniform1f(P.u.u_density, m.density)
       gl.uniform1f(P.u.u_cover, m.cover === 'edges' ? 0 : m.cover === 'bottom' ? 1 : 2)
       gl.uniform1f(P.u.u_mspeed, m.speed)
+      gl.uniform1f(P.u.u_reach, m.reach)
+      gl.uniform1f(P.u.u_feather, m.feather)
       gl.uniform3f(P.u.u_c1, ...rgb(m.c1))
       gl.uniform3f(P.u.u_c2, ...rgb(m.c2))
       gl.uniform3f(P.u.u_c3, ...rgb(m.c3))

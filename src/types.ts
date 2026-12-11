@@ -412,6 +412,10 @@ export interface Mist {
   cover: MistCover
   /** drift speed multiplier */
   speed: number
+  /** how far in it reaches, 0..1: edges → a band from the edges; ground → its height; everywhere → 1 = no clear centre */
+  reach: number
+  /** 0..1 how soft its inner boundary is */
+  feather: number
   /** over the text too */
   front: boolean
 }
