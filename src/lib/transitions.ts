@@ -115,12 +115,22 @@ export function normalizePresets(raw: unknown): TransitionPreset[] {
 }
 
 /**
- * Which transition a take uses: the one picked for this take, else the slide's own "transition in",
- * else the deck default, else a cut. Unknown ids fall through.
+ * Which transition a take from one slide to another uses, most specific first:
+ *  1. the one picked for this take only,
+ *  2. the new slide's own "on start" transition,
+ *  3. the slide being left's own "on end" transition,
+ *  4. the deck default, else a cut.
+ * Unknown ids fall through. A slide's transitions only ever apply to takes in or out of that slide.
  */
-export function resolveTransition(presets: TransitionPreset[], picked: string | null | undefined, slideIn: string | null | undefined, deckDefault: string | null | undefined): TransitionPreset {
+export function resolveTransition(presets: TransitionPreset[], picked: string | null | undefined, toStart: string | null | undefined, deckDefault: string | null | undefined, fromEnd?: string | null): TransitionPreset {
   const byId = (id: string | null | undefined) => (id ? presets.find(p => p.id === id) : undefined)
-  return byId(picked) ?? byId(slideIn) ?? byId(deckDefault) ?? { ...BASE, id: 'cut', name: 'Cut', kind: 'cut', duration: 0 }
+  return byId(picked) ?? byId(toStart) ?? byId(fromEnd) ?? byId(deckDefault) ?? { ...BASE, id: 'cut', name: 'Cut', kind: 'cut', duration: 0 }
+}
+
+/** Where a take's transition comes from, for labels ("This take", "Slide 2 · on start"…). */
+export function transitionSource(presets: TransitionPreset[], picked: string | null | undefined, toStart: string | null | undefined, fromEnd?: string | null): 'take' | 'start' | 'end' | 'default' {
+  const has = (id: string | null | undefined) => !!id && presets.some(p => p.id === id)
+  return has(picked) ? 'take' : has(toStart) ? 'start' : has(fromEnd) ? 'end' : 'default'
 }
 
 /** files a preset needs (stinger video / luma image / sound) */

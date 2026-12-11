@@ -100,7 +100,7 @@ async function publishScene() {
     }
     const gr = Object.fromEntries(Object.entries(groupReplay[x.id] ?? {}).filter(([g]) => doc.groups[g]))
     slides.push({
-      id: x.id, role: x.role, transIn: x.transIn, doc,
+      id: x.id, role: x.role, transIn: x.transIn, transOut: x.transOut, doc,
       bg: bg && { name: bg.name, path: await putFile(uid, bg.blob, bg.blob, bg.name, sniffType(bg.blob, bg.name)) },
       assets: sceneAssets, fonts: sceneFonts, ...(Object.keys(gr).length ? { groupReplay: gr } : {}),
     })

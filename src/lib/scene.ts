@@ -28,8 +28,10 @@ export interface Scene {
 export interface SlideScene {
   id: string
   role: SlideRole
-  /** transition used when this slide goes on air (null = deck default) */
+  /** transition played when this slide starts (null = none of its own) */
   transIn: string | null
+  /** transition played when this slide ends (null = none of its own; older scenes leave it out) */
+  transOut?: string | null
   doc: Doc
   bg: SceneFile | null
   assets: Record<string, SceneFile>

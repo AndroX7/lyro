@@ -5,7 +5,7 @@ import { canvasToBlob, pickFile } from './files'
 import { ensureFonts } from './fonts'
 import { drawScene } from './render'
 import { normalizeDoc, type StoredDeck } from './projectFile'
-import { newPreset, tfileType } from './transitions'
+import { newPreset, resolveTransition, tfileType, transitionSource } from './transitions'
 import { takeLive } from './liveScene'
 import { uid } from './layers'
 
@@ -21,7 +21,7 @@ const toast = (m: string) => useStore.getState().showToast(m)
 export function toStored(deck: DeckData): StoredDeck {
   return {
     name: deck.name, slideId: deck.slideId, transitions: deck.transitions, defaultTransition: deck.defaultTransition, onAir: deck.onAir,
-    slides: deck.slides.map(x => ({ id: x.id, role: x.role, transIn: x.transIn, doc: x.doc, background: x.bg && { blob: x.bg.blob, name: x.bg.name } })),
+    slides: deck.slides.map(x => ({ id: x.id, role: x.role, transIn: x.transIn, transOut: x.transOut, doc: x.doc, background: x.bg && { blob: x.bg.blob, name: x.bg.name } })),
     tfiles: Object.values(deck.tfiles).map(({ id, name, blob }) => ({ id, name, blob })),
   }
 }
@@ -39,7 +39,7 @@ export async function fromStored(d: StoredDeck): Promise<DeckData> {
       // slides that shared a file keep sharing it
       if (bg) bg.blob = x.background.blob
     }
-    slides.push(parkedSlide(doc, bg, { id: x.id, role: x.role, transIn: x.transIn }))
+    slides.push(parkedSlide(doc, bg, { id: x.id, role: x.role, transIn: x.transIn, transOut: x.transOut }))
   }
   const tfiles: Record<string, TFile> = {}
   for (const f of d.tfiles) tfiles[f.id] = makeTFile(f.id, f.name, f.blob)
@@ -86,7 +86,7 @@ export async function duplicateSlide(id: string) {
     // same file as the original (its own decoder / video element): saved and uploaded once
     if (bg && src.bg) bg.blob = src.bg.blob
     const doc = { ...JSON.parse(JSON.stringify(src.doc)), name: `${src.doc.name} copy` }
-    useStore.getState().addSlide(parkedSlide(doc, bg, { role: src.role, transIn: src.transIn }))
+    useStore.getState().addSlide(parkedSlide(doc, bg, { role: src.role, transIn: src.transIn, transOut: src.transOut }))
     toast('Slide duplicated.')
   } catch {
     toast('Could not copy the slide.')
@@ -164,13 +164,28 @@ export async function pickTFile(accept: string, types: string[]): Promise<string
 
 /* ---------- on air ---------- */
 
-/** Put a slide on air with a transition (null = the slide's own or the deck default). */
+/**
+ * Put a slide on air. `transition` overrides the slides' own transitions for this take only; by
+ * default the one picked next to Take, which then goes back to "slide's own" so it never sticks to
+ * later takes of other slides.
+ */
 export function take(slideId: string, transition: string | null = useStore.getState().takeTransition) {
   const s = useStore.getState()
   const slide = currentSlides(s).find(x => x.id === slideId)
   if (!slide || slide.role !== 'slide') return
   s.setOnAir(slideId)
+  if (s.takeTransition) s.setTakeTransition(null)
   void takeLive(slideId, transition)
+}
+
+/** The transition a take of `toId` would use right now (from whatever is on air), and why. */
+export function nextTransition(toId: string, picked = useStore.getState().takeTransition) {
+  const s = useStore.getState()
+  const slides = currentSlides(s)
+  const to = slides.find(x => x.id === toId)
+  const from = slides.find(x => x.id === s.onAir && x.id !== toId)
+  const preset = resolveTransition(s.transitions, picked, to?.transIn, s.defaultTransition, from?.transOut)
+  return { preset, source: transitionSource(s.transitions, picked, to?.transIn, from?.transOut), from }
 }
 
 /* ---------- thumbnails ---------- */

@@ -30,7 +30,7 @@ interface Manifest {
   background?: FileRef | null
   /** v4 */
   deck?: { name: string; slideId: string; defaultTransition: string; onAir: string | null; transitions: TransitionPreset[] }
-  slides?: { id: string; role: SlideRole; transIn: string | null; doc: Doc; background: FileRef | null }[]
+  slides?: { id: string; role: SlideRole; transIn: string | null; transOut?: string | null; doc: Doc; background: FileRef | null }[]
   tfiles?: (FileRef & { id: string })[]
   fonts: { family: string; file: string; fileName: string }[]
   assets?: { id: string; file: string; name: string; type: string }[]
@@ -43,6 +43,7 @@ export interface StoredSlide {
   id: string
   role: SlideRole
   transIn: string | null
+  transOut: string | null
   doc: Doc
   background: { blob: Blob; name: string } | null
 }
@@ -70,7 +71,7 @@ export interface LoadedProject {
 export function singleSlideDeck(doc: Doc, background: StoredSlide['background']): StoredDeck {
   const id = 'S' + crypto.randomUUID().replace(/-/g, '').slice(0, 10)
   return {
-    name: doc.name, slides: [{ id, role: 'slide', transIn: null, doc, background }],
+    name: doc.name, slides: [{ id, role: 'slide', transIn: null, transOut: null, doc, background }],
     slideId: id, transitions: normalizePresets(null), defaultTransition: DEFAULT_TRANSITION, onAir: null, tfiles: [],
   }
 }
@@ -79,7 +80,8 @@ export function singleSlideDeck(doc: Doc, background: StoredSlide['background'])
 export function normalizeDeck(d: StoredDeck): StoredDeck {
   const slides = d.slides.filter(x => x && typeof x.id === 'string').map(x => ({
     id: x.id, role: (x.role === 'transition' ? 'transition' : 'slide') as SlideRole,
-    transIn: typeof x.transIn === 'string' ? x.transIn : null, doc: normalizeDoc(x.doc), background: x.background,
+    transIn: typeof x.transIn === 'string' ? x.transIn : null, transOut: typeof x.transOut === 'string' ? x.transOut : null,
+    doc: normalizeDoc(x.doc), background: x.background,
   }))
   if (!slides.some(x => x.role === 'slide')) slides.unshift(singleSlideDeck(normalizeDoc({}), null).slides[0])
   const transitions = normalizePresets(d.transitions)
@@ -126,7 +128,7 @@ export async function packProject(deck: StoredDeck, fonts: CustomFont[], assets:
         await add(ref.file, x.background.blob)
       }
     }
-    slides.push({ id: x.id, role: x.role, transIn: x.transIn, doc: x.doc, background: ref })
+    slides.push({ id: x.id, role: x.role, transIn: x.transIn, transOut: x.transOut, doc: x.doc, background: ref })
   }
   const manifest: Manifest = {
     app: 'lyro',
@@ -214,7 +216,7 @@ export async function unpackProject(file: Blob): Promise<LoadedProject> {
     const d = manifest.deck
     deck = normalizeDeck({
       name: d?.name ?? '', slideId: d?.slideId ?? '', defaultTransition: d?.defaultTransition ?? '', onAir: d?.onAir ?? null, transitions: d?.transitions ?? [],
-      slides: manifest.slides.map(x => ({ id: String(x.id), role: x.role, transIn: x.transIn, doc: x.doc, background: bgOf(x.background) })),
+      slides: manifest.slides.map(x => ({ id: String(x.id), role: x.role, transIn: x.transIn, transOut: x.transOut ?? null, doc: x.doc, background: bgOf(x.background) })),
       tfiles: (manifest.tfiles ?? []).filter(f => entries[f.file]).map(f => ({ id: f.id, name: f.name, blob: new Blob([entries[f.file] as Uint8Array<ArrayBuffer>], { type: f.type }) })),
     })
   } else {

@@ -789,3 +789,21 @@ button.gname{justify-content:center}
 .wx-reach-ctl{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
 .wx-feather{margin-top:10px}
 .rd-card.off{opacity:.4;cursor:not-allowed}
+
+/* ---------- per-slide transitions ---------- */
+.sb-tin{display:flex;gap:4px;width:100%;padding:2px 2px 1px;border-radius:5px;font-size:10px;color:var(--faint);text-align:left;min-width:0}
+.sb-tin:hover{background:var(--field)}
+.sb-tin span{display:inline-flex;align-items:center;gap:3px;min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sb-tin span b{font-size:7px;opacity:.8}
+.sb-tin span.on{color:var(--accent)}
+.sb-trans .sel-in.override{border-color:var(--accent);color:var(--accent)}
+.menu-label .dim{font-size:10px;margin-left:4px}
+.menu-note{font-size:10.5px;line-height:1.35;color:var(--faint);padding:4px 10px 2px;max-width:230px}
+.tr-usage-list{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto}
+.tr-usage-row{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:8px;background:var(--panel-2);border:1px solid transparent}
+.tr-usage-row.on{border-color:var(--accent-soft)}
+.tr-usage-num{font:600 10px var(--mono);color:var(--faint);width:14px;text-align:center}
+.tr-usage-name{flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr-usage-row .chip-btn{height:24px;padding:0 9px;font-size:11px}
+.tr-usage .lbl .dim{font-size:10.5px}
+.sb-trans .sel-in{min-width:210px;max-width:300px}

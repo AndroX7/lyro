@@ -579,8 +579,10 @@ export type SlideRole = 'slide' | 'transition'
 export interface ParkedSlide {
   id: string
   role: SlideRole
-  /** transition preset used when this slide goes on air (null = the deck default) */
+  /** transition played when this slide starts (goes on air); null = none of its own */
   transIn: string | null
+  /** transition played when this slide ends (another slide replaces it); null = none of its own */
+  transOut: string | null
   doc: Doc
   bg: Background | null
   past: string[]

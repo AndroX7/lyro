@@ -122,6 +122,8 @@ function Switcher({ id }: { id: string }) {
     // fallback ping for players that can't join the private channel: they re-read the link
     void supabase!.channel(liveChannel(id)).httpSend('update', {}).catch(() => {})
     setPicked(null)
+    // a transition picked here is for that take only: back to each slide's own
+    setTransition(null)
   }, [id, transition])
 
   const press = (slide: string) => {
@@ -172,9 +174,9 @@ function Switcher({ id }: { id: string }) {
 
         <section className="ctl-controls">
           <div className="ctl-row">
-            <span className="eyebrow">Transition</span>
+            <span className="eyebrow" title="For the next take only">Next take</span>
             <div className="ctl-chips">
-              <button className={'chip-btn' + (transition == null ? ' on' : '')} onClick={() => setTransition(null)} title="The slide's own transition, else the project default">Auto</button>
+              <button className={'chip-btn' + (transition == null ? ' on' : '')} onClick={() => setTransition(null)} title="Each slide's own transitions (on start / on end), else the project default">Slide's own</button>
               {deck?.transitions.map(t => (
                 <button key={t.id} className={'chip-btn' + (transition === t.id ? ' on' : '')} onClick={() => setTransition(t.id)}>{t.name}</button>
               ))}
@@ -200,7 +202,9 @@ function Switcher({ id }: { id: string }) {
                 <b>{x.doc.name}</b>
                 {x.id === state.onAir && <span className="sb-badge air">ON AIR</span>}
               </span>
-              <span className="dim ctl-tin">{x.transIn ? deck?.transitions.find(t => t.id === x.transIn)?.name ?? 'Auto' : 'Auto'}</span>
+              <span className="dim ctl-tin" title="This slide's transitions: on start / on end">
+                ▶ {x.transIn ? deck?.transitions.find(t => t.id === x.transIn)?.name ?? 'default' : 'default'} · ■ {x.transOut ? deck?.transitions.find(t => t.id === x.transOut)?.name ?? '—' : '—'}
+              </span>
             </button>
           ))}
         </section>

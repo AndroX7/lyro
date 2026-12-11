@@ -14,7 +14,7 @@ export const emptyDoc = (): Doc => ({ name: 'Untitled overlay', width: 1920, hei
 
 /** a slide as stored aside, with a fresh history */
 export function parkedSlide(doc: Doc, bg: Background | null, patch: Partial<ParkedSlide> = {}): ParkedSlide {
-  return { id: uid('S'), role: 'slide', transIn: null, doc, bg, past: [], future: [], lastSnap: JSON.stringify(doc), committedDoc: doc, ...patch }
+  return { id: uid('S'), role: 'slide', transIn: null, transOut: null, doc, bg, past: [], future: [], lastSnap: JSON.stringify(doc), committedDoc: doc, ...patch }
 }
 
 /** What a whole deck is made of (for loading, saving and publishing). */
@@ -152,7 +152,7 @@ interface State {
   addSlide: (slide: ParkedSlide) => void
   removeSlide: (id: string) => void
   moveSlide: (id: string, dir: -1 | 1) => void
-  setSlideMeta: (id: string, patch: { transIn?: string | null; role?: SlideRole }) => void
+  setSlideMeta: (id: string, patch: { transIn?: string | null; transOut?: string | null; role?: SlideRole }) => void
   renameSlide: (id: string, name: string) => void
   setTransitions: (list: TransitionPreset[]) => void
   updateTransition: (id: string, patch: Partial<TransitionPreset>) => void
@@ -502,7 +502,8 @@ export const useStore = create<State>((set, get) => ({
     transitions,
     defaultTransition: transitions.some(t => t.id === s.defaultTransition) ? s.defaultTransition : transitions[0]?.id ?? DEFAULT_TRANSITION,
     takeTransition: s.takeTransition && transitions.some(t => t.id === s.takeTransition) ? s.takeTransition : null,
-    slides: s.slides.map(x => (x.transIn && !transitions.some(t => t.id === x.transIn) ? { ...x, transIn: null } : x)),
+    // a deleted preset no longer sits on any slide
+    slides: s.slides.map(x => ({ ...x, transIn: x.transIn && transitions.some(t => t.id === x.transIn) ? x.transIn : null, transOut: x.transOut && transitions.some(t => t.id === x.transOut) ? x.transOut : null })),
   })),
   updateTransition: (id, patch) => set(s => ({ transitions: s.transitions.map(t => (t.id === id ? { ...t, ...patch, id } : t)) })),
   setDefaultTransition: defaultTransition => set({ defaultTransition }),

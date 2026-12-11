@@ -249,7 +249,8 @@ export function createPlayer(opts: PlayerOptions) {
     const from = running ? running.to : onAir
     stopRunning()
     if (from === target) { onAir = target; syncPlayback(); emit(); kick(); return }
-    const preset = resolveTransition(deck.transitions, t.transition, target.scene.transIn, deck.defaultTransition)
+    // the new slide's "on start", else the left slide's "on end", else the default
+    const preset = resolveTransition(deck.transitions, t.transition, target.scene.transIn, deck.defaultTransition, from?.scene.transOut)
     const file = preset.file ? deck.files[preset.file] : undefined
     const media = file ? fileCache.get(file.path)?.el : undefined
     const stinger = preset.kind === 'stinger' && media instanceof HTMLVideoElement ? media : null

@@ -53,7 +53,7 @@ function TransitionsDialogInner() {
         <div className="dialog-head tr-head">
           <div>
             <h3 id="trTitle">Transitions</h3>
-            <p>How slides replace each other in OBS. A take uses the transition picked next to Take, else the slide's own, else the default (★).</p>
+            <p>How slides replace each other in OBS. Each slide has its own transitions: one when it starts, one when it ends. Slides without one use the default (★).</p>
           </div>
           <button className="btn icon ghost tr-x" onClick={close} aria-label="Close">×</button>
         </div>
@@ -226,11 +226,44 @@ function PresetEditor({ t, isDefault, onDuplicate, onDelete }: { t: TransitionPr
         {t.sound && <Range label="Sound volume" value={t.soundVolume} min={0} max={1} step={0.01} fmt={v => `${Math.round(v * 100)}%`} onChange={soundVolume => set({ soundVolume })} />}
       </>}
 
+      <SlideUsage t={t} />
+
       <div className="tr-actions">
         <button className="btn" disabled={isDefault} onClick={() => s.setDefaultTransition(t.id)}>{isDefault ? '★ Default' : '☆ Make default'}</button>
         <button className="btn" onClick={onDuplicate}><Icon.copy />Duplicate</button>
         {onDelete && <button className="btn danger" onClick={onDelete}><Icon.trash />Delete</button>}
       </div>
+    </div>
+  )
+}
+
+/**
+ * Which slides use this transition, when they start (go on air) and / or when they end. It only plays
+ * on takes into or out of those slides; other slides keep their own (or the default).
+ */
+function SlideUsage({ t }: { t: TransitionPreset }) {
+  const slides = useAllSlides().filter(x => x.role === 'slide')
+  const isDefault = useStore(st => st.defaultTransition === t.id)
+  const set = useStore.getState().setSlideMeta
+  return (
+    <div className="field tr-usage">
+      <div className="lbl"><span>Used by slides</span><span className="dim">{isDefault ? 'also every slide without its own (default)' : 'only these'}</span></div>
+      <div className="tr-usage-list">
+        {slides.map((x, i) => {
+          const start = x.transIn === t.id, end = x.transOut === t.id
+          return (
+            <div key={x.id} className={'tr-usage-row' + (start || end ? ' on' : '')}>
+              <span className="tr-usage-num">{i + 1}</span>
+              <span className="tr-usage-name" title={x.doc.name}>{x.doc.name}</span>
+              <button className={'chip-btn' + (start ? ' on' : '')} aria-pressed={start} title="Play when this slide goes on air"
+                onClick={() => set(x.id, { transIn: start ? null : t.id })}>▶ Start</button>
+              <button className={'chip-btn' + (end ? ' on' : '')} aria-pressed={end} title="Play when another slide replaces this one"
+                onClick={() => set(x.id, { transOut: end ? null : t.id })}>■ End</button>
+            </div>
+          )
+        })}
+      </div>
+      <p className="help sub">A take into a slide uses its <b>Start</b> transition; if it has none, the slide being left's <b>End</b> transition; otherwise the default (★). Picking one next to Take overrides it for that take only.</p>
     </div>
   )
 }

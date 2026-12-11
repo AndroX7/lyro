@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { useAllSlides, useStore } from '../store'
 import type { ParkedSlide } from '../types'
 import { Icon } from './icons'
-import { addBlankSlide, addDesignedTransition, deleteSlide, drawThumb, duplicateSlide, take } from '../lib/slides'
+import { addBlankSlide, addDesignedTransition, deleteSlide, drawThumb, duplicateSlide, nextTransition, take } from '../lib/slides'
 import { useLive } from '../lib/liveScene'
 import { importSlide, pickAndImportSlide } from '../lib/actions'
 import { BACKGROUND_TYPES, sniffType } from '../lib/background'
@@ -51,7 +51,11 @@ export function SlideBar() {
   const onAirName = all.find(x => x.id === onAir)?.doc.name
   const editing = all.find(x => x.id === slideId)
   const { setTakeTransition, setTransitionsOpen } = useStore.getState()
-  const defName = transitions.find(t => t.id === defaultTransition)?.name ?? 'Cut'
+  // what a take of the edited slide would use, from what is on air: its own "on start", the left
+  // slide's "on end", or the default
+  const next = editing?.role === 'slide' ? nextTransition(slideId, null) : null
+  void defaultTransition // subscribed above so the label follows a new default
+  const nextLabel = next ? `${next.preset.name}${next.source === 'start' ? ' (on start)' : next.source === 'end' ? ` (${next.from?.doc.name} on end)` : ' (default)'}` : '—'
 
   return (
     <div className="slidebar" aria-label="Slides">
@@ -61,11 +65,13 @@ export function SlideBar() {
           <i />{onAirName ? <>On air: <b>{onAirName}</b></> : 'Nothing on air'}{!liveOn && onAir && <span className="dim"> (OBS: go live)</span>}
         </span>
         <div className="spacer" />
-        <label className="sb-trans" title="Transition for the next take">
-          <span>Transition</span>
-          <select className="sel-in" value={takeTransition ?? ''} onChange={e => setTakeTransition(e.target.value || null)}>
-            <option value="">Auto ({editing?.transIn ? transitions.find(t => t.id === editing.transIn)?.name ?? defName : defName})</option>
-            {transitions.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+        <label className="sb-trans" title="Overrides the slides' own transitions for the next take only, then goes back to the slide's own">
+          <span>Next take</span>
+          <select className={'sel-in' + (takeTransition ? ' override' : '')} value={takeTransition ?? ''} onChange={e => setTakeTransition(e.target.value || null)}>
+            <option value="">Slide's own · {nextLabel}</option>
+            <optgroup label="This take only">
+              {transitions.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </optgroup>
           </select>
         </label>
         <button className="btn" onClick={() => setTransitionsOpen(true)} title="Edit transitions, stingers and the default"><Icon.transition />Transitions…</button>
@@ -133,6 +139,8 @@ const SlideTile = memo(function SlideTile({ slide, index, editing, onAir }: { sl
   const s = useStore.getState()
   const isAir = slide.role === 'slide'
   const tIn = slide.transIn ? transitions.find(t => t.id === slide.transIn) : null
+  const tOut = slide.transOut ? transitions.find(t => t.id === slide.transOut) : null
+  const defName = useStore(st => st.transitions.find(t => t.id === st.defaultTransition)?.name ?? 'Cut')
   const run = (fn: () => unknown) => () => { close(); fn() }
 
   return (
@@ -154,18 +162,30 @@ const SlideTile = memo(function SlideTile({ slide, index, editing, onAir }: { sl
         ) : <span className="sb-name" onDoubleClick={e => { e.stopPropagation(); setRenaming(true) }} title={slide.doc.name}>{slide.doc.name}</span>}
         <button className="lbtn" onClick={e => { e.stopPropagation(); const st = anchorStyle(e.currentTarget); setMenu(m => (m ? null : st)) }} aria-label="Slide menu" title="More"><Icon.dots /></button>
       </div>
-      {isAir && <div className="sb-tin" title="Transition used when this slide goes on air (Auto = the project default)">{tIn ? tIn.name : 'Auto'}</div>}
+      {isAir && (
+        <button className="sb-tin" title="This slide's transitions: when it starts (goes on air) and when it ends (is replaced). Click to change."
+          onClick={e => { e.stopPropagation(); const r = (e.currentTarget.closest('.sb-tile') as HTMLElement).getBoundingClientRect(); setMenu({ position: 'fixed', left: Math.max(8, Math.min(r.left, innerWidth - 248)), bottom: innerHeight - r.top + 6, top: 'auto', right: 'auto' }) }}>
+          <span className={tIn ? 'on' : ''} title={`On start: ${tIn ? tIn.name : `default (${defName})`}`}><b>▶</b>{tIn ? tIn.name : 'default'}</span>
+          <span className={tOut ? 'on' : ''} title={`On end: ${tOut ? tOut.name : 'none'}`}><b>■</b>{tOut ? tOut.name : '—'}</span>
+        </button>
+      )}
       {menu && (
         <div className="menu sb-menu" role="menu" style={menu} onClick={e => e.stopPropagation()}>
           <button role="menuitem" onClick={run(() => setRenaming(true))}><Icon.text />Rename</button>
           <button role="menuitem" onClick={run(() => duplicateSlide(slide.id))}><Icon.copy />Duplicate</button>
           {isAir && <>
             <div className="menu-sep" />
-            <div className="menu-label">Transition into this slide</div>
-            <select className="sel-in" value={slide.transIn ?? ''} onChange={e => { s.setSlideMeta(slide.id, { transIn: e.target.value || null }); close() }}>
-              <option value="">Auto (project default)</option>
+            <div className="menu-label">▶ On start <span className="dim">when this slide goes on air</span></div>
+            <select className="sel-in" value={slide.transIn ?? ''} onChange={e => s.setSlideMeta(slide.id, { transIn: e.target.value || null })} aria-label="Transition on start">
+              <option value="">Default ({defName})</option>
               {transitions.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
+            <div className="menu-label">■ On end <span className="dim">when another slide replaces it</span></div>
+            <select className="sel-in" value={slide.transOut ?? ''} onChange={e => s.setSlideMeta(slide.id, { transOut: e.target.value || null })} aria-label="Transition on end">
+              <option value="">None</option>
+              {transitions.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            <p className="menu-note">Only takes into or out of this slide use these. The next slide's “on start” wins over this “on end”.</p>
           </>}
           <div className="menu-sep" />
           <button role="menuitem" onClick={run(() => s.moveSlide(slide.id, -1))}><Icon.back />Move left</button>
