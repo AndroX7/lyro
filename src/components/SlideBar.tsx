@@ -4,6 +4,9 @@ import type { ParkedSlide } from '../types'
 import { Icon } from './icons'
 import { addBlankSlide, addDesignedTransition, deleteSlide, drawThumb, duplicateSlide, take } from '../lib/slides'
 import { useLive } from '../lib/liveScene'
+import { importSlide, pickAndImportSlide } from '../lib/actions'
+import { BACKGROUND_TYPES, sniffType } from '../lib/background'
+import { BlankStart } from './BlankStart'
 
 /**
  * Slides strip under the canvas: click a slide to edit it, ▶ (or Ctrl+Enter for the edited one)
@@ -22,6 +25,26 @@ export function SlideBar() {
   const [addOpen, setAddOpen] = useState<React.CSSProperties | null>(null)
   const addRef = useRef<HTMLDivElement>(null)
   useClickAway(addRef, !!addOpen, () => setAddOpen(null))
+  const [dropping, setDropping] = useState(false)
+  const close = () => setAddOpen(null)
+  /** a file dropped on the strip (or on the New slide panel) becomes a new slide */
+  const dropProps = {
+    onDragOver: (e: React.DragEvent) => {
+      if (![...e.dataTransfer.items].some(i => i.kind === 'file')) return
+      e.preventDefault()
+      e.stopPropagation() // not the canvas' "add as element / replace background"
+      setDropping(true)
+    },
+    onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false) },
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      setDropping(false)
+      const f = [...e.dataTransfer.files].find(x => BACKGROUND_TYPES.includes(sniffType(x)))
+      if (f) { close(); void importSlide(f, f.name) }
+      else useStore.getState().showToast('Drop a PNG, JPG, WebP, GIF or MP4 to make a slide of it.')
+    },
+  }
 
   const air = all.filter(x => x.role === 'slide')
   const designed = all.filter(x => x.role === 'transition')
@@ -51,16 +74,27 @@ export function SlideBar() {
           <Icon.play />Take
         </button>
       </div>
-      <div className="sb-strip">
+      <div className={'sb-strip' + (dropping ? ' dropping' : '')} {...dropProps}>
         {air.map((x, i) => <SlideTile key={x.id} slide={x} index={i + 1} editing={x.id === slideId} onAir={x.id === onAir} />)}
         <div className="menu-wrap sb-add" ref={addRef}>
-          <button className="sb-addbtn" onClick={e => { const st = anchorStyle(e.currentTarget); setAddOpen(o => (o ? null : st)) }} aria-haspopup="menu" aria-expanded={!!addOpen} title="Add a slide"><Icon.plus /><span>Slide</span></button>
+          <button className="sb-addbtn" onClick={e => { const st = anchorStyle(e.currentTarget, 380); setAddOpen(o => (o ? null : st)) }} aria-haspopup="dialog" aria-expanded={!!addOpen} title="Add a slide: import a file or start blank (or drop a file on the strip)"><Icon.plus /><span>Slide</span></button>
           {addOpen && (
-            <div className="menu" role="menu" style={addOpen}>
-              <button role="menuitem" onClick={() => { setAddOpen(null); void addBlankSlide() }}><Icon.file />Blank slide<span className="hint">{doc.width}×{doc.height}</span></button>
-              <button role="menuitem" onClick={() => { setAddOpen(null); void duplicateSlide(slideId) }}><Icon.copy />Duplicate this slide</button>
+            <div className="menu sb-new" role="dialog" aria-label="New slide" style={addOpen}>
+              <div className="eyebrow">New slide</div>
+              <button className={'sb-import' + (dropping ? ' on' : '')} onClick={() => { close(); void pickAndImportSlide() }}>
+                <Icon.upload />
+                <b>Import image, GIF or video</b>
+                <span>PNG, JPG, WebP, GIF or MP4 · or drop it here. The slide takes the file's size; big files can be resized or compressed first.</span>
+              </button>
+              <div className="sb-blank">
+                <button className="btn" onClick={() => { close(); void addBlankSlide() }} title="A transparent canvas the size of the slide you are editing">
+                  <Icon.file />Blank, same size<span className="mono dim">{doc.width}×{doc.height}</span>
+                </button>
+                <BlankStart label="Or another size (transparent):" init={[doc.width, doc.height]} onCreate={(w, h) => { close(); void addBlankSlide('slide', { w, h }) }} />
+              </div>
               <div className="menu-sep" />
-              <button role="menuitem" onClick={() => { setAddOpen(null); void addDesignedTransition() }}><Icon.transition />Design a transition…</button>
+              <button role="menuitem" onClick={() => { close(); void duplicateSlide(slideId) }}><Icon.copy />Duplicate this slide</button>
+              <button role="menuitem" onClick={() => { close(); void addDesignedTransition() }}><Icon.transition />Design a transition…</button>
             </div>
           )}
         </div>
@@ -74,10 +108,10 @@ export function SlideBar() {
 }
 
 /** Menus open above their button with fixed positioning: the strip scrolls sideways and would clip them. */
-function anchorStyle(el: Element | null): React.CSSProperties {
+function anchorStyle(el: Element | null, width = 240): React.CSSProperties {
   const r = el?.getBoundingClientRect()
   if (!r) return {}
-  return { position: 'fixed', left: Math.max(8, Math.min(r.left, innerWidth - 240)), bottom: innerHeight - r.top + 6, top: 'auto', right: 'auto' }
+  return { position: 'fixed', left: Math.max(8, Math.min(r.left, innerWidth - width - 8)), bottom: innerHeight - r.top + 6, top: 'auto', right: 'auto' }
 }
 
 function useClickAway(ref: React.RefObject<HTMLElement | null>, open: boolean, close: () => void) {

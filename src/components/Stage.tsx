@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SlideBar } from './SlideBar'
+import { BlankStart } from './BlankStart'
 import { groupMembers, useStore } from '../store'
 import type { FrameLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
@@ -8,7 +9,7 @@ import { ensureFonts } from '../lib/fonts'
 import { boundsOf, isAuto, layerHeight, layerRect, layerX, layerY, snapMove, type Rect } from '../lib/geometry'
 import { scaleLayer } from '../lib/layers'
 import { animatingAt, groupAnimatingAt, groupPassLength, hasAnimations, timelineLength } from '../lib/anim'
-import { BLANK_MAX, BLANK_MIN, BLANK_SIZES, loadSample, openAnyFile, startBlank, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
+import { loadSample, openAnyFile, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
 import { movingAssets } from '../lib/media'
 import { advanceCounter } from '../lib/generator'
@@ -288,28 +289,6 @@ function Timeline({ bg }: { bg: Extract<Background, { duration: number }> }) {
         onPointerDown={() => setPlaying(false)} onChange={e => { setPlaying(false); setPlayhead(Number(e.target.value)) }} />
       <span className="mono tl-time">{formatTime(Math.min(playhead, bg.duration))} / {formatTime(bg.duration)}</span>
       <span className="chip">{bg.kind === 'video' ? 'Video' : 'Animated'} · {bg.name.split('.').pop()?.toUpperCase()}</span>
-    </div>
-  )
-}
-
-function BlankStart() {
-  const [w, setW] = useState('1920')
-  const [h, setH] = useState('1080')
-  const ok = (v: string) => /^\d+$/.test(v) && Number(v) >= BLANK_MIN && Number(v) <= BLANK_MAX
-  const valid = ok(w) && ok(h)
-  return (
-    <div className="blank-start">
-      <span>Or start blank (transparent):</span>
-      {BLANK_SIZES.map(([pw, ph, label]) => (
-        <button key={label} className="btn" onClick={() => startBlank(pw, ph)} title={`${label} · ${pw}×${ph}`}>{pw}×{ph}</button>
-      ))}
-      <form className="blank-custom" onSubmit={e => { e.preventDefault(); if (valid) startBlank(Number(w), Number(h)) }}>
-        <input className="in" inputMode="numeric" value={w} onChange={e => setW(e.target.value.trim())} aria-label="Canvas width" aria-invalid={!ok(w)} />
-        <span>×</span>
-        <input className="in" inputMode="numeric" value={h} onChange={e => setH(e.target.value.trim())} aria-label="Canvas height" aria-invalid={!ok(h)} />
-        <span>px</span>
-        <button className="btn" type="submit" disabled={!valid} title={`Custom size, ${BLANK_MIN}–${BLANK_MAX}px per side`}>Create</button>
-      </form>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { deckOf, emptyDoc, selectedLayer, useStore } from '../store'
+import { deckOf, emptyDoc, parkedSlide, selectedLayer, useStore } from '../store'
 import { ensureFxAssets } from './gl3d'
 import type { Asset, CustomFont, Doc, ExportFormat, ResetMode } from '../types'
 import { groupHasAnimation, hasAnimations } from './anim'
@@ -230,6 +230,30 @@ export async function openProject(file: Blob) {
 export async function pickAndOpenProject() {
   const f = await pickFile(PROJECT_ACCEPT)
   if (f) await openProject(f)
+}
+
+/**
+ * A new slide from an image, GIF or video (its overlay), opened in the editor. Big files get the same
+ * "reduce before import" choice (resize / compress) as the first overlay.
+ */
+export async function importSlide(file: Blob, name: string) {
+  if (!BACKGROUND_TYPES.includes(sniffType(file, name))) return toast('Use a PNG, JPG, WebP, GIF or MP4 file.')
+  const picked = await offerReduce(file, name)
+  if (!picked) return
+  try {
+    const bg = await makeBackground(picked.blob, picked.name)
+    const title = picked.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 60) || 'Slide'
+    useStore.getState().addSlide(parkedSlide({ ...emptyDoc(), name: title, width: bg.width, height: bg.height }, bg))
+    const what = bg.kind === 'image' ? '' : bg.kind === 'video' ? ' (video)' : ' (animation)'
+    toast(`New slide "${title}"${what}, ${bg.width}×${bg.height}.`)
+  } catch (e) {
+    toast(errMsg(e, 'That file could not be read.'))
+  }
+}
+
+export async function pickAndImportSlide() {
+  const f = await pickFile(BACKGROUND_ACCEPT)
+  if (f) await importSlide(f, f.name)
 }
 
 export async function pickAndImportBackground() {

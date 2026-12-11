@@ -62,11 +62,11 @@ const nextName = (prefix: string) => {
   return `${prefix} ${n}`
 }
 
-/** A new empty slide (transparent canvas the size of the current one). */
-export async function addBlankSlide(role: ParkedSlide['role'] = 'slide') {
+/** A new empty slide: a transparent canvas, the size of the current one unless `size` is given. */
+export async function addBlankSlide(role: ParkedSlide['role'] = 'slide', size?: { w: number; h: number }) {
   const s = useStore.getState()
   try {
-    const bg = await blankBackground(s.doc.width, s.doc.height)
+    const bg = await blankBackground(Math.round(size?.w ?? s.doc.width), Math.round(size?.h ?? s.doc.height))
     const name = nextName(role === 'transition' ? 'Transition' : 'Slide')
     const slide = parkedSlide({ ...normalizeDoc({}), name, width: bg.width, height: bg.height }, bg, { role })
     useStore.getState().addSlide(slide)

@@ -668,3 +668,21 @@ button.gname{justify-content:center}
 .chat-fade-preview{display:flex;align-items:flex-end;gap:4px;margin:-2px 0 12px}
 .chat-fade-preview i{flex:1;height:10px;border-radius:4px;background:var(--text);transition:opacity .15s}
 .chat-fade-preview span{font-size:10px;color:var(--faint);white-space:nowrap;margin-left:4px}
+
+/* ---------- new slide panel ---------- */
+.sb-new{width:380px;padding:12px;display:flex;flex-direction:column;gap:10px;z-index:60}
+.sb-new .eyebrow{margin:0 2px}
+.sb-import{display:flex !important;flex-direction:column;align-items:center !important;gap:5px !important;padding:16px 14px !important;border:1.5px dashed var(--line-2);border-radius:12px !important;text-align:center !important;background:rgba(19,21,25,.6);transition:border-color .12s,background .12s}
+.sb-import:hover,.sb-import.on{border-color:var(--accent);background:var(--accent-soft) !important}
+.sb-import .ico{width:26px;height:26px;color:var(--accent)}
+.sb-import b{font-size:13px}
+.sb-import span{font-size:11.5px;color:var(--muted);line-height:1.4}
+.sb-blank{display:flex;flex-direction:column;gap:6px}
+.sb-blank>.btn{justify-content:flex-start !important;width:100%}
+.sb-blank>.btn .mono{margin-left:auto;font-size:11px}
+.sb-blank .blank-start{margin-top:2px;justify-content:flex-start}
+.sb-blank .blank-start span:first-child{font-size:11px}
+.sb-blank .blank-custom{justify-content:flex-start}
+.sb-strip.dropping{outline:2px dashed var(--accent);outline-offset:-4px;background:var(--accent-soft)}
+.sb-new .blank-start .btn{width:auto;display:inline-flex;padding:0 9px;justify-content:center}
+.sb-new .blank-custom .btn{width:auto}

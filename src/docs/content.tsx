@@ -477,7 +477,7 @@ export const SECTIONS: Section[] = [
       <p>A project can hold several <b>slides</b> (Starting soon, BRB, Scoreboard, Ending…). OBS keeps <b>one Browser Source URL</b>; whoever runs the stream decides which slide is <b>on air</b>, in any order, and how it changes over.</p>
       <h3>Building slides</h3>
       <Steps items={[
-        { title: 'Add a slide', body: <>The <b>Slides</b> strip under the canvas: <b>+ Slide</b> → <i>Blank slide</i> or <i>Duplicate this slide</i>. Click a slide to edit it; everything (text, frames, animations, undo) works per slide.</> },
+        { title: 'Add a slide', body: <>The <b>Slides</b> strip under the canvas: <b>+ Slide</b> → <i>Import image, GIF or video</i> (or drop a file on the strip; big files get the resize / compress choice), a blank canvas (same size, a preset or your own W × H), or <i>Duplicate this slide</i>. Click a slide to edit it; everything (text, frames, animations, undo) works per slide.</> },
         { title: 'Name and order', body: <>Double-click a name to rename it. The <b>⋯</b> menu (or right-click) moves, duplicates or deletes a slide.</> },
         { title: 'Go live once', body: <>One link for the whole project. Every slide and transition is uploaded, so switching never waits for a download.</> },
       ]} />
