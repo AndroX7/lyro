@@ -29,6 +29,30 @@ export async function stingerHasAudio(file: Blob): Promise<boolean> {
   }
 }
 
+/**
+ * What a stinger is, read from its file's headers (no decoding): size, length, whether it may be
+ * transparent or has sound, and whether this browser can decode its video (WebCodecs).
+ * Null when it holds no video at all.
+ */
+export async function stingerMeta(file: Blob): Promise<{ width: number; height: number; duration: number; alpha: boolean; audio: boolean; decodable: boolean; codec: string | null } | null> {
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS })
+  try {
+    const v = await input.getPrimaryVideoTrack()
+    if (!v) return null
+    return {
+      width: v.displayWidth, height: v.displayHeight, duration: await input.computeDuration(),
+      alpha: await v.canBeTransparent().catch(() => false),
+      audio: (await input.getAudioTracks()).length > 0,
+      decodable: await v.canDecode().catch(() => false),
+      codec: await Promise.resolve(v.codec).catch(() => null),
+    }
+  } catch {
+    return null
+  } finally {
+    input.dispose?.()
+  }
+}
+
 export class StingerCancelled extends Error { constructor() { super('Cancelled.') } }
 
 /** Message for a video this browser can't read at all (ProRes / HEVC MOV, …). */
@@ -71,7 +95,7 @@ async function convert(file: Blob, w: number, h: number, c: ReduceChoice, a: Att
  * (and fully solid for a stinger that had no transparency). A video that "plays" but is all
  * transparent, or only sound, is rejected.
  */
-function verifyVisible(blob: Blob, solid: boolean): Promise<boolean> {
+export function verifyVisible(blob: Blob, solid: boolean): Promise<boolean> {
   return new Promise(resolve => {
     const url = URL.createObjectURL(blob)
     const v = Object.assign(document.createElement('video'), { muted: true, preload: 'auto', playsInline: true })

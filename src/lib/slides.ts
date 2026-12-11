@@ -133,17 +133,24 @@ export async function pickTFile(accept: string, types: string[]): Promise<string
   let name = f.name
   // stinger videos and wipe pictures: offer to resize / compress (stingers keep transparency and sound)
   if (type.startsWith('video/') || type.startsWith('image/')) {
-    // a video the browser can't play at all would show nothing in the preview or OBS: say so now
+    const { offerReduce } = await import('./actions')
+    let known: import('./reduce').Probe | undefined
     if (type.startsWith('video/')) {
+      // a video the browser (and so OBS) can't show, e.g. an Apple ProRes .mov: offer to convert it
       const { probeMedia } = await import('./reduce')
-      if (!(await probeMedia(blob, name))) {
-        const { UNPLAYABLE } = await import('./stinger')
-        toast(UNPLAYABLE)
-        return null
+      const { stingerMeta, UNPLAYABLE } = await import('./stinger')
+      const playable = await probeMedia(blob, name)
+      const meta = await stingerMeta(blob)
+      if (!meta || !meta.width) { toast(UNPLAYABLE); return null }
+      if (!playable || !meta.decodable) {
+        if (typeof WebAssembly === 'undefined' && !meta.decodable) { toast(UNPLAYABLE); return null }
+        known = {
+          kind: 'video', type, size: blob.size, width: meta.width, height: meta.height, frames: 1, duration: meta.duration,
+          alpha: meta.alpha, audio: meta.audio, convert: true, ffmpeg: !meta.decodable, codec: meta.codec,
+        }
       }
     }
-    const { offerReduce } = await import('./actions')
-    const picked = await offerReduce(blob, name, type.startsWith('video/') ? 'stinger' : 'media')
+    const picked = await offerReduce(blob, name, type.startsWith('video/') ? 'stinger' : 'media', known)
     if (!picked) return null
     blob = picked.blob
     name = picked.name

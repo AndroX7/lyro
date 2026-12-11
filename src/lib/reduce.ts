@@ -27,6 +27,12 @@ export interface Probe {
   alpha: boolean
   /** stinger: it has a sound track (kept when reduced) */
   audio?: boolean
+  /** stinger in a format browsers / OBS can't play (Apple ProRes…): must be converted, the original can't be kept */
+  convert?: boolean
+  /** convert with ffmpeg (WebAssembly) because this browser can't decode it at all */
+  ffmpeg?: boolean
+  /** its video codec, for the message (e.g. "prores") */
+  codec?: string | null
 }
 
 export type ReduceMode = 'original' | 'resize' | 'compress'
@@ -107,6 +113,8 @@ export async function probeMedia(file: Blob, name: string): Promise<Probe | null
       const url = URL.createObjectURL(file)
       try {
         const v = await openVideo(url)
+        // a video the browser can't show (only its sound loads: 0 × 0) counts as unreadable
+        if (!v.videoWidth || !v.videoHeight) { v.removeAttribute('src'); v.load(); return null }
         const p: Probe = { ...base, kind: 'video', width: v.videoWidth, height: v.videoHeight, duration: v.duration }
         // only WebM / MOV can carry an alpha channel
         if (type !== 'video/mp4') p.alpha = hasAlpha(v, v.videoWidth, v.videoHeight)
@@ -413,8 +421,23 @@ export async function reduceMedia(file: Blob, name: string, p: Probe, c: ReduceC
   if (c.mode === 'original') return { blob: file, name }
   if (target === 'stinger' && p.kind === 'video') {
     // WebM (VP9 with alpha + Opus): loaded only now, it is big
-    const { reduceStinger, StingerCancelled } = await import('./stinger')
+    const { reduceStinger, StingerCancelled, stingerVideoBitrate, stingerAudioBitrate, verifyVisible } = await import('./stinger')
     const [w, h] = outSize(p, c)
+    if (p.ffmpeg) {
+      // a format WebCodecs can't read (ProRes…): ffmpeg in WebAssembly, loaded only now
+      const { convertStinger, ConvertCancelled } = await import('./ffmpegConvert')
+      try {
+        const blob = await convertStinger(file, {
+          width: w, height: h, alpha: p.alpha, audio: !!p.audio, videoBps: stingerVideoBitrate(w, h, c), audioBps: stingerAudioBitrate(c),
+          signal: o.signal, onProgress: k => o.onProgress?.(Math.round(k * 1000), 1000),
+        })
+        if (!(await verifyVisible(blob, !p.alpha))) throw new Error('The converted stinger shows no picture. Export it as WebM (VP9 with alpha) from your video app instead.')
+        return { blob, name: reducedName(name, blob) }
+      } catch (e) {
+        if (e instanceof ConvertCancelled) throw new ReduceCancelled()
+        throw e
+      }
+    }
     try {
       const blob = await reduceStinger(file, w, h, c, p.alpha, { signal: o.signal, onProgress: k => o.onProgress?.(Math.round(k * 1000), 1000) })
       return { blob, name: reducedName(name, blob) }

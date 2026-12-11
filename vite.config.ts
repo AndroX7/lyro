@@ -5,6 +5,8 @@ import { liveLinks } from './live.ts'
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [react(), liveLinks(loadEnv(mode, import.meta.dirname, 'VITE_SUPABASE_'))],
+  // ffmpeg.wasm starts its own worker: Vite must not pre-bundle it
+  optimizeDeps: { exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] },
   build: {
     rolldownOptions: {
       // index.html: landing page (/), editor.html: the editor (/editor),

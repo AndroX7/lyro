@@ -21,7 +21,8 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
   const sides = resizeSides(p)
   // stingers always get this choice; a small one starts on "keep"
   const big = Math.max(p.width, p.height) > 1920 || p.size > (stinger ? 8 : 15) * 1048576
-  const [mode, setMode] = useState<ReduceMode>(stinger && !big ? 'original' : Math.max(p.width, p.height) > 1920 ? 'resize' : 'compress')
+  // a format that can't play (ProRes…) has no "keep": start on compress
+  const [mode, setMode] = useState<ReduceMode>(p.convert ? 'compress' : stinger && !big ? 'original' : Math.max(p.width, p.height) > 1920 ? 'resize' : 'compress')
   const [side, setSide] = useState(defaultSide(p))
   const [strength, setStrength] = useState<Strength>('medium')
   const [est, setEst] = useState<Record<string, Estimate | 'busy' | 'error'>>({})
@@ -89,7 +90,7 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
   }
 
   const what = stinger ? 'stinger' : p.kind === 'video' ? 'video' : p.kind === 'anim' ? 'animation' : 'image'
-  const compressDesc = stinger ? 'Same size, WebM (VP9) at a lower bitrate.'
+  const compressDesc = stinger ? `Same size, WebM (${p.ffmpeg ? 'VP8' : 'VP9'}) at a lower bitrate.`
     : p.kind === 'video' ? 'Same size, MP4 at a lower bitrate.'
     : p.kind === 'anim' ? `Same size, fewer colours${strength === 'strong' ? ' and half the frames' : ''}.`
     : 'Same size, saved as WebP at a lower quality.'
@@ -112,8 +113,10 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
       onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); cancel() } }}>
       <div className="dialog wide">
         <div className="dialog-head">
-          <h3 id="reduceTitle">{stinger ? (big ? 'Large stinger' : 'Stinger video') : `Large ${what}`}</h3>
-          <p><span className="mono">{name}</span> · {p.width}×{p.height}{stinger ? ` · ${p.duration.toFixed(1)} s` : ''} · {fmtBytes(file.size)}. {stinger
+          <h3 id="reduceTitle">{p.convert ? 'Convert this stinger for OBS' : stinger ? (big ? 'Large stinger' : 'Stinger video') : `Large ${what}`}</h3>
+          <p><span className="mono">{name}</span> · {p.width}×{p.height}{stinger ? ` · ${p.duration.toFixed(1)} s` : ''} · {fmtBytes(file.size)}. {p.convert
+            ? `This is ${p.codec === 'prores' ? 'Apple ProRes' : `a ${p.codec ?? 'video'} file`}, which OBS's Browser Source and web browsers can't show (only its sound would play). It is converted to WebM (${p.ffmpeg ? 'VP8' : 'VP9'}${p.alpha ? ' with transparency' : ''}${p.audio ? ' + sound' : ''}), which OBS plays.`
+            : stinger
             ? 'Resize or compress it so it loads instantly in OBS and live uploads stay quick. Transparency and sound are kept.'
             : 'Make it lighter before importing, so editing, saving and going live stay fast.'}</p>
         </div>
@@ -121,9 +124,10 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
           {cards.map(c => {
             const [w, h] = outSize(p, choice(c.id))
             return (
-              <div key={c.id} role="radio" tabIndex={0} aria-checked={mode === c.id} aria-disabled={!!progress}
-                className={'rs-card rd-card' + (mode === c.id ? ' on' : '')}
-                onClick={() => { if (!progress) setMode(c.id) }}
+              <div key={c.id} role="radio" tabIndex={0} aria-checked={mode === c.id} aria-disabled={!!progress || (p.convert && c.id === 'original')}
+                className={'rs-card rd-card' + (mode === c.id ? ' on' : '') + (p.convert && c.id === 'original' ? ' off' : '')}
+                title={p.convert && c.id === 'original' ? 'This format can\'t play in OBS or browsers' : undefined}
+                onClick={() => { if (!progress && !(p.convert && c.id === 'original')) setMode(c.id) }}
                 onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); if (!progress) setMode(c.id) } }}>
                 <span className="rs-radio" />
                 <b>{c.title}</b>
@@ -134,8 +138,9 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
             )
           })}
         </div>
+        {p.ffmpeg && <p className="help note">Converted on this computer with ffmpeg (WebM VP8); the first time it downloads the converter (about 30 MB, kept for next time). A 2-second 1080p stinger takes about 10 seconds.</p>}
         {stinger && mode !== 'original' && (
-          <p className="help note">Saved as WebM (VP9{p.audio ? ' + Opus sound' : ''}){p.alpha ? ', transparency kept' : ''}.{p.audio ? '' : ' This video has no sound.'}</p>
+          <p className="help note">Saved as WebM ({p.ffmpeg ? 'VP8' : 'VP9'}{p.audio ? ' + Opus sound' : ''}){p.alpha ? ', transparency kept' : ''}.{p.audio ? '' : ' This video has no sound.'}</p>
         )}
         {!stinger && p.kind === 'video' && mode !== 'original' && p.alpha && (
           <div className="warn"><Icon.warn /><span>This video is transparent. MP4 can't keep that, so transparent areas turn black. Keep the original to keep the transparency.</span></div>
@@ -146,13 +151,13 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
         {progress ? (
           <div className="rd-progress">
             <div className="bar"><i style={{ width: pct + '%' }} /></div>
-            <span className="mono">{p.kind === 'image' ? 'Encoding…' : p.kind === 'video' ? `${pct}%` : `frame ${progress.done} / ${progress.total}`}</span>
+            <span className="mono">{p.kind === 'image' ? 'Encoding…' : p.kind === 'video' ? (p.ffmpeg && pct === 0 ? 'Preparing…' : `${pct}%`) : `frame ${progress.done} / ${progress.total}`}</span>
             <button className="btn" onClick={cancel}>Stop</button>
           </div>
         ) : (
           <div className="dialog-foot">
             <button className="btn" onClick={cancel}>{stinger ? 'Cancel' : 'Cancel import'}</button>
-            <button ref={okRef} className="btn primary" onClick={apply}>{mode === 'original' ? (stinger ? 'Use original' : 'Import original') : (stinger ? 'Reduce & use' : 'Reduce & import')}</button>
+            <button ref={okRef} className="btn primary" onClick={apply}>{mode === 'original' ? (stinger ? 'Use original' : 'Import original') : (p.convert ? 'Convert & use' : stinger ? 'Reduce & use' : 'Reduce & import')}</button>
           </div>
         )}
       </div>
