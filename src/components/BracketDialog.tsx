@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { BracketFormat } from '../types'
+import type { BracketDesign, BracketFormat, BracketOrient } from '../types'
 import { MAX_PLAYERS, bracketSize, matchCount } from '../lib/bracket'
 import { createBracket, parsePlayers } from '../lib/bracketActions'
 
@@ -21,6 +21,8 @@ function BracketDialogInner() {
   const [shuffle, setShuffle] = useState(false)
   const [third, setThird] = useState(false)
   const [reset, setReset] = useState(true)
+  const [design, setDesign] = useState<BracketDesign>('esports')
+  const [orient, setOrient] = useState<BracketOrient>('horizontal')
   const titleRef = useRef<HTMLInputElement>(null)
   useEffect(() => { titleRef.current?.focus() }, [])
 
@@ -37,7 +39,7 @@ function BracketDialogInner() {
       p = [...p]
       for (let i = p.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [p[i], p[j]] = [p[j], p[i]] }
     }
-    createBracket({ title: title.trim(), format, players: p, third, reset })
+    createBracket({ title: title.trim(), format, players: p, third, reset, design, orient })
     close()
   }
 
@@ -78,6 +80,17 @@ function BracketDialogInner() {
             <label className="check">
               <input type="checkbox" checked={shuffle} onChange={e => setShuffle(e.target.checked)} /> Shuffle seeds
             </label>
+            <div className="lbl bk-gap">Design</div>
+            <div className="seg">
+              <button className={design === 'esports' ? 'on' : ''} onClick={() => setDesign('esports')} title="Team logos, big names, a score box, match label and date">Esports</button>
+              <button className={design === 'classic' ? 'on' : ''} onClick={() => setDesign('classic')} title="Compact cards">Classic</button>
+            </div>
+            <div className="lbl bk-gap">Direction</div>
+            <div className="seg">
+              <button className={orient === 'horizontal' ? 'on' : ''} onClick={() => setOrient('horizontal')}>Horizontal →</button>
+              <button className={orient === 'vertical' ? 'on' : ''} onClick={() => setOrient('vertical')}>Vertical ↓</button>
+            </div>
+            <p className="help sub bk-sub">Logos, match dates and colours can be set after creating it, in the inspector.</p>
           </div>
           <div className="bk-col">
             <div className="lbl">Players <span className={n < 2 || tooMany ? 'bk-warn' : 'dim'}>{n} {n === 1 ? 'player' : 'players'}{tooMany ? ` · max ${MAX_PLAYERS}` : ''}</span></div>

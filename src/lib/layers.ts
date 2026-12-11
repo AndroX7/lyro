@@ -1,7 +1,7 @@
 import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx } from '../types'
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketFormat, BracketLayer, BracketResult, BracketView, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, MatchInfo, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 
 export const DOTS = ['#ff6b3d', '#ffb547', '#4da3ff', '#3ddc97', '#c084fc', '#ff5d8f', '#5eead4']
@@ -36,6 +36,26 @@ const FRAME_DEFAULTS: Omit<FrameLayer, 'id' | 'name' | 'dot'> = {
 const BRACKET_DEFAULTS: Omit<BracketLayer, 'id' | 'name' | 'dot'> = {
   kind: 'bracket', x: null, y: null, w: 1200, h: 600, lockAspect: true, visible: true, locked: false, group: null, anim: null,
   title: '', format: 'single', view: 'all', players: [], results: {}, third: false, reset: true, style: DEFAULT_STYLE,
+  design: 'classic', orient: 'horizontal', logos: {}, info: {}, bestOf: 0,
+}
+
+export const CHAT_DEFAULTS: Omit<ChatLayer, 'id' | 'name' | 'dot'> = {
+  kind: 'chat', x: null, y: null, w: 560, h: 520, lockAspect: false, visible: true, locked: false, group: null, anim: null,
+  session: '', platforms: ['tiktok'], max: 6, life: 0, font: 'Inter', size: 26, nameC: '#ffd166', textC: '#ffffff', nameColors: true,
+  bubble: true, bubbleC: '#0b0d12', bubbleA: 0.72, radius: 18, avatar: true, badge: true,
+}
+
+const CHAT_SOURCES: readonly ChatSource[] = ['tiktok', 'youtube']
+
+/** 'all', or a list of known platforms (older boxes stored a single 'tiktok') */
+function normalizePlatforms(raw: unknown): ChatPlatforms {
+  if (raw === 'all') return 'all'
+  const list = (Array.isArray(raw) ? raw : [raw]).filter((p): p is ChatSource => CHAT_SOURCES.includes(p as ChatSource))
+  return list.length ? [...new Set(list)] : ['tiktok']
+}
+
+export function newChatLayer(patch: Partial<ChatLayer>, index: number): ChatLayer {
+  return { ...CHAT_DEFAULTS, name: 'TikTok chat', dot: DOTS[index % DOTS.length], ...patch, kind: 'chat', id: uid() }
 }
 
 export const FRAME_SHAPES: readonly FrameShape[] = ['circle', 'rounded', 'rect', 'hexagon', 'diamond']
@@ -170,7 +190,40 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       style: {
         font: str(st.font, DEFAULT_STYLE.font), card: color(st.card, DEFAULT_STYLE.card), text: color(st.text, DEFAULT_STYLE.text),
         muted: color(st.muted, DEFAULT_STYLE.muted), accent: color(st.accent, DEFAULT_STYLE.accent), line: color(st.line, DEFAULT_STYLE.line),
+        nameFont: str(st.nameFont, DEFAULT_STYLE.nameFont), win: color(st.win, DEFAULT_STYLE.win),
       },
+      design: oneOf<BracketDesign>(r.design, ['classic', 'esports'], d.design),
+      orient: oneOf<BracketOrient>(r.orient, ['horizontal', 'vertical'], d.orient),
+      logos: Object.fromEntries(Object.entries(r.logos && typeof r.logos === 'object' ? r.logos as Record<string, unknown> : {})
+        .filter((e): e is [string, string] => typeof e[1] === 'string' && !!e[1]).map(([k, v]) => [k.trim().slice(0, 60), v])),
+      info: Object.fromEntries(Object.entries(r.info && typeof r.info === 'object' ? r.info as Record<string, unknown> : {}).map(([id, v]): [string, MatchInfo] => {
+        const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+        return [id, {
+          date: typeof o.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : '',
+          time: typeof o.time === 'string' && /^\d{2}:\d{2}$/.test(o.time) ? o.time : '',
+          bo: typeof o.bo === 'number' && Number.isFinite(o.bo) ? Math.max(0, Math.min(99, Math.round(o.bo))) : null,
+        }]
+      })),
+      bestOf: Math.round(num(r.bestOf, d.bestOf, 0, 99)),
+    }
+  }
+  if (r.kind === 'chat') {
+    const d = CHAT_DEFAULTS
+    return {
+      ...base, kind: 'chat',
+      name: str(r.name, 'TikTok chat'),
+      w: num(r.w, d.w, 40, 100000), h: num(r.h, d.h, 40, 100000),
+      lockAspect: bool(r.lockAspect, d.lockAspect),
+      session: typeof r.session === 'string' ? r.session.trim().slice(0, 80) : '',
+      platforms: normalizePlatforms(r.platforms),
+      max: Math.round(num(r.max, d.max, 1, 30)),
+      life: num(r.life, d.life, 0, 600),
+      font: str(r.font, d.font),
+      size: num(r.size, d.size, 8, 200),
+      nameC: color(r.nameC, d.nameC), textC: color(r.textC, d.textC), nameColors: bool(r.nameColors, d.nameColors),
+      bubble: bool(r.bubble, d.bubble), bubbleC: color(r.bubbleC, d.bubbleC), bubbleA: num(r.bubbleA, d.bubbleA, 0, 1),
+      radius: num(r.radius, d.radius, 0, 200),
+      avatar: bool(r.avatar, d.avatar), badge: bool(r.badge, d.badge),
     }
   }
   if (r.kind === 'image') {
@@ -213,8 +266,19 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
   }
 }
 
-/** Image used by a layer ('' for none), for image layers and filled frames. */
-export const layerAssetId = (l: Layer) => (l.kind === 'image' || l.kind === 'frame' ? l.assetId : '')
+/** Font families a layer draws with (for loading, saving and uploading the custom ones). */
+export function layerFonts(l: Layer): string[] {
+  if (l.kind === 'text' || l.kind === 'chat') return [l.font]
+  if (l.kind === 'bracket') return l.design === 'esports' ? [l.style.font, l.style.nameFont] : [l.style.font]
+  return []
+}
+
+/** Images used by a layer: an image layer's picture, a filled frame's, a bracket's team logos. */
+export function layerAssetIds(l: Layer): string[] {
+  if (l.kind === 'image' || l.kind === 'frame') return l.assetId ? [l.assetId] : []
+  if (l.kind === 'bracket') return Object.values(l.logos)
+  return []
+}
 
 /**
  * Scale a layer by `k` around (ox, oy). `x`/`y` are its resolved position (auto-centred layers get fixed).
@@ -229,6 +293,7 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
     }
   }
   if (l.kind === 'bracket') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)) }
+  if (l.kind === 'chat') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(40, Math.round(l.h * k)), size: Math.max(8, Math.round(l.size * k)), radius: Math.round(l.radius * k) }
   const box = { w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), glowB: Math.round(l.glowB * k), strokeW: Math.round(l.strokeW * k * 10) / 10 }
   if (l.kind === 'image') return { ...l, ...pos, ...box }
   return { ...l, ...pos, ...box, radius: Math.round(l.radius * k), borderW: Math.round(l.borderW * k * 10) / 10 }

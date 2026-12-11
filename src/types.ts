@@ -184,6 +184,25 @@ export interface BracketStyle {
   accent: string
   /** connector lines */
   line: string
+  /** team names (esports design: a tall condensed font reads best) */
+  nameFont: string
+  /** the winner's name (esports design) */
+  win: string
+}
+
+/** classic: compact cards; esports: logo, big team name and a separate score box, with the match label and date above */
+export type BracketDesign = 'classic' | 'esports'
+/** horizontal: rounds left → right; vertical: rounds top → bottom */
+export type BracketOrient = 'horizontal' | 'vertical'
+
+/** Schedule of one match, shown on its card. */
+export interface MatchInfo {
+  /** YYYY-MM-DD ('' = none) */
+  date: string
+  /** HH:MM ('' = none) */
+  time: string
+  /** best of N for this match (null = the bracket's default) */
+  bo: number | null
 }
 
 /**
@@ -205,12 +224,56 @@ export interface BracketLayer extends LayerBase {
   /** double elimination: a second grand final when the lower-bracket player wins the first */
   reset: boolean
   style: BracketStyle
+  design: BracketDesign
+  orient: BracketOrient
+  /** team logos: player name → assetId (by name, so shuffling the seeds keeps them) */
+  logos: Record<string, string>
+  /** per match id: date, time, best of */
+  info: Record<string, MatchInfo>
+  /** best of N shown on every match ("M1 - BO5"); 0 = not shown */
+  bestOf: number
 }
 
-export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer
+/** platforms with their own chat button */
+export type ChatSource = 'tiktok' | 'youtube'
+/** which platforms a chat box shows: some of them, or every platform Social Stream Ninja captures */
+export type ChatPlatforms = 'all' | ChatSource[]
+
+/**
+ * Live comments from a stream (TikTok, YouTube, and any platform Social Stream Ninja captures), received
+ * from Social Stream Ninja's API server by session id. The editor and the OBS page both connect.
+ */
+export interface ChatLayer extends LayerBase {
+  kind: 'chat'
+  h: number
+  lockAspect: boolean
+  /** Social Stream Ninja session id ('' = not set up yet) */
+  session: string
+  platforms: ChatPlatforms
+  /** most comments on screen at once */
+  max: number
+  /** seconds a comment stays before fading out (0 = until pushed out) */
+  life: number
+  font: string
+  size: number
+  nameC: string
+  textC: string
+  /** use the colour the platform gives a name, when there is one */
+  nameColors: boolean
+  bubble: boolean
+  bubbleC: string
+  /** 0..1 */
+  bubbleA: number
+  radius: number
+  avatar: boolean
+  /** small platform label next to the name (when showing every platform) */
+  badge: boolean
+}
+
+export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer | ChatLayer
 
 /** Fields that can be patched on any layer (all kinds share x/y/w/name/…). */
-export type LayerPatch = Partial<Omit<TextLayer, 'id' | 'kind'> & Omit<ImageLayer, 'id' | 'kind'> & Omit<FrameLayer, 'id' | 'kind'>>
+export type LayerPatch = Partial<Omit<TextLayer, 'id' | 'kind'> & Omit<ImageLayer, 'id' | 'kind'> & Omit<FrameLayer, 'id' | 'kind'> & Omit<ChatLayer, 'id' | 'kind'>>
 
 export interface Doc {
   name: string

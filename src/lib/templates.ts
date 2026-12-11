@@ -6,7 +6,7 @@ import { makeAsset, replayGroup } from './actions'
 import { canvasToBlob } from './files'
 import { ensureFonts, registerCustomFont } from './fonts'
 import { boundsOf, layerX, layerY } from './geometry'
-import { cloneLayer, layerAssetId, normalizeGroupFx, normalizeLayer, scaleLayer, uid } from './layers'
+import { cloneLayer, layerAssetIds, layerFonts, normalizeGroupFx, normalizeLayer, scaleLayer, uid } from './layers'
 import { deleteRecord, getAllWithPrefix, getRecord, putRecord } from './persist'
 import type { StoredAsset } from './projectFile'
 import { drawScene } from './render'
@@ -94,8 +94,8 @@ export async function saveTemplate(ids: string[], name?: string) {
   if (!picked.length) return toast('Select the visible layers you want in the template.')
   const { width: W, height: H } = doc
   const b = boundsOf(picked, W, H)
-  const usedAssets = new Set(picked.map(layerAssetId))
-  const families = new Set(picked.map(l => (l.kind === 'text' ? l.font : l.kind === 'bracket' ? l.style.font : '')))
+  const usedAssets = new Set(picked.flatMap(layerAssetIds))
+  const families = new Set(picked.flatMap(layerFonts))
   // a whole group keeps its name
   const group = picked[0].group
   const wholeGroup = !!group && picked.length > 1 && picked.every(l => l.group === group) && doc.layers.filter(l => l.group === group).length === picked.length

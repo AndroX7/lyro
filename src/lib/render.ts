@@ -10,6 +10,7 @@ import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, marksAnimating, skullSpots } from './marks'
 import { SHADOW, drop3d, mixHex, tones } from './blood3d'
 import { drawBracketLayer } from './bracketDraw'
+import { drawChatLayer } from './chatDraw'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 
 /**
@@ -505,7 +506,8 @@ export function drawScene(
         else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media, !!src,
           (cc, solid) => drawFrameLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, solid ? false : !!opts.placeholders, src))
       }
-      else if (l.kind === 'bracket') drawBracketLayer(c, l, W, H)
+      else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets)
+      else if (l.kind === 'chat') drawChatLayer(c as CanvasRenderingContext2D, l, W, H, { placeholder: !!opts.placeholders })
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)
       c.restore()
     }

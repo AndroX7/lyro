@@ -44,6 +44,11 @@ export async function ensureFonts(layers: Layer[]) {
       // the weights a bracket draws with: names, winners, titles
       const all = l.players.join('') + l.title + 'Round Final'
       for (const w of [500, 600, 700, 800]) specs.set(`${w} 64px "${l.style.font}"`, all)
+      if (l.design === 'esports') for (const w of [400, 700]) specs.set(`${w} 64px "${l.style.nameFont}"`, all + '0123456789')
+      continue
+    }
+    if (l.kind === 'chat') {
+      for (const w of [500, 700]) specs.set(`${w} 64px "${l.font}"`, 'Aa')
       continue
     }
     if (l.kind !== 'text') continue

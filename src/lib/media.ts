@@ -1,7 +1,7 @@
 import type { Asset, Doc } from '../types'
 import { loadImage } from './files'
 import { VIDEO_TYPES, ownCopy, sniffType } from './background'
-import { layerAssetId } from './layers'
+import { layerAssetIds } from './layers'
 
 /**
  * Assets placed on top of the overlay (image layers and frames) can be still pictures, videos
@@ -140,8 +140,11 @@ export function assetFrame(a: Asset, t?: number): CanvasImageSource {
 export function movingAssets(doc: Doc, assets: Record<string, Asset>): Asset[] {
   const out = new Map<string, Asset>()
   for (const l of doc.layers) {
-    const a = l.visible ? assets[layerAssetId(l)] : undefined
-    if (a?.media) out.set(a.id, a)
+    if (!l.visible) continue
+    for (const id of layerAssetIds(l)) {
+      const a = assets[id]
+      if (a?.media) out.set(a.id, a)
+    }
   }
   return [...out.values()]
 }

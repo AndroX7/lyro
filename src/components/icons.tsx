@@ -45,6 +45,7 @@ export const Icon = {
   transition: () => <I><rect x="2" y="6" width="9" height="12" rx="1.5" /><path d="M14 6h6.5a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H14" strokeDasharray="2.5 2.5" /><path d="m13 9 3 3-3 3" /></I>,
   dots: () => <I><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></I>,
   forward: () => <I><path d="m9 18 6-6-6-6" /></I>,
+  chat: () => <I><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12.5h5" /></I>,
   users: () => <I><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5" /></I>,
   volume: () => <I><path d="M4 9v6h4l5 4V5L8 9z" /><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" /></I>,
   mute: () => <I><path d="M4 9v6h4l5 4V5L8 9z" /><path d="m17 9 5 6M22 9l-5 6" /></I>,

@@ -10,6 +10,7 @@ import { ReduceDialog } from './components/ReduceDialog'
 import { BracketDialog } from './components/BracketDialog'
 import { TransitionsDialog } from './components/TransitionsDialog'
 import { take } from './lib/slides'
+import { startChatSync } from './lib/chatActions'
 import { Toast } from './components/Toast'
 import { selectedGenerator, stepCounter } from './lib/generator'
 import { addImageElement, fillFrame, toggleMarked, toggleVisibility, pickAndOpenProject, restoreAutosave, saveProject, startAutosave } from './lib/actions'
@@ -137,6 +138,7 @@ export default function App() {
   const auth = useAuth(s => s.status)
   useShortcuts()
   useEffect(() => { void initAuth() }, [])
+  useEffect(() => startChatSync(), [])
   useEffect(() => {
     let stop: (() => void) | undefined
     let cancelled = false

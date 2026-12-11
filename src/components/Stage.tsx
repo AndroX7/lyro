@@ -17,6 +17,8 @@ import { marksAnimating } from '../lib/marks'
 import { onFxReady } from '../lib/gl3d'
 import { bracketHit } from '../lib/bracketDraw'
 import { pickWinner } from '../lib/bracketActions'
+import { onChat } from '../lib/chatFeed'
+import { chatAnimating } from '../lib/chatDraw'
 
 type Handle = 'w' | 'e' | 's' | 'se'
 type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
@@ -198,6 +200,19 @@ function useMediaPlayback(redraw: () => void) {
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
   }, [media, fx, redraw])
+}
+
+/** A new comment (or an avatar that finished loading) redraws; keep going while comments slide in or fade out. */
+function useChatPlayback(redraw: () => void) {
+  useEffect(() => {
+    let raf = 0
+    const loop = () => {
+      redraw()
+      raf = chatAnimating(useStore.getState().doc) ? requestAnimationFrame(loop) : 0
+    }
+    const unsub = onChat(() => { if (!raf) raf = requestAnimationFrame(loop) })
+    return () => { unsub(); cancelAnimationFrame(raf) }
+  }, [redraw])
 }
 
 /** An eliminated mark switching on / off animates (darken + skull pop): keep redrawing until it settles. */
@@ -390,6 +405,7 @@ export function Stage() {
   useAnimPreview(redraw)
   useMediaPlayback(redraw)
   useMarkAnim(redraw)
+  useChatPlayback(redraw)
   // the 3D effect art loads in the background: draw again once it is there
   useEffect(() => onFxReady(redraw), [redraw])
 

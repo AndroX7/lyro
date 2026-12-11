@@ -1,4 +1,4 @@
-import type { BracketLayer, BracketResult, BracketStyle } from '../types'
+import type { BracketLayer, BracketResult, BracketStyle, MatchInfo } from '../types'
 
 /**
  * Tournament brackets: single and double elimination, any number of players (2…128).
@@ -20,8 +20,29 @@ import type { BracketLayer, BracketResult, BracketStyle } from '../types'
 export const MAX_PLAYERS = 128
 
 export const DEFAULT_STYLE: BracketStyle = {
-  font: 'Inter', card: '#1b1f27', text: '#f2f4f8', muted: '#7d8696', accent: '#ff5a36', line: '#3a414e',
+  font: 'Inter', card: '#1b1f27', text: '#f2f4f8', muted: '#7d8696', accent: '#ff5a36', line: '#3a414e', nameFont: 'Bebas Neue', win: '#9be8b0',
 }
+
+/** the esports look of the sample: dark panels, mint winners, condensed names */
+export const ESPORTS_STYLE: Omit<BracketStyle, 'font' | 'nameFont'> = {
+  card: '#15181d', text: '#f4f6f8', muted: '#6c727c', accent: '#9be8b0', line: '#c9ced6', win: '#9be8b0',
+}
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+/** "2026-11-04" → "4 NOV 2026" */
+export function formatMatchDate(iso: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  if (!m) return ''
+  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1] ?? ''} ${m[1]}`
+}
+
+export const EMPTY_INFO: MatchInfo = { date: '', time: '', bo: null }
+export const matchInfo = (l: Pick<BracketLayer, 'info'>, id: string): MatchInfo => l.info[id] ?? EMPTY_INFO
+/** best of N for a match (its own, else the bracket's default); 0 = not shown */
+export const matchBo = (l: Pick<BracketLayer, 'info' | 'bestOf'>, id: string) => matchInfo(l, id).bo ?? l.bestOf
+
+/** the logo of a player, if one was imported */
+export const logoOf = (l: Pick<BracketLayer, 'logos'>, name: string | undefined) => (name ? l.logos[name.trim()] : undefined)
 
 /* ---------- matches ---------- */
 

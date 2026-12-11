@@ -1,8 +1,10 @@
 import { useStore } from '../store'
-import type { BracketLayer, BracketResult } from '../types'
-import { MAX_PLAYERS, resolve, setResult } from './bracket'
+import type { BracketDesign, BracketLayer, BracketOrient, BracketResult, MatchInfo } from '../types'
+import { DEFAULT_STYLE, ESPORTS_STYLE, EMPTY_INFO, MAX_PLAYERS, resolve, setResult } from './bracket'
 import { bracketHeightFor } from './bracketDraw'
-import { newBracketLayer } from './layers'
+import { newBracketLayer, uid } from './layers'
+import { pickFile } from './files'
+import { loadAsset } from './media'
 
 /**
  * Creating and running brackets: every change is one undo step, and the layer's height follows its
@@ -22,6 +24,19 @@ export interface NewBracket {
   players: string[]
   third: boolean
   reset: boolean
+  design: BracketDesign
+  orient: BracketOrient
+}
+
+/** the colours that go with a design (fonts kept) */
+const designStyle = (l: Pick<BracketLayer, 'style'>, design: BracketDesign) =>
+  design === 'esports' ? { ...l.style, ...ESPORTS_STYLE } : { ...l.style, card: DEFAULT_STYLE.card, text: DEFAULT_STYLE.text, muted: DEFAULT_STYLE.muted, accent: DEFAULT_STYLE.accent, line: DEFAULT_STYLE.line }
+
+/** as wide as it may be (`maxW`), but no taller than the canvas allows */
+function fitted(l: BracketLayer, maxW: number, maxH: number): BracketLayer {
+  let next = sized({ ...l, w: Math.round(maxW) })
+  if (next.h > maxH) next = sized({ ...next, w: Math.max(200, Math.round(next.w * maxH / next.h)) })
+  return next
 }
 
 /** Add a bracket, as wide as fits the canvas (and short enough to fit too), centred. */
@@ -29,9 +44,8 @@ export function createBracket(o: NewBracket) {
   const s = useStore.getState()
   if (o.players.length < 2) return toast('A bracket needs at least 2 players.')
   const { width: W, height: H } = s.doc
-  let l = newBracketLayer({ ...o, w: Math.round(W * 0.9) }, s.doc.layers.length)
-  l = sized(l)
-  if (l.h > H * 0.9) l = sized({ ...l, w: Math.max(200, Math.round(l.w * (H * 0.9) / l.h)) })
+  const base = newBracketLayer(o, s.doc.layers.length)
+  const l = fitted({ ...base, style: designStyle(base, o.design) }, W * 0.9, H * 0.9)
   s.insertLayers([l], {})
   toast(`Bracket added: ${o.players.length} players, ${o.format === 'double' ? 'double' : 'single'} elimination. Set results in the inspector, or double-click a player on the canvas.`)
 }
@@ -88,3 +102,62 @@ export function clearResults(id: string) {
 }
 
 export const openBracketDialog = () => useStore.getState().setBracketOpen(true)
+
+/**
+ * Switch the design (its colours come along) or the orientation. The shape changes, so the bracket
+ * is refitted: same width, unless it would then be taller than the canvas.
+ */
+export function setBracketLayout(id: string, patch: { design?: BracketDesign; orient?: BracketOrient }) {
+  const s = useStore.getState()
+  const l = current(id)
+  if (!l) return
+  let next: BracketLayer = { ...l, ...patch }
+  if (patch.design && patch.design !== l.design) next = { ...next, style: designStyle(l, patch.design) }
+  const { width: W, height: H } = s.doc
+  next = fitted(next, Math.min(l.w, W * 0.95), H * 0.95)
+  s.setLayer(id, next)
+  s.commit()
+}
+
+/** Date, time or best-of of one match. */
+export function setMatchInfo(id: string, matchId: string, patch: Partial<MatchInfo>, commit = true) {
+  const l = current(id)
+  if (!l) return
+  const info = { ...l.info }
+  const next = { ...(info[matchId] ?? EMPTY_INFO), ...patch }
+  if (!next.date && !next.time && next.bo == null) delete info[matchId]
+  else info[matchId] = next
+  updateBracket(id, { info }, commit)
+}
+
+/** Import (or replace) a team's logo: any picture, GIF or video. */
+export async function pickTeamLogo(id: string, team: string) {
+  const f = await pickFile('image/png,image/jpeg,image/webp,image/gif,image/svg+xml,video/mp4,video/webm,.png,.jpg,.jpeg,.webp,.gif,.svg,.webm,.mp4')
+  if (!f) return
+  try {
+    const asset = await loadAsset(f, f.name, uid('A'))
+    const l = current(id)
+    if (!l) return
+    useStore.getState().addAsset(asset)
+    updateBracket(id, { logos: { ...l.logos, [team.trim()]: asset.id } })
+    toast(`Logo set for ${team}.`)
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'That picture could not be read.')
+  }
+}
+
+export function removeTeamLogo(id: string, team: string) {
+  const l = current(id)
+  if (!l) return
+  const logos = { ...l.logos }
+  delete logos[team.trim()]
+  updateBracket(id, { logos })
+}
+
+/** Renaming players keeps their logos (matched by position in the list). */
+export function renamedLogos(l: BracketLayer, players: string[]): Record<string, string> {
+  if (players.length !== l.players.length) return Object.fromEntries(Object.entries(l.logos).filter(([n]) => players.some(p => p.trim() === n)))
+  const logos: Record<string, string> = {}
+  l.players.forEach((old, i) => { const a = l.logos[old.trim()]; if (a && players[i]) logos[players[i].trim()] = a })
+  return logos
+}

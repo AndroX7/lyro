@@ -1,4 +1,5 @@
 import { openBracketDialog } from '../lib/bracketActions'
+import { addChatBox } from '../lib/chatActions'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
@@ -169,6 +170,7 @@ function LayerKind({ l }: { l: Layer }) {
   const url = asset?.url
   if (l.kind === 'text') return <span className="kind" title="Text"><Icon.text /></span>
   if (l.kind === 'bracket') return <span className="kind" title="Bracket"><Icon.bracket /></span>
+  if (l.kind === 'chat') return <span className="kind" title="Live comments"><Icon.chat /></span>
   if (l.kind === 'frame' && !l.assetId) return <span className="kind" title="Frame"><Icon.frame /></span>
   return <span className={'kind' + (l.kind === 'frame' ? ' round' : '')} title={l.kind === 'frame' ? 'Frame' : assetLabel(asset)}>{url ? <img src={url} alt="" /> : <Icon.warn />}</span>
 }
@@ -368,6 +370,12 @@ export function LeftPanel() {
         </button>
         <button className="btn" disabled={!hasBg} title="A tournament bracket: single or double elimination, any number of players. Results update live." onClick={openBracketDialog}>
           <Icon.bracket />Create bracket
+        </button>
+        <button className="btn" disabled={!hasBg} title="Show your TikTok LIVE comments on the overlay (via Social Stream Ninja)" onClick={() => addChatBox('tiktok')}>
+          <Icon.chat />TikTok chat
+        </button>
+        <button className="btn" disabled={!hasBg} title="Show your YouTube live chat on the overlay (via Social Stream Ninja). With a TikTok box already there, both share it." onClick={() => addChatBox('youtube')}>
+          <Icon.chat />YouTube chat
         </button>
       </div>
     </aside>

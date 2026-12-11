@@ -20,6 +20,8 @@ import { drawScene } from './render'
 import { animatingAt, groupAnimatingAt } from './anim'
 import { applyKey } from './chroma'
 import { drawTransition } from './transitionFx'
+import { onChat, syncChatFeeds } from './chatFeed'
+import { chatAnimating } from './chatDraw'
 import { presetLength, resolveTransition } from './transitions'
 import { airSlides, asDeck, findSlide, type AnyScene, type DeckScene, type SlideScene, type Take } from './scene'
 import { RENDERS_BUCKET, deckChannel, liveChannel, supabase } from './supabase'
@@ -176,6 +178,8 @@ export function createPlayer(opts: PlayerOptions) {
     slides.clear()
     for (const [sid, rt] of loaded) slides.set(sid, rt)
     deck = next
+    // live comments: one Social Stream Ninja connection per session used on any slide
+    syncChatFeeds(next.slides.flatMap(x => x.doc.layers).flatMap(l => (l.kind === 'chat' && l.session ? [l.session] : [])))
 
     if (!out) {
       out = document.createElement('canvas')
@@ -301,7 +305,7 @@ export function createPlayer(opts: PlayerOptions) {
     for (const [g, at] of rt.groupStart) groupT[g] = (now - at) / 1000
     drawScene(ctx, doc, src, rt.assets, { t, groupT })
     const groupMoving = Object.entries(groupT).some(([g, gt]) => groupAnimatingAt(doc, g, gt))
-    const busy = (bg && bg.kind !== 'image') || groupMoving || t < 0 || animatingAt(doc, t) || movingAssets(doc, rt.assets).length > 0 || marksAnimating()
+    const busy = (bg && bg.kind !== 'image') || groupMoving || t < 0 || chatAnimating(doc, now) || animatingAt(doc, t) || movingAssets(doc, rt.assets).length > 0 || marksAnimating()
     return { busy: !!busy, fxOnly: !busy && hasEndlessLoops(doc) }
   }
 
@@ -431,6 +435,8 @@ export function createPlayer(opts: PlayerOptions) {
     }
   }
 
+  // a new comment redraws the slide on air
+  const offChat = onChat(() => kick())
   let privateOk = false
   const channels: RealtimeChannel[] = [
     sb.channel(liveChannel(id))
@@ -467,6 +473,8 @@ export function createPlayer(opts: PlayerOptions) {
     },
     destroy() {
       destroyed = true
+      offChat()
+      syncChatFeeds([])
       clearInterval(poll)
       cancelAnimationFrame(raf)
       stopRunning()

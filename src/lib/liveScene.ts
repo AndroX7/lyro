@@ -3,7 +3,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { currentSlides, useStore } from '../store'
 import { sniffType } from './background'
 import { slug } from './files'
-import { layerAssetId } from './layers'
+import { layerAssetIds, layerFonts } from './layers'
 import { userId } from './live'
 import type { DeckScene, SceneFile, SlideScene, Take } from './scene'
 import { RENDERS_BUCKET, deckChannel, liveChannel, supabase } from './supabase'
@@ -89,11 +89,10 @@ async function publishScene() {
   for (const x of currentSlides(s)) {
     const { doc, bg } = x
     const sceneAssets: Record<string, SceneFile> = {}
-    for (const l of doc.layers) {
-      const a = assets[layerAssetId(l)]
+    for (const a of doc.layers.flatMap(layerAssetIds).map(id => assets[id])) {
       if (a && !sceneAssets[a.id]) sceneAssets[a.id] = { name: a.name, path: await putFile(uid, a.blob, a.blob, a.name, a.blob.type || sniffType(a.blob, a.name)) }
     }
-    const families = new Set(doc.layers.map(l => (l.kind === 'text' ? l.font : l.kind === 'bracket' ? l.style.font : '')))
+    const families = new Set(doc.layers.flatMap(layerFonts))
     const sceneFonts: SlideScene['fonts'] = []
     for (const f of fonts.filter(f => families.has(f.family))) {
       const type = FONT_TYPES[f.fileName.split('.').pop()?.toLowerCase() ?? ''] ?? 'font/ttf'

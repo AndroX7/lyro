@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useStore, selectedGroup, selectedLayer } from '../store'
 import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, Snow, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer } from '../types'
 import { Icon } from './icons'
+import { ChatInspector } from './ChatInspector'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { realBoldWeight } from '../lib/fontList'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
@@ -17,17 +18,17 @@ import { IMAGE_FX, imageFxInfo, imageFxNeedsGlow } from '../lib/imagefx'
 import { DEFAULT_SNOW } from '../lib/snow'
 import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
-import { DEFAULT_STYLE, bracketSize, championOf, matchCount, resolve, roundTitle, type Match } from '../lib/bracket'
-import { clearResults, parsePlayers, pickWinner, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
+import { DEFAULT_STYLE, bracketSize, championOf, matchCount, matchInfo, resolve, roundTitle, type Match } from '../lib/bracket'
+import { clearResults, parsePlayers, pickTeamLogo, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
 import { bracketHeightFor } from '../lib/bracketDraw'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
-function Toggle({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
+export function Toggle({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
   return <button className={'toggle' + (on ? ' on' : '')} onClick={onClick} role="switch" aria-checked={on} aria-label={label} />
 }
 
-function Swatch({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+export function Swatch({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   return (
     <label className="swatch">
       <input type="color" value={value} aria-label={label} onChange={e => onChange(e.target.value)} onBlur={() => useStore.getState().commit()} />
@@ -36,7 +37,7 @@ function Swatch({ value, onChange, label }: { value: string; onChange: (v: strin
   )
 }
 
-function NumIn({ k, value, onChange, placeholder, step, min, max, label }: {
+export function NumIn({ k, value, onChange, placeholder, step, min, max, label }: {
   k: string; value: number | null; onChange: (v: number | null) => void; placeholder?: string; step?: number; min?: number; max?: number; label: string
 }) {
   return (
@@ -470,7 +471,7 @@ function GeneratorSection({ link }: { link: string }) {
   )
 }
 
-function InspectorHead({ l }: { l: Layer }) {
+export function InspectorHead({ l }: { l: Layer }) {
   const { removeLayers, duplicateLayers } = useStore.getState()
   return (
     <>
@@ -497,7 +498,7 @@ const usePatch = (id: string) => {
   }
 }
 
-function PositionSection({ l, children }: { l: Layer; children?: React.ReactNode }) {
+export function PositionSection({ l, children }: { l: Layer; children?: React.ReactNode }) {
   const W = useStore(s => s.doc.width), H = useStore(s => s.doc.height)
   const { set, setNow } = usePatch(l.id)
   const what = l.kind === 'text' ? 'text' : l.kind
@@ -707,7 +708,7 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
     const dx = x == null ? 0 : x - b.x, dy = y == null ? 0 : y - b.y
     putLayers(picked.map(l => ({ ...l, x: layerX(l, doc.width) + dx, y: layerY(l, doc.height) + dy })))
   }
-  const kinds = { text: 0, image: 0, frame: 0, bracket: 0 }
+  const kinds = { text: 0, image: 0, frame: 0, bracket: 0, chat: 0 }
   for (const l of picked) kinds[l.kind]++
   const summary = (Object.entries(kinds) as [keyof typeof kinds, number][]).filter(([, n]) => n).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`).join(' · ')
   return (
@@ -888,14 +889,46 @@ function TextInspector({ l }: { l: TextLayer }) {
   )
 }
 
-const BRACKET_THEMES: { name: string; style: Omit<BracketStyle, 'font'> }[] = [
+const BRACKET_THEMES: { name: string; style: Omit<BracketStyle, 'font' | 'nameFont' | 'win'> }[] = [
   { name: 'Dark', style: { card: DEFAULT_STYLE.card, text: DEFAULT_STYLE.text, muted: DEFAULT_STYLE.muted, accent: DEFAULT_STYLE.accent, line: DEFAULT_STYLE.line } },
   { name: 'Light', style: { card: '#ffffff', text: '#1d2230', muted: '#8a93a3', accent: '#2f6bff', line: '#c9d0dc' } },
   { name: 'Blood', style: { card: '#140c0d', text: '#f4e9e9', muted: '#8f6f72', accent: '#c4121f', line: '#4a2226' } },
   { name: 'Neon', style: { card: '#0e1020', text: '#eaf6ff', muted: '#6f7aa8', accent: '#19e3ff', line: '#2a3160' } },
 ]
 
-const STYLE_SWATCHES: [keyof Omit<BracketStyle, 'font'>, string][] = [['card', 'Card'], ['text', 'Names'], ['muted', 'Seeds & titles'], ['accent', 'Accent'], ['line', 'Lines']]
+const STYLE_SWATCHES: [keyof Omit<BracketStyle, 'font' | 'nameFont' | 'win'>, string][] = [['card', 'Card'], ['text', 'Names'], ['muted', 'Seeds & titles'], ['accent', 'Accent'], ['line', 'Lines']]
+
+/** a team's logo: thumbnail, upload / replace, remove */
+function TeamLogoRow({ l, team }: { l: BracketLayer; team: string }) {
+  const id = l.logos[team]
+  const asset = useStore(s => (id ? s.assets[id] : undefined))
+  return (
+    <div className="bk-logo">
+      <button className="bk-logo-thumb" onClick={() => void pickTeamLogo(l.id, team)} title={asset ? 'Replace logo' : 'Add logo'} aria-label={`${asset ? 'Replace' : 'Add'} logo for ${team}`}>
+        {asset ? <img src={asset.url} alt="" /> : <Icon.plus />}
+      </button>
+      <span className="bk-logo-name">{team || '—'}</span>
+      {asset && <button className="lbtn" onClick={() => removeTeamLogo(l.id, team)} title="Remove logo" aria-label={`Remove logo for ${team}`}><Icon.trash /></button>}
+    </div>
+  )
+}
+
+/** date, time and best-of of one match */
+function MatchSchedule({ l, m }: { l: BracketLayer; m: Match }) {
+  const info = matchInfo(l, m.id)
+  return (
+    <div className="bk-sched">
+      <input className="in" type="date" value={info.date} aria-label={`Match ${m.num} date`} onChange={e => setMatchInfo(l.id, m.id, { date: e.target.value })} />
+      <input className="in" type="time" value={info.time} aria-label={`Match ${m.num} time`} onChange={e => setMatchInfo(l.id, m.id, { time: e.target.value })} />
+      <select className="sel-in" value={info.bo ?? ''} aria-label={`Match ${m.num} best of`} onChange={e => setMatchInfo(l.id, m.id, { bo: e.target.value === '' ? null : Number(e.target.value) })}
+        title="Best of for this match (Default = the bracket's)">
+        <option value="">{l.bestOf ? `BO${l.bestOf}` : 'BO –'}</option>
+        <option value={0}>No BO</option>
+        {[1, 3, 5, 7, 9].map(n => <option key={n} value={n}>BO{n}</option>)}
+      </select>
+    </div>
+  )
+}
 
 /** a bracket: tournament settings, players, the matches' results, and its look */
 function BracketInspector({ l }: { l: BracketLayer }) {
@@ -923,7 +956,7 @@ function BracketInspector({ l }: { l: BracketLayer }) {
 
   const applyPlayers = () => {
     if (pending.length < 2) { useStore.getState().showToast('A bracket needs at least 2 players.'); return }
-    updateBracket(l.id, { players: pending })
+    updateBracket(l.id, { players: pending, logos: renamedLogos(l, pending) })
     if (!keepsResults && played) useStore.getState().showToast('The number of players changed, so the results were cleared.')
   }
   const reshape = (patch: Partial<BracketLayer>) => {
@@ -982,6 +1015,31 @@ function BracketInspector({ l }: { l: BracketLayer }) {
       </div>
 
       <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Layout</span></div>
+        <div className="field">
+          <div className="lbl">Design</div>
+          <div className="seg">
+            <button className={l.design === 'esports' ? 'on' : ''} onClick={() => l.design !== 'esports' && setBracketLayout(l.id, { design: 'esports' })}>Esports</button>
+            <button className={l.design === 'classic' ? 'on' : ''} onClick={() => l.design !== 'classic' && setBracketLayout(l.id, { design: 'classic' })}>Classic</button>
+          </div>
+        </div>
+        <div className="field">
+          <div className="lbl">Direction</div>
+          <div className="seg">
+            <button className={l.orient === 'horizontal' ? 'on' : ''} onClick={() => l.orient !== 'horizontal' && setBracketLayout(l.id, { orient: 'horizontal' })}>Horizontal →</button>
+            <button className={l.orient === 'vertical' ? 'on' : ''} onClick={() => l.orient !== 'vertical' && setBracketLayout(l.id, { orient: 'vertical' })}>Vertical ↓</button>
+          </div>
+        </div>
+        <div className="field">
+          <div className="lbl">Best of <span className="dim">shown as "M1 - BO5" on every match</span></div>
+          <select className="sel-in" value={l.bestOf} aria-label="Best of" onChange={e => updateBracket(l.id, { bestOf: Number(e.target.value) })}>
+            <option value={0}>Not shown</option>
+            {[1, 3, 5, 7, 9].map(n => <option key={n} value={n}>BO{n}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <div className="sec">
         <div className="sec-h"><span className="eyebrow">Players</span><span className="pill auto">{n}</span></div>
         <textarea className="in bk-edit" value={draft} spellCheck={false} aria-label="Players, one per line, in seed order" onChange={e => setDraft(e.target.value)} />
         {dirty && (
@@ -995,6 +1053,14 @@ function BracketInspector({ l }: { l: BracketLayer }) {
           <button className="btn" onClick={() => (!played || window.confirm('Shuffling the seeds clears the results. Continue?')) && shufflePlayers(l.id)}>Shuffle seeds</button>
           <button className="btn" disabled={!played} onClick={() => window.confirm('Clear every result?') && clearResults(l.id)}><Icon.reset />Clear results</button>
         </div>
+      </div>
+
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Team logos</span><span className="pill auto">{l.players.filter(p => l.logos[p.trim()]).length} / {n}</span></div>
+        <div className="bk-logos">
+          {[...new Set(l.players.map(p => p.trim()))].map(team => <TeamLogoRow key={team} l={l} team={team} />)}
+        </div>
+        <p className="help sub">PNG with transparency works best. GIFs and videos animate. Logos follow the team name, so shuffling keeps them.</p>
       </div>
 
       <div className="sec">
@@ -1020,6 +1086,7 @@ function BracketInspector({ l }: { l: BracketLayer }) {
                       </div>
                     )
                   })}
+                  <MatchSchedule l={l} m={m} />
                 </div>
               )
             })}
@@ -1046,6 +1113,20 @@ function BracketInspector({ l }: { l: BracketLayer }) {
             <option value="__upload">Upload font…</option>
           </select>
         </div>
+        {l.design === 'esports' && <div className="field grid2">
+          <div>
+            <div className="lbl">Team name font</div>
+            <select className="sel-in" value={l.style.nameFont} aria-label="Team name font" onChange={e => {
+              if (e.target.value === '__upload') { pickAndAddFont(); return }
+              setStyle({ nameFont: e.target.value }, true)
+            }}>
+              {BUILTIN_FONTS.map(f => <option key={f.family}>{f.family}</option>)}
+              {fonts.length > 0 && <optgroup label="Your fonts">{fonts.map(f => <option key={f.family}>{f.family}</option>)}</optgroup>}
+              <option value="__upload">Upload font…</option>
+            </select>
+          </div>
+          <div><div className="lbl">Winner's name</div><Swatch label="Winner's name" value={l.style.win} onChange={v => setStyle({ win: v })} /></div>
+        </div>}
         <div className="bk-swatches">
           {STYLE_SWATCHES.map(([key, label]) => <div key={key}><div className="lbl">{label}</div><Swatch label={label} value={l.style[key]} onChange={v => setStyle({ [key]: v })} /></div>)}
         </div>
@@ -1071,6 +1152,7 @@ export function Inspector() {
   else if (l.kind === 'image') body = <ImageInspector key={l.id} l={l} />
   else if (l.kind === 'frame') body = <FrameInspector key={l.id} l={l} />
   else if (l.kind === 'bracket') body = <BracketInspector key={l.id} l={l} />
+  else if (l.kind === 'chat') body = <ChatInspector key={l.id} l={l} />
   else body = <TextInspector key={l.id} l={l} />
   return (
     <aside className="side right">

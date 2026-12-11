@@ -24,6 +24,7 @@ const FEATURES: { id: string; icon: string; title: string; text: string }[] = [
   { id: 'animations', icon: '✺', title: 'Animations', text: '10 entrances with speed, delay and loops.' },
   { id: 'export', icon: '⇩', title: 'Export', text: 'PNG, GIF or MP4 straight from the browser.' },
   { id: 'live', icon: '●', title: 'Live in OBS', text: 'One URL. Every edit appears on stream.' },
+  { id: 'tiktok-chat', icon: '💬', title: 'Live chat', text: 'TikTok and YouTube comments on your overlay.' },
   { id: 'slides', icon: '▤', title: 'Slides & transitions', text: 'Many overlays on one URL, switched with stingers and wipes.' },
 ]
 
@@ -309,10 +310,18 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'bracket', title: 'Tournament bracket', group: 'Effects', keywords: 'bracket tournament single double elimination upper lower grand final reset seed bye challonge esports cup playoff knockout 3rd place',
+    id: 'bracket', title: 'Tournament bracket', group: 'Effects', keywords: 'bracket tournament single double elimination upper lower grand final reset seed bye challonge esports cup playoff knockout 3rd place logo team date time schedule best of bo5 vertical horizontal design',
     summary: 'A live tournament bracket: single or double elimination, any number of players, results set with a click.',
     body: () => <>
       <p><b>Create bracket</b> (bottom of the left panel) asks for a name, the format and the players, one per line in seed order. Byes are added for the top seeds when the count is not a power of two, and those players simply wait for the next round.</p>
+      <h3>Design, logos and schedule</h3>
+      <div className="fix-grid">
+        <div className="fix reveal"><b>Esports or Classic</b><span><b>Esports</b>: team logo, big team name, a separate score box, "M1 - BO5" and the date above each match, the time on the side. <b>Classic</b>: compact cards. Switch any time under <i>Layout</i>.</span></div>
+        <div className="fix reveal"><b>Horizontal or vertical</b><span>Rounds left → right, or top → bottom for 9:16 and side panels.</span></div>
+        <div className="fix reveal"><b>Team logos</b><span><i>Team logos</i> in the inspector: click a slot to import a PNG (GIFs and videos animate). Logos follow the team name, so shuffling keeps them.</span></div>
+        <div className="fix reveal"><b>Dates &amp; best of</b><span>Every match in <i>Matches</i> has a date, a time and its own best-of; <i>Best of</i> under Layout sets the default for all.</span></div>
+        <div className="fix reveal"><b>Your text and colours</b><span>Team name font, label font, the winner's name colour, card, lines and accent under <i>Look</i>.</span></div>
+      </div>
       <div className="method-grid">
         {[['Single elimination', 'Lose once and you are out. Optional match for 3rd place.'], ['Double elimination', 'A first loss drops you to the lower bracket, a second one knocks you out. The grand final can be reset if the lower-bracket player wins it.'], ['Show', 'Both brackets, the upper only or the lower only (double elimination).']].map(([t, d], i) => (
           <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
@@ -437,6 +446,26 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>Restart animations</b><span><b>Replay animations in OBS</b> in the Go live popover, or replay one template.</span></div>
         <div className="fix reveal"><b>Same link everywhere</b><span>Your link is tied to your account, not the computer.</span></div>
       </div>
+    </>,
+  },
+  {
+    id: 'tiktok-chat', title: 'TikTok & YouTube live comments', group: 'Output', keywords: 'tiktok youtube pop-out chat comments live social stream ninja ssn youtube twitch kick viewers messages feed',
+    summary: 'Show your TikTok LIVE and YouTube live chat comments on the overlay, in the editor and in OBS.',
+    body: () => <>
+      <p>The <b>TikTok chat</b> and <b>YouTube chat</b> buttons (left panel) add a box that shows your live comments as they come in: newest at the bottom, with profile pictures and names. Press both and the two platforms share one box, each comment labelled. Lyro reads the comments through <b>Social Stream Ninja</b>, a free tool that captures them on your computer (TikTok has no public chat API, and this way YouTube needs no API key or quota).</p>
+      <Steps items={[
+        { title: 'Install Social Stream Ninja', body: <>From <code>socialstream.ninja</code>: the Chrome extension or the desktop app.</> },
+        { title: 'Open your chats', body: <><b>TikTok:</b> open your LIVE page (or its pop-out chat). <b>YouTube:</b> open your stream's pop-out chat (chat menu ⋮ → <i>Pop-out chat</i>, or <code>youtube.com/live_chat?v=VIDEO_ID</code>). Turn Social Stream on for each tab and keep them open.</> },
+        { title: 'Turn on the API', body: <>Social Stream settings → <i>Global settings → Mechanics</i>: turn on <b>Enable remote API control of extension</b> and <b>Send chat messages to API server</b>.</> },
+        { title: 'Paste the session ID', body: <>Click <b>TikTok chat</b> or <b>YouTube chat</b> in Lyro and paste your Social Stream session ID in the inspector. The status turns <b>Connected</b>; <b>Test comment</b> shows a sample.</> },
+        { title: 'Go live', body: <>The OBS page connects by itself and shows the comments; the editor can be closed.</> },
+      ]} />
+      <div className="fix-grid">
+        <div className="fix reveal"><b>Only comments</b><span>Gifts, follows, likes and joins are left out. Lyro only reads; nothing is posted.</span></div>
+        <div className="fix reveal"><b>Pick platforms</b><span>TikTok, YouTube or both in one box; <b>All</b> also shows Twitch, Kick… whatever Social Stream captures.</span></div>
+        <div className="fix reveal"><b>Your style</b><span>Font, size, colours, bubble, profile pictures, how many comments, and fade after N seconds.</span></div>
+      </div>
+      <Callout kind="note" title="Keep your OBS link private">The session ID travels with the overlay so OBS can connect: anyone with your OBS link could read it.</Callout>
     </>,
   },
   {
