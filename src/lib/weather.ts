@@ -22,7 +22,10 @@ export const FLOWERS: { id: FlowerKind; name: string }[] = [
   { id: 'sakura', name: 'Sakura' }, { id: 'daisy', name: 'Daisy' }, { id: 'plumeria', name: 'Plumeria' }, { id: 'lavender', name: 'Violet' },
 ]
 
-export const DEFAULT_MIST: Mist = { on: false, c1: '#3a7bff', c2: '#7a4dff', c3: '#c6e6ff', density: 0.6, cover: 'edges', speed: 1, reach: 0.45, feather: 0.5, front: false }
+export const DEFAULT_MIST: Mist = { on: false, c1: '#3a7bff', c2: '#7a4dff', c3: '#c6e6ff', density: 0.6, cover: 'edges', speed: 1, reach: 0.45, feather: 0.5, thickness: 0.4, front: false }
+
+/** quick picks for how thick the mist is (0.4 = the look it always had) */
+export const THICKNESS_STOPS: { name: string; v: number }[] = [{ name: 'Thin', v: 0.12 }, { name: 'Normal', v: 0.4 }, { name: 'Thick', v: 0.75 }, { name: 'Heavy', v: 1 }]
 
 export const DEFAULT_AURORA: Aurora = {
   on: false, c1: '#5b1fd1', c2: '#c13dff', c3: '#ff8af0', reach: 0.38, shape: 'sides', feather: 0.35, glow: 0.75, speed: 1, intensity: 0.95, front: false,
@@ -99,6 +102,7 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
       density: num(m.density, DEFAULT_MIST.density, 0.05, 1), cover: oneOf<MistCover>(m.cover, ['edges', 'bottom', 'full'], DEFAULT_MIST.cover),
       speed: num(m.speed, 1, 0.2, 3), front: bool(m.front, false),
       reach: num(m.reach, DEFAULT_MIST.reach, 0.05, 1), feather: num(m.feather, DEFAULT_MIST.feather, 0, 1),
+      thickness: num(m.thickness, DEFAULT_MIST.thickness, 0, 1),
     },
     aurora: {
       on: bool(au.on, false), c1: color(au.c1, da.c1), c2: color(au.c2, da.c2), c3: color(au.c3, da.c3),

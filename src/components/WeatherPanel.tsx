@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import type { Aurora, AuroraShape, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Weather, WeatherLayer } from '../types'
 import { Swatch, Toggle } from './Inspector'
-import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_MIST, FLOWERS, REACH_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
+import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_MIST, FLOWERS, REACH_STOPS, THICKNESS_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
 import { drawWeatherPreview } from '../lib/weatherDraw'
 
 /**
@@ -163,8 +163,16 @@ export function WeatherSection() {
         </div>
         <ReachControl m={w.mist} set={setMist} commit={commit} />
         <div className="field">
-          <div className="lbl fx"><span>Density</span><span className="mono dim">{Math.round(w.mist.density * 100)}%</span></div>
-          <div className="range-row"><input type="range" min={5} max={100} value={Math.round(w.mist.density * 100)} aria-label="Mist density" onChange={e => setMist({ density: Number(e.target.value) / 100 })} onPointerUp={() => commit()} onKeyUp={() => commit()} /></div>
+          <div className="lbl fx"><span title="Thin and wispy with clear gaps, or thick and heavy with the gaps filled in">Thickness</span><span className="mono dim">{Math.round(w.mist.thickness * 100)}%</span></div>
+          <div className="seg wx-thick">
+            {THICKNESS_STOPS.map(s => <button key={s.name} className={Math.abs(w.mist.thickness - s.v) < 0.04 ? 'on' : ''} onClick={() => setMist({ thickness: s.v }, true)}>{s.name}</button>)}
+          </div>
+          <div className="range-row" style={{ marginTop: 8 }}><input type="range" min={0} max={100} value={Math.round(w.mist.thickness * 100)} aria-label="Mist thickness"
+            onChange={e => setMist({ thickness: Number(e.target.value) / 100 })} onPointerUp={() => commit()} onKeyUp={() => commit()} /></div>
+        </div>
+        <div className="field">
+          <div className="lbl fx"><span title="How see-through the whole mist is">Opacity</span><span className="mono dim">{Math.round(w.mist.density * 100)}%</span></div>
+          <div className="range-row"><input type="range" min={5} max={100} value={Math.round(w.mist.density * 100)} aria-label="Mist opacity" onChange={e => setMist({ density: Number(e.target.value) / 100 })} onPointerUp={() => commit()} onKeyUp={() => commit()} /></div>
         </div>
         <div className="field">
           <div className="lbl fx"><span>Drift</span><span className="mono dim">{w.mist.speed.toFixed(1)}×</span></div>

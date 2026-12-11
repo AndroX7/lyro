@@ -416,6 +416,8 @@ export interface Mist {
   reach: number
   /** 0..1 how soft its inner boundary is */
   feather: number
+  /** 0..1 thin and wispy (lots of clear gaps) → thick and heavy (the gaps fill in) */
+  thickness: number
   /** over the text too */
   front: boolean
 }

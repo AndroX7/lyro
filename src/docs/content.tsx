@@ -365,7 +365,7 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>🍂 Fall</b><span>Maple, oak, ginkgo and birch leaves tumbling in 3D. <i>Swirling gusts</i> sweep across and spin them round. Leaves: mixed, red maple or golden.</span></div>
         <div className="fix reveal"><b>🌸 Spring</b><span>Sakura, daisies, plumeria and violets drifting down with loose petals; a <i>blooming garden</i> opens flowers along the bottom edge. Opacity to keep it subtle.</span></div>
         <div className="fix reveal"><b>☀ Summer</b><span>A sun just above the top (left, centre or right) with slowly turning light rays, thin white clouds drifting along the top, and floating warm glints.</span></div>
-        <div className="fix reveal"><b>🌫 Mist</b><span>Smoky fog curling along the edges, the ground, or everywhere, in a three-colour gradient (presets: Mystic, Dawn, Forest, Smoke, Ember). Density, drift, and whether it covers your text.</span></div>
+        <div className="fix reveal"><b>🌫 Mist</b><span>Smoky fog curling along the edges, the ground, or everywhere, in a three-colour gradient (presets: Mystic, Dawn, Forest, Smoke, Ember). How far in it reaches, its <i>thickness</i> (thin and wispy → thick and heavy), opacity, drift, and whether it covers your text.</span></div>
         <div className="fix reveal"><b>🌌 Aurora wave</b><span>Glossy ribbons of light flowing along the bottom, layered in depth with shining crests. Colours (presets: Magenta, Northern, Ocean, Sunset, Ice), height (Low / Mid / High), shape (rising at the sides, even, or in the centre), flow, shine, soft edge and intensity.</span></div>
       </div>
       <ul className="ticks">

@@ -217,7 +217,7 @@ precision highp float;
 varying vec2 v_uv;
 uniform vec2 u_res;
 uniform float u_t, u_loop;
-uniform float u_mist, u_density, u_cover, u_mspeed, u_reach, u_feather;
+uniform float u_mist, u_density, u_cover, u_mspeed, u_reach, u_feather, u_thick;
 uniform vec3 u_c1, u_c2, u_c3;
 uniform float u_sky, u_sunX, u_rays, u_clouds, u_haze, u_skyA, u_wind;
 const float TAU = 6.28318530718;
@@ -310,10 +310,15 @@ void main() {
       mask = 0.85 * smoothstep(hole - soft, hole + soft * 0.35, dc);
     }
     // a soft body, plus thin bright tendrils (ridged noise along the warped flow) like curling smoke
-    float body = smoothstep(0.3, 0.78, f);
+    // thickness: thin = only the densest swirls show (wispy, lots of clear gaps); thick = the gaps fill in
+    float tk = u_thick - 0.4;
+    float body = smoothstep(0.3 - 0.32 * tk, 0.78 - 0.4 * tk, f);
     float rid = 1.0 - abs(2.0 * fbm3(vec3(p * 2.3 + vec2(w2, w1) * 2.2 - o1 * 0.7, 6.1)) - 1.0);
     float wisp = pow(smoothstep(0.35, 1.0, rid), 2.2) * smoothstep(0.25, 0.6, f + 0.15);
-    float a = clamp(body * 0.75 + wisp * 0.6, 0.0, 1.0) * mask * min(1.0, u_density * 1.35);
+    float a = clamp(body * 0.75 + wisp * 0.6, 0.0, 1.0);
+    // and the inside gets heavier (thin keeps it airy)
+    a = 1.0 - pow(1.0 - a, max(0.35, 1.0 + 2.2 * tk));
+    a *= mask * min(1.0, u_density * 1.35);
     // colours: a gradient up the screen, shifted by the swirls; the tendrils glow towards the light colour
     float g = clamp(1.0 - uv.y + (w2 - 0.5) * 0.8, 0.0, 1.0);
     vec3 col = g < 0.5 ? mix(u_c1, u_c2, g * 2.0) : mix(u_c2, u_c3, (g - 0.5) * 2.0);
@@ -573,6 +578,7 @@ export class WeatherEngine {
       gl.uniform1f(P.u.u_mspeed, m.speed)
       gl.uniform1f(P.u.u_reach, m.reach)
       gl.uniform1f(P.u.u_feather, m.feather)
+      gl.uniform1f(P.u.u_thick, m.thickness)
       gl.uniform3f(P.u.u_c1, ...rgb(m.c1))
       gl.uniform3f(P.u.u_c2, ...rgb(m.c2))
       gl.uniform3f(P.u.u_c3, ...rgb(m.c3))
