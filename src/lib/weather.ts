@@ -1,0 +1,125 @@
+import type { Doc, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Weather, WeatherLayer } from '../types'
+
+/**
+ * Weather effects: one season at a time (winter, fall, spring, summer) plus mist, over the overlay.
+ * This file is the model (defaults, normalising, older snow settings) and the timing of the events
+ * (storms, gusts); the drawing is WebGL in weatherGl.ts.
+ *
+ * Everything repeats exactly every WEATHER_LOOP seconds, so GIF / MP4 exports loop seamlessly and the
+ * editor, exports and OBS show the same frame for the same clock.
+ */
+
+export const WEATHER_LOOP = 16
+
+export const SEASONS: { id: Season; name: string; icon: string; note: string }[] = [
+  { id: 'winter', name: 'Winter', icon: '❄', note: 'Snow, with a storm now and then' },
+  { id: 'fall', name: 'Fall', icon: '🍂', note: 'Autumn leaves in swirling gusts' },
+  { id: 'spring', name: 'Spring', icon: '🌸', note: 'Blossoms drifting and blooming' },
+  { id: 'summer', name: 'Summer', icon: '☀', note: 'Sunshine, light rays and thin clouds' },
+]
+
+export const FLOWERS: { id: FlowerKind; name: string }[] = [
+  { id: 'sakura', name: 'Sakura' }, { id: 'daisy', name: 'Daisy' }, { id: 'plumeria', name: 'Plumeria' }, { id: 'lavender', name: 'Violet' },
+]
+
+export const DEFAULT_MIST: Mist = { on: false, c1: '#3a7bff', c2: '#7a4dff', c3: '#c6e6ff', density: 0.6, cover: 'edges', speed: 1, front: false }
+
+/** per season: the settings that suit it best */
+const SEASON_DEFAULTS: Record<Season, Partial<Weather>> = {
+  winter: { amount: 0.55, size: 1, speed: 1, wind: 0.15, opacity: 1 },
+  fall: { amount: 0.5, size: 1, speed: 1, wind: 0.25, opacity: 1 },
+  spring: { amount: 0.5, size: 1, speed: 1, wind: 0.1, opacity: 0.9 },
+  summer: { amount: 0.6, size: 1, speed: 1, wind: 0.05, opacity: 1 },
+}
+
+export function defaultWeather(season: Season | null = 'winter'): Weather {
+  return {
+    season, amount: 0.5, size: 1, speed: 1, wind: 0.15, opacity: 1, layer: 'depth',
+    storms: true, gusts: true, leaves: 'mixed', flowers: ['sakura', 'daisy', 'plumeria', 'lavender'], garden: true,
+    sun: 'left', rays: true, clouds: true, motes: true,
+    mist: { ...DEFAULT_MIST },
+    ...(season ? SEASON_DEFAULTS[season] : {}),
+  }
+}
+
+/** Switch season, taking its preferred amount / wind / opacity but keeping everything else. */
+export const withSeason = (w: Weather, season: Season | null): Weather => ({ ...w, ...(season ? SEASON_DEFAULTS[season] : {}), season })
+
+export const hasWeather = (doc: Doc) => !!doc.weather && (!!doc.weather.season || doc.weather.mist.on)
+
+const num = (v: unknown, d: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d)
+const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d)
+const color = (v: unknown, d: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : d)
+const oneOf = <T extends string>(v: unknown, opts: readonly T[], d: T): T => (opts.includes(v as T) ? (v as T) : d)
+
+/** Coerce untrusted weather settings; older projects' `snow` becomes winter. */
+export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
+  if (!raw || typeof raw !== 'object') {
+    if (!snow || typeof snow !== 'object') return null
+    const s = snow as Record<string, unknown>
+    if (num(s.amount, 0.5, 0, 1) <= 0) return null
+    // the old snow, as winter (no storms, so it looks the way it did)
+    return {
+      ...defaultWeather('winter'), amount: num(s.amount, 0.5, 0, 1), size: num(s.size, 1, 0.3, 3), speed: num(s.speed, 1, 0.2, 3),
+      wind: num(s.wind, 0.15, -1, 1), layer: s.front === false ? 'behind' : 'front', storms: false,
+    }
+  }
+  const r = raw as Record<string, unknown>
+  const d = defaultWeather(null)
+  const m = (r.mist && typeof r.mist === 'object' ? r.mist : {}) as Record<string, unknown>
+  const flowers = Array.isArray(r.flowers) ? r.flowers.filter((f): f is FlowerKind => FLOWERS.some(x => x.id === f)) : d.flowers
+  return {
+    season: r.season == null ? null : oneOf<Season>(r.season, ['winter', 'fall', 'spring', 'summer'], 'winter'),
+    amount: num(r.amount, 0.5, 0, 1), size: num(r.size, 1, 0.3, 3), speed: num(r.speed, 1, 0.2, 3), wind: num(r.wind, 0.15, -1, 1),
+    opacity: num(r.opacity, 1, 0.05, 1),
+    layer: oneOf<WeatherLayer>(r.layer, ['behind', 'depth', 'front'], 'depth'),
+    storms: bool(r.storms, d.storms), gusts: bool(r.gusts, d.gusts),
+    leaves: oneOf<LeafPalette>(r.leaves, ['mixed', 'red', 'gold'], d.leaves),
+    flowers: flowers.length ? [...new Set(flowers)] : d.flowers,
+    garden: bool(r.garden, d.garden),
+    sun: oneOf<SunSide>(r.sun, ['left', 'center', 'right'], d.sun),
+    rays: bool(r.rays, d.rays), clouds: bool(r.clouds, d.clouds), motes: bool(r.motes, d.motes),
+    mist: {
+      on: bool(m.on, false), c1: color(m.c1, DEFAULT_MIST.c1), c2: color(m.c2, DEFAULT_MIST.c2), c3: color(m.c3, DEFAULT_MIST.c3),
+      density: num(m.density, DEFAULT_MIST.density, 0.05, 1), cover: oneOf<MistCover>(m.cover, ['edges', 'bottom', 'full'], DEFAULT_MIST.cover),
+      speed: num(m.speed, 1, 0.2, 3), front: bool(m.front, false),
+    },
+  }
+}
+
+/* ---------- timing of the events (pure functions of the clock, periodic over the loop) ---------- */
+
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+/** 0 → 1 → 0 between a and d (up over a..b, down over c..d) */
+const bump = (x: number, a: number, b: number, c: number, d: number) => smooth(a, b, x) * (1 - smooth(c, d, x))
+
+/** where in the loop the clock is, 0..1 */
+export const loopPhase = (clock: number) => (((clock / WEATHER_LOOP) % 1) + 1) % 1
+
+/** winter: how strong the snowstorm is now (one per loop, about four seconds) */
+export const stormAt = (w: Weather, clock: number) => (w.season === 'winter' && w.storms ? bump(loopPhase(clock), 0.48, 0.58, 0.74, 0.86) : 0)
+
+/** the wind right now: the setting, turning gently (and hard in a storm), always back where it started after a loop */
+export function windAt(w: Weather, clock: number) {
+  const th = loopPhase(clock) * Math.PI * 2
+  const turn = w.season === 'winter' && w.storms ? 0.35 * Math.sin(th) + 0.18 * Math.sin(2 * th + 1.3) : 0.12 * Math.sin(th + 0.7)
+  return w.wind + turn + stormAt(w, clock) * (w.wind >= 0 ? 0.9 : -0.9)
+}
+
+export interface Gust { x: number; y: number; r: number; a: number }
+
+/**
+ * fall: two swirling gusts per loop, crossing the screen in opposite directions at different heights.
+ * Leaves near a gust's centre are turned around it by angle `a` (radians), so they loop and spiral.
+ */
+export function gustsAt(w: Weather, clock: number, W: number, H: number): [Gust, Gust] {
+  const tl = loopPhase(clock)
+  const on = w.season === 'fall' && w.gusts ? 1 : 0
+  const g = (a: number, b: number, fromLeft: boolean, y: number, turn: number): Gust => {
+    const k = bump(tl, a, a + 0.06, b - 0.06, b) * on
+    const s = smooth(a, b, tl)
+    const x = fromLeft ? -0.15 * W + s * 1.3 * W : 1.15 * W - s * 1.3 * W
+    return { x, y: y * H + Math.sin(s * Math.PI * 2) * 0.06 * H, r: 0.3 * H, a: turn * k * (0.6 + 0.6 * Math.min(1, Math.abs(w.wind) + 0.4)) }
+  }
+  return [g(0.12, 0.42, true, 0.42, 2.9), g(0.58, 0.9, false, 0.62, -2.6)]
+}

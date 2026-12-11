@@ -756,3 +756,30 @@ button.gname{justify-content:center}
 .tb-col .lbtn,.tb-width .lbtn,.tb-row-act .lbtn,.bk-logo .lbtn{opacity:1}
 .sb-meta .lbtn{opacity:.55}
 .sb-tile:hover .sb-meta .lbtn,.sb-meta .lbtn:focus-visible,.sb-meta .lbtn[aria-expanded="true"]{opacity:1}
+
+/* ---------- weather ---------- */
+.wx-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+.wx-card{position:relative;display:block;padding:0;border-radius:10px;overflow:hidden;border:1px solid var(--line-2);background:#0c0f17;transition:border-color .15s,transform .12s,box-shadow .15s}
+.wx-card canvas{display:block;width:100%;aspect-ratio:260/150;height:auto}
+.wx-card.wide{grid-column:1/-1}
+.wx-card.wide canvas{aspect-ratio:540/120}
+.wx-card:hover{border-color:var(--faint);transform:translateY(-1px)}
+.wx-card:active{transform:scale(.98)}
+.wx-card.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft),0 8px 24px rgba(255,107,61,.18)}
+.wx-label{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:6px;padding:14px 8px 6px;font-size:12px;font-weight:700;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.65));text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.wx-label i{font-style:normal;font-size:13px}
+.wx-label em{font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 5px;border-radius:4px;background:rgba(255,255,255,.18)}
+.wx-on{margin-left:auto;font:800 9px/1 var(--mono);letter-spacing:.06em;padding:3px 5px;border-radius:4px;background:var(--accent);color:var(--accent-ink);text-shadow:none}
+.wx-head{display:flex;align-items:center;gap:7px;margin:14px 0 10px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;font-weight:700}
+.wx-wind{gap:8px}.wx-wind span{color:var(--faint);font-size:12px}
+.wx-chips{display:flex;flex-wrap:wrap;gap:5px}
+.wx-toggles{display:flex;flex-direction:column;gap:9px;margin-bottom:10px}
+.wx-presets{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:10px}
+.wx-preset{display:flex;flex-direction:column;align-items:center;gap:4px;padding:5px 2px;border-radius:8px;border:1px solid var(--line-2);background:var(--panel-2);font-size:10.5px;font-weight:600;color:var(--muted)}
+.wx-preset i{display:block;width:100%;height:12px;border-radius:4px}
+.wx-preset:hover{color:var(--text);border-color:var(--faint)}
+.wx-preset.on{border-color:var(--accent);color:var(--text)}
+.wx-gradient{height:10px;border-radius:5px;margin-bottom:6px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.wx-swatches{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.wx-swatches .swatch .hex{font-size:10px}
+.wx .lbl.fx .dim{font-size:11px}

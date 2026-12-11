@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import type { CustomFont, Doc, SlideRole, TransitionPreset } from '../types'
-import { normalizeSnow } from './snow'
+import { normalizeWeather } from './weather'
 import { layerAssetIds, layerFonts, normalizeGroupFx, normalizeKey, normalizeLayer, tidyGroups } from './layers'
 import { DEFAULT_TRANSITION, normalizePresets, tfileType } from './transitions'
 
@@ -167,7 +167,8 @@ export function normalizeDoc(raw: unknown): Doc {
     groups,
     bgKey: normalizeKey(r.bgKey),
     groupFx,
-    snow: normalizeSnow(r.snow),
+    // older projects' snow becomes winter weather
+    weather: normalizeWeather(r.weather, r.snow),
   })
 }
 

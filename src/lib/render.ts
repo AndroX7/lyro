@@ -4,7 +4,8 @@ import { applyKey } from './chroma'
 import { animState, groupFrames, type AnimState } from './anim'
 import { assetFrame } from './media'
 import { drawTextFx, hasFx, type Sprite } from './textfx'
-import { drawSnow } from './snow'
+import { drawWeather } from './weatherDraw'
+import { hasWeather } from './weather'
 import { realBoldWeight } from './fontList'
 import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, marksAnimating, skullSpots } from './marks'
@@ -530,8 +531,9 @@ export function drawScene(
   const groups = groupFrames(doc, opts.t, opts.groupT)
   const clock = opts.clock ?? performance.now() / 1000
   // snow falls either just over the background, or over everything (after the layers, below)
-  const snow = doc.snow && doc.snow.amount > 0 ? doc.snow : null
-  if (snow && !snow.front) drawSnow(ctx, W, H, snow, clock)
+  // weather: the back pass under the layers (mist, the summer sky, far particles), the front pass over them
+  const weather = hasWeather(doc) ? doc.weather! : null
+  if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'back')
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue
@@ -588,7 +590,7 @@ export function drawScene(
     const still = !a && !gf?.state && !fx && !marq && !claws && !asset?.media && !hasImageFx(l)
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
   }
-  if (snow?.front) drawSnow(ctx, W, H, snow, clock)
+  if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'front')
   // skulls on eliminated layers / groups: in front of everything (skipped outright when nothing is marked)
   if (docHasMarks(doc) || marksAnimating()) {
     for (const s of skullSpots(doc)) {

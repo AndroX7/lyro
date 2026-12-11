@@ -14,7 +14,7 @@ import { clearAutosave, readAutosave, writeAutosave } from './persist'
 import { SAMPLE_LAYERS, sampleOverlay } from './sample'
 import { MEDIA_ACCEPT, MEDIA_TYPES, loadAsset, movingAssets } from './media'
 import { hasEndlessLoops } from './loops'
-import { DEFAULT_SNOW } from './snow'
+import { defaultWeather } from './weather'
 import { probeMedia, shouldOffer } from './reduce'
 
 export const PROJECT_ACCEPT = `${PROJECT_EXT},.zip,.json,application/json,application/zip`
@@ -213,7 +213,7 @@ export async function openProject(file: Blob) {
       const tpl = p.deck.slides[0].doc
       const doc = s.bg ? { ...tpl, width: s.doc.width, height: s.doc.height } : tpl
       // keep the image elements and frames already in this project
-      useStore.setState({ doc: tidyGroups({ ...doc, name: s.doc.name, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups, bgKey: s.doc.bgKey, groupFx: s.doc.groupFx, snow: s.doc.snow }), sel: [], editing: null })
+      useStore.setState({ doc: tidyGroups({ ...doc, name: s.doc.name, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups, bgKey: s.doc.bgKey, groupFx: s.doc.groupFx, weather: s.doc.weather }), sel: [], editing: null })
       s.commit()
       return toast(`Loaded ${doc.layers.length} text layers from the template.`)
     }
@@ -421,13 +421,13 @@ export function startAutosave() {
   })
 }
 
-/** File → Snow: turns snow on (or keeps it) and shows its settings in the Canvas panel. */
-export function openSnowSettings() {
+/** File → Weather effects: shows the weather settings in the Canvas panel (winter to start with, if none yet). */
+export function openWeatherSettings() {
   const s = useStore.getState()
   if (!s.bg) return
-  const had = !!s.doc.snow
-  useStore.setState(st => ({ doc: { ...st.doc, snow: st.doc.snow ?? { ...DEFAULT_SNOW } }, sel: [], editing: null, tool: 'select' }))
-  if (!had) { useStore.getState().commit(); toast('Snow is on. Fine-tune it in the Canvas panel on the right.') }
+  const had = !!s.doc.weather
+  useStore.setState(st => ({ doc: { ...st.doc, weather: st.doc.weather ?? defaultWeather('winter') }, sel: [], editing: null, tool: 'select' }))
+  if (!had) { useStore.getState().commit(); toast('Winter is on. Pick another season or add mist in the Canvas panel on the right.') }
 }
 
 /**

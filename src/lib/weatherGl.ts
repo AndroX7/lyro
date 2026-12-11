@@ -1,0 +1,603 @@
+import type { Weather } from '../types'
+import { WEATHER_LOOP, gustsAt, stormAt, windAt } from './weather'
+import { weatherAtlas } from './weatherAtlas'
+
+/**
+ * The weather effects, drawn with WebGL.
+ *
+ * Particles (snow, leaves, flowers, light motes) are quads whose every property — where they are,
+ * how they tumble in 3D, how they fade — is computed in the vertex shader from the clock and a few
+ * random numbers fixed per particle. The CPU uploads a dozen uniforms per frame and issues one draw
+ * call, however many particles there are; nothing is simulated, so the same clock gives the same
+ * frame (editor, OBS, exports) and the loop is seamless.
+ *
+ * The atmosphere (mist, the summer sun / rays / clouds, the snowstorm haze) is a full-screen noise
+ * shader rendered at half resolution into a texture and stretched up (it is soft anyway), which
+ * quarters its cost.
+ *
+ * Each overlay frame draws up to two passes: "back" (under the text and elements) and "front" (over
+ * them); depth mode sends far particles to the back pass and near ones to the front, for a sense of 3D.
+ */
+
+const MAX = 2600
+/** particles per season at 1080p with amount = 1 */
+const BASE: Record<string, number> = { winter: 1100, fall: 150, spring: 170, summer: 110 }
+/** depth from which a particle counts as near (front pass in depth mode) */
+const NEAR = 0.58
+
+const PARTICLE_VS = `
+precision highp float;
+attribute vec4 a_seed;
+attribute vec3 a_corner; // corner xy (-1..1), particle index
+uniform vec2 u_res;
+uniform float u_unit, u_t, u_loop, u_count, u_size, u_speed, u_wind, u_opacity, u_storm;
+uniform int u_season;
+uniform vec2 u_depth;
+uniform vec4 u_gustA, u_gustB;
+uniform vec4 u_flowers;
+uniform float u_garden, u_palette, u_motes;
+varying vec2 v_uv;
+varying float v_alpha;
+varying vec3 v_tint;
+
+const float TAU = 6.28318530718;
+
+vec2 cellUv(float c, vec2 q) {
+  float cx = mod(c, 4.0), cy = floor(c / 4.0);
+  return (vec2(cx, cy) + q) * 0.25;
+}
+mat3 rotX(float a) { float s = sin(a), c = cos(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
+mat3 rotY(float a) { float s = sin(a), c = cos(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
+mat3 rotZ(float a) { float s = sin(a), c = cos(a); return mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0); }
+vec2 swirl(vec2 p, vec4 g) {
+  if (g.w == 0.0) return p;
+  vec2 r = p - g.xy;
+  float a = g.w * exp(-dot(r, r) / (g.z * g.z));
+  float s = sin(a), c = cos(a);
+  return g.xy + vec2(c * r.x - s * r.y, s * r.x + c * r.y);
+}
+float wrapX(float x, float m) { float span = u_res.x + 2.0 * m; return mod(x, span) - m; }
+
+void main() {
+  vec2 corner = a_corner.xy;
+  float idx = a_corner.z;
+  float d = a_seed.x;
+  v_tint = vec3(1.0);
+  v_alpha = 0.0;
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (idx >= u_count || d < u_depth.x || d >= u_depth.y) return;
+  float tl = u_t / u_loop;
+  vec2 pos;
+  vec2 off;
+  float cell;
+  float alpha;
+
+  if (u_season == 0) {
+    // ---- winter: flakes; some only fall during a storm, when everything streaks with the wind
+    bool stormOnly = a_seed.w > 0.74;
+    float m = 60.0 * u_unit * u_size;
+    float fallH = u_res.y + 2.0 * m;
+    float falls = max(1.0, floor(u_speed * (0.8 + 2.2 * d) * u_loop / 8.0 + 0.5));
+    float ph = fract(tl * falls + a_seed.y);
+    float sway = sin(TAU * (ph * (1.0 + floor(a_seed.z * 3.0)) + a_seed.w)) * (6.0 + 18.0 * d) * u_unit;
+    float drift = u_wind * ph * fallH * (0.45 + 0.6 * d);
+    pos = vec2(wrapX(a_seed.z * (u_res.x + 2.0 * m) + sway + drift, m), -m + ph * fallH);
+    float r = (2.0 + 7.5 * pow(d, 1.6)) * u_size * u_unit;
+    bool big = d > 0.9 && r > 5.0 * u_unit;
+    cell = big ? (a_seed.y > 0.5 ? 1.0 : 2.0) : (a_seed.z > 0.6 ? 3.0 : 0.0);
+    float k = big ? r * 2.6 : r * 2.0;
+    // a storm stretches flakes along their way (motion blur)
+    vec2 vel = normalize(vec2(u_wind * (0.45 + 0.6 * d) * 1.0, 1.0));
+    float stretch = 1.0 + u_storm * (1.5 + 2.5 * d) * (big ? 0.3 : 1.0);
+    float spin = big ? TAU * (tl * floor(1.0 + a_seed.w * 3.0) + a_seed.z) : 0.0;
+    vec2 c = (rotZ(spin) * vec3(corner, 0.0)).xy;
+    vec2 side = vec2(-vel.y, vel.x);
+    off = (side * c.x + vel * c.y * stretch) * k * 0.5;
+    alpha = (0.35 + 0.6 * d) * (stormOnly ? u_storm : 1.0);
+  } else if (u_season == 1) {
+    // ---- fall: leaves fluttering down, tumbling in 3D, swirled by gusts
+    float m = 120.0 * u_unit * u_size;
+    float fallH = u_res.y + 2.0 * m;
+    float falls = max(1.0, floor(u_speed * (0.5 + 0.9 * d) * u_loop / 10.0 + 0.5));
+    float ph = fract(tl * falls + a_seed.y);
+    float sway = sin(TAU * (ph * (2.0 + floor(a_seed.z * 3.0)) + a_seed.w)) * (30.0 + 60.0 * d) * u_unit * u_size;
+    float drift = u_wind * ph * fallH * 0.5;
+    pos = vec2(wrapX(a_seed.z * (u_res.x + 2.0 * m) + sway + drift, m), -m + ph * fallH);
+    pos = swirl(swirl(pos, u_gustA), u_gustB);
+    float size = (20.0 + 34.0 * d) * u_unit * u_size;
+    float n = floor(a_seed.w * 4.0);
+    // palettes: mixed = all four; red = maple / oak; gold = ginkgo / birch
+    cell = u_palette == 1.0 ? 4.0 + mod(n, 2.0) : u_palette == 2.0 ? 6.0 + mod(n, 2.0) : 4.0 + n;
+    float spins = floor(1.0 + a_seed.z * 2.0);
+    // spin freely in the picture plane, rock back and forth in depth (never fully edge-on: no 'sticks')
+    mat3 R = rotZ(TAU * (ph * spins + a_seed.y))
+      * rotY(sin(TAU * (ph * (1.0 + floor(a_seed.w * 2.0)) + a_seed.z)) * 1.05)
+      * rotX(sin(TAU * (ph * 2.0 + a_seed.w)) * 0.95);
+    vec3 c3 = R * vec3(corner * size, 0.0);
+    float persp = 900.0 / (900.0 - c3.z);
+    off = c3.xy * persp;
+    vec3 nrm = R * vec3(0.0, 0.0, 1.0);
+    // light from the front: a leaf edge-on darkens, its back side is a little duller
+    float shade = (0.5 + 0.5 * abs(nrm.z)) * (nrm.z < 0.0 ? 0.82 : 1.0);
+    vec3 warm = u_palette == 1.0 ? vec3(1.08, 0.88, 0.82) : u_palette == 2.0 ? vec3(1.05, 1.02, 0.8) : vec3(1.0);
+    v_tint = shade * mix(vec3(1.0), warm * (0.88 + 0.24 * a_seed.y), 0.8);
+    alpha = 0.78 + 0.22 * d;
+  } else if (u_season == 2) {
+    // ---- spring: blossoms and petals drifting; a garden blooming along the bottom edge
+    float kinds = u_flowers.x + u_flowers.y + u_flowers.z + u_flowers.w;
+    float pick = floor(a_seed.y * max(kinds, 1.0));
+    float k = 0.0;
+    float acc = 0.0;
+    for (int i = 0; i < 4; i++) {
+      float on = i == 0 ? u_flowers.x : i == 1 ? u_flowers.y : i == 2 ? u_flowers.z : u_flowers.w;
+      if (on > 0.5) { if (acc == pick) k = float(i); acc += 1.0; }
+    }
+    bool garden = u_garden > 0.5 && a_seed.w < 0.16;
+    if (garden) {
+      // grows open (with a small overshoot), sways, closes, then blooms again elsewhere
+      float cycles = max(1.0, floor(u_loop / (5.0 + 4.0 * d)));
+      float life = fract(tl * cycles + a_seed.y);
+      float gen = floor(tl * cycles + a_seed.y);
+      float x = fract(a_seed.z + gen * 0.618034) * u_res.x;
+      float grow = smoothstep(0.0, 0.16, life);
+      float pop = grow + sin(clamp(life / 0.16, 0.0, 1.0) * 3.14159) * 0.18;
+      float scale = pop * (1.0 - smoothstep(0.82, 1.0, life));
+      float size = (24.0 + 28.0 * d) * u_unit * u_size;
+      pos = vec2(x, u_res.y - (8.0 + 70.0 * a_seed.x * a_seed.x) * u_unit);
+      float tilt = sin(TAU * (tl * cycles * 2.0 + a_seed.z)) * 0.18 + (1.0 - grow) * 1.4;
+      off = (rotZ(tilt) * vec3(corner * size * scale, 0.0)).xy;
+      cell = 8.0 + k;
+      alpha = scale > 0.001 ? 1.0 : 0.0;
+    } else {
+      float m = 90.0 * u_unit * u_size;
+      float fallH = u_res.y + 2.0 * m;
+      float falls = max(1.0, floor(u_speed * (0.35 + 0.6 * d) * u_loop / 10.0 + 0.5));
+      float ph = fract(tl * falls + a_seed.y);
+      float sway = sin(TAU * (ph * (1.0 + floor(a_seed.z * 2.0)) + a_seed.w)) * (40.0 + 50.0 * d) * u_unit * u_size;
+      float drift = u_wind * ph * fallH * 0.45;
+      pos = vec2(wrapX(a_seed.z * (u_res.x + 2.0 * m) + sway + drift, m), -m + ph * fallH);
+      // loose petals for sakura and daisy, whole small flowers otherwise
+      bool petal = a_seed.z > 0.45 && k < 2.0;
+      cell = petal ? 12.0 + k : 8.0 + k;
+      float size = (petal ? 10.0 + 10.0 * d : 15.0 + 17.0 * d) * u_unit * u_size;
+      mat3 R = rotZ(TAU * (ph + a_seed.y))
+        * rotY(sin(TAU * (ph * (1.0 + floor(a_seed.w * 2.0)) + a_seed.z)) * 0.9)
+        * rotX(sin(TAU * (ph * 1.5 + a_seed.w)) * 0.8);
+      vec3 c3 = R * vec3(corner * size, 0.0);
+      off = c3.xy * (900.0 / (900.0 - c3.z));
+      vec3 nrm = R * vec3(0.0, 0.0, 1.0);
+      v_tint = vec3(0.72 + 0.28 * abs(nrm.z));
+      alpha = 0.8 + 0.2 * d;
+    }
+  } else {
+    // ---- summer: warm light motes rising slowly, a few twinkling
+    if (u_motes < 0.5) return;
+    float m = 40.0 * u_unit * u_size;
+    float riseH = u_res.y + 2.0 * m;
+    float rises = max(1.0, floor(u_speed * (0.3 + 0.5 * d) * u_loop / 12.0 + 0.5));
+    float ph = fract(tl * rises + a_seed.y);
+    float sway = sin(TAU * (ph * 2.0 + a_seed.w)) * 40.0 * u_unit;
+    pos = vec2(wrapX(a_seed.z * (u_res.x + 2.0 * m) + sway + u_wind * ph * riseH * 0.3, m), u_res.y + m - ph * riseH);
+    // small warm glints and some twinkling sparkles (soft discs read as smudges on a see-through overlay)
+    bool spark = a_seed.w > 0.86;
+    bool disc = false;
+    cell = spark ? 15.0 : disc ? 14.0 : 3.0;
+    float size = (spark ? 10.0 + 14.0 * d : disc ? 14.0 + 16.0 * d : 3.0 + 6.0 * d) * u_unit * u_size;
+    v_tint = spark || disc ? vec3(1.0) : vec3(1.0, 0.93, 0.72);
+    float tw = spark ? 0.35 + 0.65 * pow(0.5 + 0.5 * sin(TAU * (tl * 6.0 * rises + a_seed.y * 7.0)), 3.0) : 1.0;
+    off = (rotZ(spark ? TAU * tl * 2.0 : 0.0) * vec3(corner * size, 0.0)).xy;
+    // motes fade in from the bottom and out near the top
+    alpha = (disc ? 0.45 : 0.55 + 0.45 * d) * tw * smoothstep(0.0, 0.15, ph) * (1.0 - smoothstep(0.75, 1.0, ph));
+  }
+  v_alpha = alpha * u_opacity;
+  v_uv = cellUv(cell, corner * vec2(0.5, -0.5) + 0.5);
+  vec2 px = pos + off;
+  gl_Position = vec4(px.x / u_res.x * 2.0 - 1.0, 1.0 - px.y / u_res.y * 2.0, 0.0, 1.0);
+}`
+
+const PARTICLE_FS = `
+precision mediump float;
+uniform sampler2D u_atlas;
+varying vec2 v_uv;
+varying float v_alpha;
+varying vec3 v_tint;
+void main() {
+  vec4 c = texture2D(u_atlas, v_uv);
+  gl_FragColor = vec4(c.rgb * v_tint, c.a) * v_alpha;
+}`
+
+const QUAD_VS = `
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`
+
+/** mist, the summer sky and the storm haze (premultiplied output) */
+const ATMOS_FS = `
+precision highp float;
+varying vec2 v_uv;
+uniform vec2 u_res;
+uniform float u_t, u_loop;
+uniform float u_mist, u_density, u_cover, u_mspeed;
+uniform vec3 u_c1, u_c2, u_c3;
+uniform float u_sky, u_sunX, u_rays, u_clouds, u_haze, u_skyA, u_wind;
+const float TAU = 6.28318530718;
+
+float h3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+float n3(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * n3(p); p = p * 2.03 + vec3(1.7, 9.2, 4.1); a *= 0.5; } return s; }
+float fbm3(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * n3(p); p = p * 2.07 + vec3(5.1, 1.3, 7.7); a *= 0.5; } return s; }
+
+void main() {
+  vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y); // 0,0 top left
+  float ar = u_res.x / u_res.y;
+  float th = TAU * fract(u_t / u_loop);
+  vec4 outc = vec4(0.0);
+
+  if (u_sky > 0.5) {
+    // the sun just above the top edge, its glow, slowly turning rays and a few lens ghosts
+    vec2 sun = vec2(u_sunX, -0.08);
+    vec2 d = (uv - sun) * vec2(ar, 1.0);
+    float r = length(d);
+    vec3 warm = vec3(1.0, 0.9, 0.68);
+    float glow = exp(-r * 2.6) * 0.75 + exp(-r * 9.0) * 0.6;
+    float a = atan(d.y, d.x);
+    float rays = 0.0;
+    if (u_rays > 0.5) {
+      rays = pow(0.5 + 0.5 * sin(a * 13.0 + sin(a * 4.0 + th) * 1.6 + th), 6.0) * 0.55 + pow(0.5 + 0.5 * sin(a * 7.0 - th * 2.0 + 1.3), 8.0) * 0.4;
+      rays *= smoothstep(1.6, 0.05, r) * (0.75 + 0.25 * sin(th * 3.0 + a * 2.0));
+    }
+    vec3 col = warm * (glow + rays * 0.5);
+    float al = clamp(glow * 0.85 + rays * 0.32, 0.0, 1.0);
+    // a warm wash near the top
+    float wash = (1.0 - smoothstep(0.0, 0.55, uv.y)) * 0.12;
+    col += vec3(1.0, 0.84, 0.55) * wash;
+    al = max(al, wash);
+    // lens ghosts on the line from the sun through the centre
+    for (int i = 1; i <= 3; i++) {
+      float k = float(i) * 0.34;
+      vec2 gpos = mix(sun, vec2(0.5, 0.55), k);
+      float gd = length((uv - gpos) * vec2(ar, 1.0));
+      float ring = smoothstep(0.05 + 0.02 * float(i), 0.0, gd) * (0.08 + 0.03 * float(i));
+      col += vec3(0.8, 0.95, 1.0) * ring;
+      al = max(al, ring);
+    }
+    outc = vec4(col * al, al) * u_skyA;
+    // thin white clouds drifting along the top (wrapped around a cylinder so they loop seamlessly)
+    if (u_clouds > 0.5 && uv.y < 0.42) {
+      float ang = TAU * (uv.x * 0.5 + fract(u_t / u_loop) * (u_wind >= 0.0 ? 1.0 : -1.0));
+      vec3 q = vec3(cos(ang) * 1.6, sin(ang) * 1.6, uv.y * 5.5);
+      float n = fbm(q * 1.3 + vec3(0.0, 0.0, th * 0.05));
+      float c = smoothstep(0.42, 0.7, n) * (1.0 - smoothstep(0.1, 0.38, uv.y)) * 0.95 * u_skyA;
+      vec3 cc = mix(vec3(0.93, 0.96, 1.0), vec3(1.0), smoothstep(0.45, 0.75, n));
+      outc = vec4(cc * c, c) + outc * (1.0 - c);
+    }
+  }
+
+  if (u_mist > 0.5) {
+    // drifting, swirling fog: domain-warped noise moving round a circle in noise space (so it loops)
+    vec2 p = uv * vec2(ar, 1.0) * 1.6;
+    vec2 o1 = vec2(cos(th), sin(th)) * 0.6 * u_mspeed;
+    vec2 o2 = vec2(cos(2.0 * th + 1.0), sin(th * 2.0)) * 0.35 * u_mspeed;
+    float w1 = fbm3(vec3(p + o1, 1.7));
+    float w2 = fbm3(vec3(p + o2 + 5.2, 3.1));
+    float f = fbm(vec3(p * 1.2 + vec2(w1, w2) * 1.6 + o2, 4.3));
+    float mask;
+    if (u_cover < 0.5) {
+      // edges: thick at the sides and bottom corners, clear in the middle, with wisps reaching in
+      float side = 1.0 - smoothstep(0.0, 0.3 + 0.18 * w1, min(uv.x, 1.0 - uv.x));
+      float bottom = smoothstep(0.5 - 0.2 * w2, 1.0, uv.y);
+      float corner = smoothstep(0.55, 1.0, uv.y) * (1.0 - smoothstep(0.0, 0.45, min(uv.x, 1.0 - uv.x)));
+      mask = clamp(side + bottom * 0.7 + corner * 0.5, 0.0, 1.0);
+    } else if (u_cover < 1.5) {
+      mask = smoothstep(0.45 - 0.2 * w1, 1.0, uv.y);
+    } else {
+      mask = 0.75;
+    }
+    // a soft body, plus thin bright tendrils (ridged noise along the warped flow) like curling smoke
+    float body = smoothstep(0.3, 0.78, f);
+    float rid = 1.0 - abs(2.0 * fbm3(vec3(p * 2.3 + vec2(w2, w1) * 2.2 - o1 * 0.7, 6.1)) - 1.0);
+    float wisp = pow(smoothstep(0.35, 1.0, rid), 2.2) * smoothstep(0.25, 0.6, f + 0.15);
+    float a = clamp(body * 0.75 + wisp * 0.6, 0.0, 1.0) * mask * min(1.0, u_density * 1.35);
+    // colours: a gradient up the screen, shifted by the swirls; the tendrils glow towards the light colour
+    float g = clamp(1.0 - uv.y + (w2 - 0.5) * 0.8, 0.0, 1.0);
+    vec3 col = g < 0.5 ? mix(u_c1, u_c2, g * 2.0) : mix(u_c2, u_c3, (g - 0.5) * 2.0);
+    col = mix(col, u_c3, clamp(wisp * 0.6, 0.0, 1.0));
+    col = mix(col, vec3(1.0), pow(clamp(f, 0.0, 1.0), 4.0) * 0.25 + wisp * 0.1);
+    vec4 m = vec4(col * a, a);
+    outc = m + outc * (1.0 - m.a);
+  }
+
+  if (u_haze > 0.001) {
+    // snowstorm: white streaks blowing across
+    vec3 q = vec3(uv.x * 2.2 + cos(th) * 1.5, uv.y * 7.0 + sin(th) * 1.5, th * 0.3);
+    float n = fbm3(q);
+    float a = smoothstep(0.38, 0.9, n) * u_haze * 0.55 * u_skyA;
+    vec4 h = vec4(vec3(0.94, 0.97, 1.0) * a, a);
+    outc = h + outc * (1.0 - h.a);
+  }
+  gl_FragColor = outc;
+}`
+
+const BLIT_FS = `
+precision mediump float;
+varying vec2 v_uv;
+uniform sampler2D u_tex;
+void main() { gl_FragColor = texture2D(u_tex, v_uv); }`
+
+type Uniforms = Record<string, WebGLUniformLocation | null>
+
+interface Prog { p: WebGLProgram; u: Uniforms; a: Record<string, number> }
+
+export interface PassContent {
+  /** draw particles with depth in [lo, hi) */
+  particles: [number, number] | null
+  /** the back pass draws the atmosphere under the particles; the front pass over them (mist veils them) */
+  atmosFirst: boolean
+  mist: boolean
+  sky: boolean
+  haze: boolean
+}
+
+/**
+ * One WebGL context and its canvas. The overlay renderer has one; the season previews in the
+ * inspector another (so the big canvas is never resized for a thumbnail).
+ */
+export class WeatherEngine {
+  private canvas: HTMLCanvasElement
+  private gl: WebGLRenderingContext | null = null
+  private failed = false
+  private particle!: Prog
+  private atmos!: Prog
+  private blit!: Prog
+  private seeds!: WebGLBuffer
+  private corners!: WebGLBuffer
+  private quad!: WebGLBuffer
+  private atlasTex!: WebGLTexture
+  private fbo: { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number } | null = null
+
+  constructor() {
+    this.canvas = document.createElement('canvas')
+    this.canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.gl = null; this.fbo = null })
+    this.canvas.addEventListener('webglcontextrestored', () => { this.failed = false })
+  }
+
+  /** false when WebGL is not available (the caller falls back) */
+  get ok() { return !!this.init() }
+
+  private init(): WebGLRenderingContext | null {
+    if (this.gl) return this.gl
+    if (this.failed) return null
+    const gl = this.canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false, preserveDrawingBuffer: true, powerPreference: 'low-power' })
+    if (!gl) { this.failed = true; return null }
+    try {
+      this.particle = program(gl, PARTICLE_VS, PARTICLE_FS)
+      this.atmos = program(gl, QUAD_VS, ATMOS_FS)
+      this.blit = program(gl, QUAD_VS, BLIT_FS)
+    } catch (e) {
+      console.warn('[lyro] weather shaders', e)
+      this.failed = true
+      return null
+    }
+    // per particle: 6 vertices (two triangles), each with the particle's 4 random numbers and its corner
+    const seeds = new Float32Array(MAX * 6 * 4), corners = new Float32Array(MAX * 6 * 3)
+    const q = [[-1, -1], [1, -1], [-1, 1], [-1, 1], [1, -1], [1, 1]]
+    const hash = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s) }
+    for (let i = 0; i < MAX; i++) {
+      const r = [hash(i * 1.37), hash(i * 2.71), hash(i * 3.31), hash(i * 5.9)]
+      for (let v = 0; v < 6; v++) {
+        seeds.set(r, (i * 6 + v) * 4)
+        corners.set([q[v][0], q[v][1], i], (i * 6 + v) * 3)
+      }
+    }
+    this.seeds = buffer(gl, seeds)
+    this.corners = buffer(gl, corners)
+    this.quad = buffer(gl, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]))
+    this.atlasTex = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, this.atlasTex)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, weatherAtlas())
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    this.gl = gl
+    return gl
+  }
+
+  private target(gl: WebGLRenderingContext, w: number, h: number) {
+    if (this.fbo && this.fbo.w === w && this.fbo.h === h) return this.fbo
+    if (this.fbo) { gl.deleteFramebuffer(this.fbo.fb); gl.deleteTexture(this.fbo.tex) }
+    const tex = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    const fb = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+    this.fbo = { fb, tex, w, h }
+    return this.fbo
+  }
+
+  /**
+   * Draw one pass of the weather for an overlay of W × H at `clock` seconds. Returns the canvas to
+   * draw (stretched to W × H), or null when this pass has nothing in it.
+   */
+  render(w: Weather, W: number, H: number, clock: number, pass: PassContent): HTMLCanvasElement | null {
+    const atmos = pass.mist || pass.sky || pass.haze
+    if (!pass.particles && !atmos) return null
+    const gl = this.init()
+    if (!gl) return null
+    // very large overlays are drawn at most 2560 wide and stretched (the effects are soft)
+    const k = Math.min(1, 2560 / W)
+    const cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k))
+    if (this.canvas.width !== cw) this.canvas.width = cw
+    if (this.canvas.height !== ch) this.canvas.height = ch
+    const t = ((clock % WEATHER_LOOP) + WEATHER_LOOP) % WEATHER_LOOP
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, cw, ch)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+
+    const drawAtmos = () => {
+      // half resolution into a texture, then stretched onto the canvas
+      const fw = Math.max(1, Math.round(cw / 2)), fh = Math.max(1, Math.round(ch / 2))
+      const fbo = this.target(gl, fw, fh)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.fb)
+      gl.viewport(0, 0, fw, fh)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      gl.disable(gl.BLEND)
+      const P = this.atmos
+      gl.useProgram(P.p)
+      quadAttrib(gl, this.quad, P.a.a_pos)
+      const m = w.mist
+      const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] as const }
+      gl.uniform2f(P.u.u_res, cw, ch)
+      gl.uniform1f(P.u.u_t, t)
+      gl.uniform1f(P.u.u_loop, WEATHER_LOOP)
+      gl.uniform1f(P.u.u_mist, pass.mist ? 1 : 0)
+      gl.uniform1f(P.u.u_density, m.density)
+      gl.uniform1f(P.u.u_cover, m.cover === 'edges' ? 0 : m.cover === 'bottom' ? 1 : 2)
+      gl.uniform1f(P.u.u_mspeed, m.speed)
+      gl.uniform3f(P.u.u_c1, ...rgb(m.c1))
+      gl.uniform3f(P.u.u_c2, ...rgb(m.c2))
+      gl.uniform3f(P.u.u_c3, ...rgb(m.c3))
+      gl.uniform1f(P.u.u_sky, pass.sky ? 1 : 0)
+      gl.uniform1f(P.u.u_sunX, w.sun === 'left' ? 0.12 : w.sun === 'right' ? 0.88 : 0.5)
+      gl.uniform1f(P.u.u_rays, w.rays ? 1 : 0)
+      gl.uniform1f(P.u.u_clouds, w.clouds ? 1 : 0)
+      gl.uniform1f(P.u.u_haze, pass.haze ? stormAt(w, clock) : 0)
+      gl.uniform1f(P.u.u_wind, w.wind)
+      // mist keeps its own strength (density); the season's opacity applies to the sky and the haze
+      gl.uniform1f(P.u.u_skyA, w.opacity)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.viewport(0, 0, cw, ch)
+      gl.enable(gl.BLEND)
+      const B = this.blit
+      gl.useProgram(B.p)
+      quadAttrib(gl, this.quad, B.a.a_pos)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, fbo.tex)
+      gl.uniform1i(B.u.u_tex, 0)
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    }
+
+    const drawParticles = () => {
+      if (!pass.particles || !w.season) return
+      const P = this.particle
+      gl.useProgram(P.p)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.seeds)
+      gl.enableVertexAttribArray(P.a.a_seed)
+      gl.vertexAttribPointer(P.a.a_seed, 4, gl.FLOAT, false, 0, 0)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.corners)
+      gl.enableVertexAttribArray(P.a.a_corner)
+      gl.vertexAttribPointer(P.a.a_corner, 3, gl.FLOAT, false, 0, 0)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTex)
+      const unit = ch / 1080
+      const n = particleCount(w, cw, ch)
+      const season = w.season === 'winter' ? 0 : w.season === 'fall' ? 1 : w.season === 'spring' ? 2 : 3
+      const [ga, gb] = gustsAt(w, clock, cw, ch)
+      gl.uniform1i(P.u.u_atlas, 0)
+      gl.uniform2f(P.u.u_res, cw, ch)
+      gl.uniform1f(P.u.u_unit, unit)
+      gl.uniform1f(P.u.u_t, t)
+      gl.uniform1f(P.u.u_loop, WEATHER_LOOP)
+      gl.uniform1f(P.u.u_count, n)
+      gl.uniform1f(P.u.u_size, w.size)
+      gl.uniform1f(P.u.u_speed, w.speed)
+      gl.uniform1f(P.u.u_wind, windAt(w, clock))
+      gl.uniform1f(P.u.u_opacity, w.opacity)
+      gl.uniform1f(P.u.u_storm, stormAt(w, clock))
+      gl.uniform1i(P.u.u_season, season)
+      gl.uniform2f(P.u.u_depth, pass.particles[0], pass.particles[1])
+      gl.uniform4f(P.u.u_gustA, ga.x, ga.y, ga.r, ga.a)
+      gl.uniform4f(P.u.u_gustB, gb.x, gb.y, gb.r, gb.a)
+      const f = (k: string) => (w.flowers.includes(k as never) ? 1 : 0)
+      gl.uniform4f(P.u.u_flowers, f('sakura'), f('daisy'), f('plumeria'), f('lavender'))
+      gl.uniform1f(P.u.u_garden, w.garden ? 1 : 0)
+      gl.uniform1f(P.u.u_palette, w.leaves === 'red' ? 1 : w.leaves === 'gold' ? 2 : 0)
+      gl.uniform1f(P.u.u_motes, w.motes ? 1 : 0)
+      gl.drawArrays(gl.TRIANGLES, 0, n * 6)
+    }
+
+    if (pass.atmosFirst) { if (atmos) drawAtmos(); drawParticles() }
+    else { drawParticles(); if (atmos) drawAtmos() }
+    return this.canvas
+  }
+}
+
+/** how many particles: by amount, scaled with the canvas area (a 4K overlay as dense as 1080p), capped */
+export function particleCount(w: Weather, W: number, H: number) {
+  if (!w.season) return 0
+  const base = BASE[w.season] * (w.season === 'winter' && w.storms ? 1.35 : 1)
+  return Math.max(0, Math.min(MAX, Math.round(w.amount * base * Math.sqrt((W * H) / (1920 * 1080)))))
+}
+
+/** What each pass draws for these settings. */
+export function passesOf(w: Weather): { back: PassContent; front: PassContent } {
+  const p = !!w.season
+  const mist = w.mist.on
+  // the summer sky (sun glow, rays, clouds) always sits behind the text
+  const sky = w.season === 'summer'
+  const haze = w.season === 'winter' && w.storms
+  const back: PassContent = { particles: null, atmosFirst: true, mist: mist && !w.mist.front, sky, haze: false }
+  const front: PassContent = { particles: null, atmosFirst: false, mist: mist && w.mist.front, sky: false, haze }
+  if (p) {
+    if (w.layer === 'behind') { back.particles = [0, 1.01]; front.haze = false; back.haze = haze }
+    else if (w.layer === 'front') front.particles = [0, 1.01]
+    else { back.particles = [0, NEAR]; front.particles = [NEAR, 1.01] }
+  }
+  return { back, front }
+}
+
+/* ---------- WebGL helpers ---------- */
+
+function program(gl: WebGLRenderingContext, vs: string, fs: string): Prog {
+  const sh = (type: number, src: string) => {
+    const s = gl.createShader(type)!
+    gl.shaderSource(s, src)
+    gl.compileShader(s)
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
+    return s
+  }
+  const p = gl.createProgram()!
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, vs))
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs))
+  gl.linkProgram(p)
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link')
+  const u: Uniforms = {}, a: Record<string, number> = {}
+  for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
+    const info = gl.getActiveUniform(p, i)!
+    u[info.name] = gl.getUniformLocation(p, info.name)
+  }
+  for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES); i++) {
+    const info = gl.getActiveAttrib(p, i)!
+    a[info.name] = gl.getAttribLocation(p, info.name)
+  }
+  return { p, u, a }
+}
+
+function buffer(gl: WebGLRenderingContext, data: Float32Array) {
+  const b = gl.createBuffer()!
+  gl.bindBuffer(gl.ARRAY_BUFFER, b)
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
+  return b
+}
+
+function quadAttrib(gl: WebGLRenderingContext, buf: WebGLBuffer, loc: number) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+  gl.enableVertexAttribArray(loc)
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
+}
+

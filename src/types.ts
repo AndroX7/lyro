@@ -385,8 +385,70 @@ export interface Doc {
   bgKey: ChromaKey | null
   /** group id → group animation / loop (absent = none) */
   groupFx: Record<string, GroupFx>
-  /** falling snow over the overlay (absent / null = off) */
+  /** falling snow over the overlay (absent / null = off); older projects only, read into `weather` */
   snow?: Snow | null
+  /** season effect (winter, fall, spring, summer) and mist over the overlay (absent / null = off) */
+  weather?: Weather | null
+}
+
+export type Season = 'winter' | 'fall' | 'spring' | 'summer'
+/** behind: under the text and elements; front: over everything; depth: far particles behind, near ones in front */
+export type WeatherLayer = 'behind' | 'depth' | 'front'
+export type LeafPalette = 'mixed' | 'red' | 'gold'
+export type FlowerKind = 'sakura' | 'daisy' | 'plumeria' | 'lavender'
+export type SunSide = 'left' | 'center' | 'right'
+/** where mist gathers */
+export type MistCover = 'edges' | 'bottom' | 'full'
+
+/** Mist / fog: added on top of any season (or on its own). */
+export interface Mist {
+  on: boolean
+  /** gradient colours, bottom → top (or outside → in) */
+  c1: string
+  c2: string
+  c3: string
+  /** 0..1 */
+  density: number
+  cover: MistCover
+  /** drift speed multiplier */
+  speed: number
+  /** over the text too */
+  front: boolean
+}
+
+/**
+ * Weather effects over the overlay: one season at a time (or none) plus mist. Drawn with WebGL;
+ * every particle's position is a pure function of the clock, so the editor, OBS and exports match
+ * and loops are seamless.
+ */
+export interface Weather {
+  season: Season | null
+  /** 0..1 how much */
+  amount: number
+  /** size multiplier */
+  size: number
+  /** speed multiplier */
+  speed: number
+  /** -1..1 sideways (negative = to the left) */
+  wind: number
+  /** 0..1 */
+  opacity: number
+  layer: WeatherLayer
+  /** winter: a snowstorm now and then, with the wind turning */
+  storms: boolean
+  /** fall: gusts that swirl the leaves around */
+  gusts: boolean
+  leaves: LeafPalette
+  /** spring: which flowers */
+  flowers: FlowerKind[]
+  /** spring: flowers blooming along the bottom edge */
+  garden: boolean
+  /** summer */
+  sun: SunSide
+  rays: boolean
+  clouds: boolean
+  motes: boolean
+  mist: Mist
 }
 
 /** Falling snow settings. */
