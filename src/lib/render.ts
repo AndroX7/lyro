@@ -14,6 +14,7 @@ import { SHADOW, drop3d, mixHex, tones } from './blood3d'
 import { drawBracketLayer } from './bracketDraw'
 import { drawChatLayer } from './chatDraw'
 import { drawTableLayer } from './tableDraw'
+import { drawShapeLayer } from './shapeDraw'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 
 /**
@@ -580,6 +581,7 @@ export function drawScene(
       else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets, !!opts.instantMarks)
       else if (l.kind === 'table') drawTableLayer(c as CanvasRenderingContext2D, l, W, H, { instant: !!opts.instantMarks, clock, placeholder: !!opts.placeholders })
       else if (l.kind === 'chat') drawChatLayer(c as CanvasRenderingContext2D, l, W, H, { placeholder: !!opts.placeholders })
+      else if (l.kind === 'shape') drawShapeLayer(c as CanvasRenderingContext2D, l, W, H)
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)
       c.restore()
     }

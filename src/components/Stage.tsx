@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { SlideBar } from './SlideBar'
 import { BlankStart } from './BlankStart'
 import { groupMembers, useStore } from '../store'
-import type { FrameLayer, ImageLayer, Layer, ScreenQuad, TextLayer } from '../types'
+import type { FrameLayer, ImageLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
 import { quadOk } from '../lib/screens'
 import { Icon } from './icons'
 import { drawScene, frameImageRect } from '../lib/render'
@@ -22,10 +22,10 @@ import { pickWinner } from '../lib/bracketActions'
 import { onChat } from '../lib/chatFeed'
 import { chatAnimating } from '../lib/chatDraw'
 import { bracketsAnimating } from '../lib/bracketAnim'
-import { tablesAnimating } from '../lib/tableDraw'
+import { MAX_ROW_H, MIN_ROW_H, rowHForHeight, tableHeightFor, tableLines, tablesAnimating } from '../lib/tableDraw'
 
 type Handle = 'w' | 'e' | 's' | 'se'
-type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean }
+type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean; ounit?: number }
 type Drag =
   | { kind: 'draw'; sx: number; sy: number }
   | Resize
@@ -37,12 +37,34 @@ type Drag =
   | { kind: 'scale'; orig: Layer[]; box: Rect; sx: number; sy: number; moved: boolean }
   /** move the image inside a frame */
   | { kind: 'pan'; id: string; sx: number; sy: number; px: number; py: number; ovx: number; ovy: number; moved: boolean }
+  /** a table's column line (between column i and i + 1) or row line (under row i) */
+  | { kind: 'tcol' | 'trow'; id: string; i: number; sx: number; sy: number; cols: TableColumn[]; rowH: number; perPx: number; k: number; moved: boolean }
 
 type DropTarget = 'element' | 'background'
 
 /** Compute the patch for resizing a layer by handle `h` with pointer delta (dx, dy). */
 function resizePatch(l: Layer, d: Resize, h: Handle, dx: number, dy: number, free: boolean) {
   const { ox, oy, ow, oh } = d
+  if (l.kind === 'table') {
+    // sides: wider / narrower only; bottom: taller / shorter rows only (text keeps its size);
+    // corner: the whole table scales like a picture
+    const unit = d.ounit ?? ow / 900
+    if (h === 'e' || h === 'w') {
+      const w = Math.max(160, Math.round(h === 'e' ? ow + dx : ow - dx))
+      const next = { ...l, w, unit }
+      return { w, unit, h: tableHeightFor(next, w), x: h === 'w' ? Math.round(ox + ow - w) : ox, y: oy }
+    }
+    if (h === 's') {
+      const base = { ...l, unit }
+      const rowH = rowHForHeight(base, Math.max(40, oh + dy))
+      const next = { ...base, rowH }
+      return { unit, rowH, h: tableHeightFor(next, l.w), x: ox, y: oy }
+    }
+    const k = Math.max(0.1, Math.max((ow + dx) / ow, (oh + dy) / oh))
+    const w = Math.max(160, Math.round(ow * k))
+    const patch = d.ounit != null ? { unit: d.ounit * (w / ow) } : {}
+    return { w, ...patch, h: tableHeightFor({ ...l, w, ...patch }, w), x: ox, y: oy }
+  }
   if (l.kind === 'text') {
     if (h === 'e') return { w: Math.max(20, Math.round(ow + dx)), x: ox, y: oy }
     if (h === 'w') { const w = Math.max(20, Math.round(ow - dx)); return { w, x: Math.round(ox + ow - w), y: oy } }
@@ -400,6 +422,35 @@ function ScreenOverlay({ W, H, inv }: { W: number; H: number; inv: number }) {
   )
 }
 
+/**
+ * A selected table's column and row lines, to drag: a column line moves the border between two
+ * columns, a row line sets every row's height. The one being dragged stays lit, with its sizes.
+ */
+function TableGrips({ l, drag }: { l: TableLayer; drag: { kind: 'tcol' | 'trow'; i: number } | null }) {
+  const g = tableLines(l)
+  const total = l.columns.reduce((a, c) => a + c.width, 0) || 1
+  return <>
+    {g.cols.map((x, i) => {
+      const on = drag?.kind === 'tcol' && drag.i === i
+      return (
+        <i key={'c' + i} className={'tgrip col' + (on ? ' on' : '')} data-tgrip={`col:${i}`} style={{ left: x, top: g.top, height: g.bottom - g.top }}
+          title="Drag to change these two columns' widths">
+          {on && <span className="tgrip-tip">{Math.round((l.columns[i].width / total) * 100)}% · {Math.round((l.columns[i + 1].width / total) * 100)}%</span>}
+        </i>
+      )
+    })}
+    {g.rows.slice(0, -1).map((y, j) => {
+      const on = drag?.kind === 'trow' && drag.i === j
+      return (
+        <i key={'r' + j} className={'tgrip row' + (on ? ' on' : '')} data-tgrip={`row:${j}`} style={{ top: y, left: g.left, width: g.right - g.left }}
+          title="Drag to change the row height">
+          {on && <span className="tgrip-tip">row {Math.round(g.rowH * g.k)}px</span>}
+        </i>
+      )
+    })}
+  </>
+}
+
 export function Stage() {
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
@@ -420,6 +471,8 @@ export function Stage() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const dragRef = useRef<Drag | null>(null)
   const [guides, setGuides] = useState<{ gx: number | null; gy: number | null }>({ gx: null, gy: null })
+  /** the table line being dragged, lit with its sizes */
+  const [tableDrag, setTableDrag] = useState<{ kind: 'tcol' | 'trow'; i: number } | null>(null)
   const [draft, setDraft] = useState<Rect | null>(null)
   const [dragOver, setDragOver] = useState<DropTarget | null>(null)
   /** frame under the pointer while dragging a file in */
@@ -522,10 +575,19 @@ export function Stage() {
     const ids = unit.every(id => s.sel.includes(id)) ? s.sel : unit
     select(ids)
 
+    // a table's column / row line
+    const grip = target.dataset.tgrip
+    if (grip && l.kind === 'table' && ids.length === 1) {
+      if (l.locked) { showToast('This layer is locked. Unlock it to resize.'); return }
+      const [what, n] = grip.split(':')
+      const g = tableLines(l)
+      setTableDrag({ kind: what === 'col' ? 'tcol' : 'trow', i: Number(n) })
+      return startDrag(e, { kind: what === 'col' ? 'tcol' : 'trow', id: l.id, i: Number(n), sx: p.x, sy: p.y, cols: l.columns, rowH: g.rowH, perPx: g.perPx, k: g.k, moved: false })
+    }
     const h = target.dataset.handle as Handle | undefined
     if (h && ids.length === 1) {
       if (l.locked) { showToast('This layer is locked. Unlock it to resize.'); return }
-      return startDrag(e, { kind: `resize-${h}`, id: l.id, sx: p.x, sy: p.y, ox: layerX(l, W), oy: layerY(l, H), ow: l.w, oh: layerHeight(l), osize: l.kind === 'text' ? l.size : 0, moved: false })
+      return startDrag(e, { kind: `resize-${h}`, id: l.id, sx: p.x, sy: p.y, ox: layerX(l, W), oy: layerY(l, H), ow: l.w, oh: layerHeight(l), osize: l.kind === 'text' ? l.size : 0, moved: false, ounit: l.kind === 'table' ? l.unit : undefined })
     }
     const moving = s.doc.layers.filter(x => ids.includes(x.id) && !x.locked)
     if (!moving.length) { showToast(ids.length > 1 ? 'These layers are locked. Unlock them to move.' : 'This layer is locked. Unlock it to move.'); return }
@@ -571,6 +633,21 @@ export function Stage() {
     } else if (d.kind === 'scale') {
       const k = Math.max(0.05, Math.max((d.box.w + dx) / d.box.w, (d.box.h + dy) / d.box.h))
       putLayers(d.orig.map(l => scaleLayer(l, k, l.x!, l.y!, d.box.x, d.box.y)))
+    } else if (d.kind === 'tcol') {
+      // the two columns either side of the line share their width: the line follows the pointer
+      const a = d.cols[d.i], b = d.cols[d.i + 1], sum = a.width + b.width
+      const min = Math.min(0.3, sum / 2)
+      const wa = clamp(a.width + dx * d.perPx, min, sum - min)
+      const cols = d.cols.map((c, j) => (j === d.i ? { ...c, width: Math.round(wa * 1000) / 1000 } : j === d.i + 1 ? { ...c, width: Math.round((sum - wa) * 1000) / 1000 } : c))
+      setLayer(d.id, { columns: cols })
+    } else if (d.kind === 'trow') {
+      // every row takes the same height; the dragged line (under row i) follows the pointer
+      const l = useStore.getState().doc.layers.find(x => x.id === d.id)
+      if (l?.kind === 'table') {
+        const rowH = Math.round(clamp(d.rowH + dy / d.k / (d.i + 1), MIN_ROW_H, MAX_ROW_H) * 10) / 10
+        const unit = l.unit ?? d.k
+        setLayer(d.id, { rowH, unit, h: tableHeightFor({ ...l, rowH, unit }, l.w) })
+      }
     } else if (d.kind === 'pan') {
       setLayer(d.id, {
         panX: d.ovx > 0 ? clamp(d.px + (2 * dx) / d.ovx, -1, 1) : 0,
@@ -578,7 +655,7 @@ export function Stage() {
       })
     } else {
       const l = useStore.getState().doc.layers.find(x => x.id === d.id)
-      if (l) setLayer(l.id, resizePatch(l, d, d.kind.slice(7) as Handle, dx, dy, e.shiftKey))
+      if (l) setLayer(l.id, resizePatch(l, d as Resize, d.kind.slice(7) as Handle, dx, dy, e.shiftKey))
     }
   }
 
@@ -589,6 +666,7 @@ export function Stage() {
     if (!d) return
     dragRef.current = null
     setGuides({ gx: null, gy: null })
+    if (d.kind === 'tcol' || d.kind === 'trow') setTableDrag(null)
     if (d.kind === 'draw') {
       setDraft(null)
       const p = toBoard(e)
@@ -741,6 +819,7 @@ export function Stage() {
                     {l.kind === 'frame' && !l.assetId && (
                       <span className="frame-hint" style={{ clipPath: frameClip(l) }}><span>{l.id === dropFrame ? 'Drop to fill' : 'Drop image or video'}</span></span>
                     )}
+                    {single && !l.locked && l.kind === 'table' && <TableGrips l={l} drag={tableDrag} />}
                     {single && !l.locked && !panning && <>
                       <i className="handle h-w" data-handle="w" />
                       <i className="handle h-e" data-handle="e" />

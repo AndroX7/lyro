@@ -1,7 +1,7 @@
 import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx, KeyScreen, ScreenQuad} from '../types'
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
 
@@ -70,6 +70,18 @@ export const TABLE_DEFAULTS: Omit<TableLayer, 'id' | 'name' | 'dot'> = {
 
 export function newTableLayer(patch: Partial<TableLayer>, index: number): TableLayer {
   return { ...TABLE_DEFAULTS, name: 'Table', dot: DOTS[index % DOTS.length], ...patch, kind: 'table', id: uid() }
+}
+
+export const SHAPE_DEFAULTS: Omit<ShapeLayer, 'id' | 'name' | 'dot'> = {
+  kind: 'shape', x: null, y: null, w: 420, h: 240, form: 'rect', lockAspect: false, visible: true, locked: false, group: null, anim: null,
+  paint: 'linear', c1: '#ff7a1a', c2: '#ff3d77', angle: 35, opacity: 1, radius: 24,
+  stroke: false, strokeC: '#ffffff', strokeW: 4, dash: false, glow: false, glowC: '#ff7a1a', glowB: 24, shadow: false,
+  rotation: 0, points: 5, inner: 0.45, skew: 0.25,
+}
+export const SHAPE_FORMS: readonly ShapeForm[] = ['rect', 'ellipse', 'pill', 'triangle', 'diamond', 'polygon', 'star', 'parallelogram', 'arrow', 'line']
+
+export function newShapeLayer(patch: Partial<ShapeLayer>, index: number): ShapeLayer {
+  return { ...SHAPE_DEFAULTS, name: 'Shape', dot: DOTS[index % DOTS.length], ...patch, kind: 'shape', id: uid() }
 }
 
 export const FRAME_SHAPES: readonly FrameShape[] = ['circle', 'rounded', 'rect', 'hexagon', 'diamond']
@@ -181,6 +193,22 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       ifx: oneOf<ImageFx>(r.ifx, IMAGE_FX_IDS, d.ifx), ifxSpeed: num(r.ifxSpeed, d.ifxSpeed, 0.3, 20), ifxC: color(r.ifxC, d.ifxC),
     }
   }
+  if (r.kind === 'shape') {
+    const d = SHAPE_DEFAULTS
+    return {
+      ...base, kind: 'shape',
+      name: str(r.name, 'Shape').slice(0, 80),
+      form: oneOf<ShapeForm>(r.form, SHAPE_FORMS, d.form),
+      w: num(r.w, d.w, 1, 100000), h: num(r.h, d.h, 1, 100000), lockAspect: bool(r.lockAspect, d.lockAspect),
+      paint: oneOf<ShapePaint>(r.paint, ['none', 'solid', 'linear', 'radial'], d.paint),
+      c1: color(r.c1, d.c1), c2: color(r.c2, d.c2), angle: num(r.angle, d.angle, -360, 360), opacity: num(r.opacity, d.opacity, 0, 1),
+      radius: num(r.radius, d.radius, 0, 100000),
+      stroke: bool(r.stroke, d.stroke), strokeC: color(r.strokeC, d.strokeC), strokeW: num(r.strokeW, d.strokeW, 0, 500), dash: bool(r.dash, d.dash),
+      glow: bool(r.glow, d.glow), glowC: color(r.glowC, d.glowC), glowB: num(r.glowB, d.glowB, 0, 300), shadow: bool(r.shadow, d.shadow),
+      rotation: num(r.rotation, d.rotation, -360, 360), points: Math.round(num(r.points, d.points, 3, 12)),
+      inner: num(r.inner, d.inner, 0.1, 0.95), skew: num(r.skew, d.skew, 0, 0.9),
+    }
+  }
   if (r.kind === 'frame') {
     const d = FRAME_DEFAULTS
     return {
@@ -273,6 +301,8 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       scale: num(r.scale, d.scale, 0.5, 2), shown: Math.round(num(r.shown, d.shown, 0, MAX_ROWS)),
       scroll: bool(r.scroll, d.scroll), scrollSpeed: num(r.scrollSpeed, d.scrollSpeed, 0.05, 5),
       shine: bool(r.shine, d.shine), flash: bool(r.flash, d.flash),
+      ...(typeof r.unit === 'number' && r.unit > 0 ? { unit: num(r.unit, 1, 0.02, 50) } : {}),
+      ...(typeof r.rowH === 'number' ? { rowH: num(r.rowH, 54, 22, 400) } : {}),
     }
   }
   if (r.kind === 'chat') {
@@ -382,8 +412,9 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
     }
   }
   if (l.kind === 'bracket') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)) }
-  if (l.kind === 'table') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)) }
+  if (l.kind === 'table') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)), ...(l.unit != null ? { unit: l.unit * k } : {}) }
   if (l.kind === 'chat') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(40, Math.round(l.h * k)), size: Math.max(8, Math.round(l.size * k)), radius: Math.round(l.radius * k) }
+  if (l.kind === 'shape') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), radius: Math.round(l.radius * k), strokeW: Math.round(l.strokeW * k * 10) / 10, glowB: Math.round(l.glowB * k) }
   const box = { w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), glowB: Math.round(l.glowB * k), strokeW: Math.round(l.strokeW * k * 10) / 10 }
   if (l.kind === 'image') return { ...l, ...pos, ...box }
   return { ...l, ...pos, ...box, radius: Math.round(l.radius * k), borderW: Math.round(l.borderW * k * 10) / 10 }

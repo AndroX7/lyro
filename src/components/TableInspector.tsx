@@ -7,7 +7,7 @@ import { TablePreview } from './TablePreview'
 import { BUILTIN_FONTS } from '../lib/fonts'
 import { pickAndAddFont } from '../lib/actions'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, isAmountColumn } from '../lib/table'
-import { tableHeightFor } from '../lib/tableDraw'
+import { MIN_ROW_H, defaultRowH, rowHForHeight, tableHeightFor, tableUnit } from '../lib/tableDraw'
 import {
   addColumn, addRow, applyTheme, clearRows, moveRow, pasteRows, removeColumn, removeRow, setCell, setColumn, sortTable, updateTable,
 } from '../lib/tableActions'
@@ -161,7 +161,7 @@ export function TableInspector({ l }: { l: TableLayer }) {
         </div>
         <div className="field">
           <div className="lbl"><span>Text & row size</span><span className="mono">{Math.round(l.scale * 100)}%</span></div>
-          <div className="range-row"><input type="range" min={50} max={200} value={Math.round(l.scale * 100)} aria-label="Text and row size" onChange={e => set({ scale: Number(e.target.value) / 100 }, false)} onPointerUp={commit} onKeyUp={commit} /></div>
+          <div className="range-row"><input type="range" min={50} max={200} value={Math.round(l.scale * 100)} aria-label="Text and row size" onChange={e => { const scale = Number(e.target.value) / 100; set({ scale, ...(l.rowH != null ? { rowH: Math.round(l.rowH * scale / l.scale * 10) / 10 } : {}) }, false) }} onPointerUp={commit} onKeyUp={commit} /></div>
         </div>
         <div className="field grid2">
           <div><div className="lbl" title="0 = every row">Rows shown</div><NumIn k="#" label="Rows shown at once" value={l.shown || null} placeholder="all" min={0} max={MAX_ROWS} onChange={v => set({ shown: Math.max(0, Math.min(MAX_ROWS, Math.round(v ?? 0))) }, false)} /></div>
@@ -212,9 +212,32 @@ export function TableInspector({ l }: { l: TableLayer }) {
           <div className="range-row"><input type="range" min={0} max={40} value={l.style.radius} aria-label="Corner radius" onChange={e => setStyle({ radius: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} /></div>
         </div>
         <div className="field">
-          <div className="lbl">Width <span className="dim">height follows the rows</span></div>
-          <NumIn k="W" label="Width" min={120} max={20000} value={l.w} onChange={v => v != null && v >= 60 && useStore.getState().setLayer(l.id, { w: Math.round(v), h: tableHeightFor(l, Math.round(v)) })} />
+          <div className="lbl">Size <span className="dim">{l.unit != null ? 'stretched: text keeps its size' : 'scales like a picture'}</span></div>
+          <div className="grid2">
+            <NumIn k="W" label="Width" min={120} max={20000} value={l.w} onChange={v => v != null && v >= 60 && useStore.getState().setLayer(l.id, { w: Math.round(v), h: tableHeightFor(l, Math.round(v)) })} />
+            <NumIn k="H" label="Height" min={40} max={20000} value={l.h} onChange={v => {
+              if (v == null || v < 40) return
+              const unit = tableUnit(l), base = { ...l, unit }, rowH = rowHForHeight(base, Math.round(v))
+              useStore.getState().setLayer(l.id, { unit, rowH, h: tableHeightFor({ ...base, rowH }, l.w) })
+            }} />
+          </div>
+          <p className="help sub">On the canvas: the side handles stretch it wider, the bottom handle makes rows taller, the corner scales everything. Drag the lines between columns or rows to size them.</p>
         </div>
+        <div className="field">
+          <div className="lbl"><span>Row height</span><span className="mono">{l.rowH != null ? `${Math.round(l.rowH * tableUnit(l))}px` : 'auto'}</span></div>
+          <div className="range-row">
+            <input type="range" min={MIN_ROW_H} max={160} value={Math.round(l.rowH ?? defaultRowH(l))} aria-label="Row height"
+              onChange={e => { const rowH = Number(e.target.value), unit = tableUnit(l); useStore.getState().setLayer(l.id, { rowH, unit, h: tableHeightFor({ ...l, rowH, unit }, l.w) }) }}
+              onPointerUp={commit} onKeyUp={commit} />
+          </div>
+        </div>
+        {(l.unit != null || l.rowH != null || l.columns.some(c => c.width !== l.columns[0].width)) && (
+          <div className="mini-btns">
+            {(l.unit != null || l.rowH != null) && <button className="btn" title="Rows back to their normal height, and the table scales like a picture again"
+              onClick={() => { const next = { ...l, unit: undefined, rowH: undefined }; useStore.getState().setLayer(l.id, { unit: undefined, rowH: undefined, h: tableHeightFor(next, l.w) }); commit() }}>Reset stretch</button>}
+            <button className="btn" title="Give every column the same width" onClick={() => set({ columns: l.columns.map(c => ({ ...c, width: 1 })) })}>Equal columns</button>
+          </div>
+        )}
       </div>
 
       <PositionSection l={l} />

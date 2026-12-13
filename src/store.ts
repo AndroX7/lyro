@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
-import type { Asset, Background, CustomFont, Doc, ExportFormat, FrameLayer, GroupFx, ImageLayer, Layer, LayerPatch, ParkedSlide, SlideRole, TFile, TextLayer, Tool, TransitionPreset } from './types'
-import { cloneLayer, layerUnits, newFrameLayer, newImageLayer, newTextLayer, tidyGroups, uid } from './lib/layers'
+import type { Asset, Background, CustomFont, Doc, ExportFormat, FrameLayer, ShapeLayer, GroupFx, ImageLayer, Layer, LayerPatch, ParkedSlide, SlideRole, TFile, TextLayer, Tool, TransitionPreset } from './types'
+import { cloneLayer, layerUnits, newFrameLayer, newImageLayer, newShapeLayer, newTextLayer, tidyGroups, uid } from './lib/layers'
 import { layerX, layerY } from './lib/geometry'
 import { disposeBackground, isAnimated } from './lib/background'
 import { disposeAsset } from './lib/media'
@@ -127,6 +127,7 @@ interface State {
   /** `center`: drop point the image should be centred on */
   addImageLayer: (asset: Asset, center?: { x: number; y: number }) => ImageLayer
   addFrameLayer: (patch?: Partial<FrameLayer>) => FrameLayer
+  addShapeLayer: (patch?: Partial<ShapeLayer>) => ShapeLayer
   /** put layers (and their groups, with their animation) on top of the stack and select them */
   insertLayers: (layers: Layer[], groups: Record<string, string>, fx?: Record<string, GroupFx>) => void
   addAsset: (asset: Asset) => void
@@ -315,6 +316,13 @@ export const useStore = create<State>((set, get) => ({
       assetId: asset.id,
     }, s.doc.layers.length)
     if (center) { l.x = Math.round(center.x - l.w / 2); l.y = Math.round(center.y - l.h / 2) }
+    set({ doc: { ...s.doc, layers: [l, ...s.doc.layers] }, sel: [l.id], tool: 'select' })
+    get().commit()
+    return l
+  },
+  addShapeLayer: patch => {
+    const s = get()
+    const l = newShapeLayer(patch ?? {}, s.doc.layers.length)
     set({ doc: { ...s.doc, layers: [l, ...s.doc.layers] }, sel: [l.id], tool: 'select' })
     get().commit()
     return l

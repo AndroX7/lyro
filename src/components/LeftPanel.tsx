@@ -2,10 +2,12 @@ import { openBracketDialog } from '../lib/bracketActions'
 import { addChatBox } from '../lib/chatActions'
 import { openTableDialog } from '../lib/tableActions'
 import { sourceLabel } from '../lib/chatDraw'
-import { CHAT_SOURCES } from '../lib/layers'
+import { CHAT_SOURCES, SHAPE_DEFAULTS, SHAPE_FORMS } from '../lib/layers'
+import { FormThumb } from './ShapeInspector'
+import { FORM_BOX, FORM_LABELS } from '../lib/shapeDraw'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
+import type { FrameLayer, ImageLayer, Layer, ShapeForm, TextLayer } from '../types'
 import { Icon } from './icons'
 import { addFrame, markTargets, toggleMarked, pickAndAddImage, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
@@ -168,6 +170,45 @@ function ReplaceList() {
   return <>{genList}{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} />)}{frameList}</>
 }
 
+/** "Add shape": a little picker of forms; the shape lands in the middle of the canvas, selected. */
+function ShapeButton({ disabled }: { disabled: boolean }) {
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null)
+  useEffect(() => {
+    if (!at) return
+    const close = (e: Event) => { if (!(e.target as Element).closest?.('.shape-pop, .shape-add')) setAt(null) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setAt(null) }
+    addEventListener('pointerdown', close, true)
+    addEventListener('keydown', esc)
+    return () => { removeEventListener('pointerdown', close, true); removeEventListener('keydown', esc) }
+  }, [at])
+  const add = (form: ShapeForm) => {
+    const s = useStore.getState()
+    const [w, h] = FORM_BOX[form] ?? [420, 240]
+    const k = Math.min(1, (s.doc.width * 0.4) / w, (s.doc.height * 0.4) / Math.max(h, 1))
+    const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(form === 'line' ? h : h * k))
+    s.addShapeLayer({ form, name: FORM_LABELS[form], w: W, h: H, x: Math.round((s.doc.width - W) / 2), y: Math.round((s.doc.height - H) / 2), lockAspect: form === 'ellipse' || form === 'star' || form === 'polygon' })
+    setAt(null)
+  }
+  return <>
+    <button className={'btn shape-add' + (at ? ' on' : '')} disabled={disabled} aria-expanded={!!at} title="A rectangle, circle, star, arrow, line… with gradients, outline, glow and shadow"
+      onClick={e => { if (at) return setAt(null); const r = e.currentTarget.getBoundingClientRect(); setAt({ left: r.right + 8, top: Math.min(r.top, innerHeight - 260) }) }}>
+      <Icon.shape />Add shape
+    </button>
+    {at && (
+      <div className="shape-pop" role="menu" style={{ left: at.left, top: at.top }}>
+        <div className="shape-pop-h">Add a shape</div>
+        <div className="form-grid">
+          {SHAPE_FORMS.map(f => (
+            <button key={f} role="menuitem" className="form-btn" title={FORM_LABELS[f]} onClick={() => add(f)}>
+              <FormThumb form={f} look={{ ...SHAPE_DEFAULTS, form: f }} /><span>{FORM_LABELS[f]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )}
+  </>
+}
+
 function LayerKind({ l }: { l: Layer }) {
   const asset = useStore(s => (l.kind === 'image' || l.kind === 'frame' ? s.assets[l.assetId] : undefined))
   const url = asset?.url
@@ -175,6 +216,7 @@ function LayerKind({ l }: { l: Layer }) {
   if (l.kind === 'bracket') return <span className="kind" title="Bracket"><Icon.bracket /></span>
   if (l.kind === 'chat') return <span className="kind" title="Live comments"><Icon.chat /></span>
   if (l.kind === 'table') return <span className="kind" title="Table"><Icon.table /></span>
+  if (l.kind === 'shape') return <span className="kind" title={FORM_LABELS[l.form]}><FormThumb form={l.form} look={l} size={16} /></span>
   if (l.kind === 'frame' && !l.assetId) return <span className="kind" title="Frame"><Icon.frame /></span>
   return <span className={'kind' + (l.kind === 'frame' ? ' round' : '')} title={l.kind === 'frame' ? 'Frame' : assetLabel(asset)}>{url ? <img src={url} alt="" /> : <Icon.warn />}</span>
 }
@@ -375,6 +417,7 @@ export function LeftPanel() {
         <button className="btn" disabled={!hasBg} title="A tournament bracket: single or double elimination, any number of players. Results update live." onClick={openBracketDialog}>
           <Icon.bracket />Create bracket
         </button>
+        <ShapeButton disabled={!hasBg} />
         <button className="btn" disabled={!hasBg} title="A table on the overlay: donors, top supporters, a leaderboard… with templates" onClick={openTableDialog}>
           <Icon.table />Generate table
         </button>

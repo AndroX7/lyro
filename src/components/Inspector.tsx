@@ -5,6 +5,7 @@ import { Icon } from './icons'
 import { ChatInspector } from './ChatInspector'
 import { WeatherSection } from './WeatherPanel'
 import { TableInspector } from './TableInspector'
+import { ShapeInspector } from './ShapeInspector'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { realBoldWeight } from '../lib/fontList'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
@@ -770,7 +771,7 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
     const dx = x == null ? 0 : x - b.x, dy = y == null ? 0 : y - b.y
     putLayers(picked.map(l => ({ ...l, x: layerX(l, doc.width) + dx, y: layerY(l, doc.height) + dy })))
   }
-  const kinds = { text: 0, image: 0, frame: 0, bracket: 0, chat: 0, table: 0 }
+  const kinds = { text: 0, image: 0, frame: 0, bracket: 0, chat: 0, table: 0, shape: 0 }
   for (const l of picked) kinds[l.kind]++
   const summary = (Object.entries(kinds) as [keyof typeof kinds, number][]).filter(([, n]) => n).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`).join(' · ')
   return (
@@ -1264,6 +1265,7 @@ export function Inspector() {
   else if (l.kind === 'bracket') body = <BracketInspector key={l.id} l={l} />
   else if (l.kind === 'chat') body = <ChatInspector key={l.id} l={l} />
   else if (l.kind === 'table') body = <TableInspector key={l.id} l={l} />
+  else if (l.kind === 'shape') body = <ShapeInspector key={l.id} l={l} />
   else body = <TextInspector key={l.id} l={l} />
   return (
     <aside className="side right">

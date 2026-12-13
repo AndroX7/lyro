@@ -19,6 +19,10 @@ const SHINE = 3.4
 const MEDALS = ['#f5c542', '#cfd6df', '#d0884a']
 
 interface Layout {
+  /** design width: 900, or wider / narrower once stretched on its own */
+  dw: number
+  /** px per design unit */
+  k: number
   sc: number
   titleH: number
   headH: number
@@ -38,20 +42,28 @@ interface Layout {
 
 const layouts = new WeakMap<TableLayer, Layout>()
 
-function layoutOf(l: TableLayer): Layout {
+/** px per design unit for a table drawn `w` px wide */
+export const tableUnit = (l: TableLayer, w = l.w) => l.unit ?? w / DW
+/** the default row height in design units */
+export const defaultRowH = (l: TableLayer) => Math.round(54 * l.scale)
+export const MIN_ROW_H = 22, MAX_ROW_H = 400
+
+function layoutOf(l: TableLayer, w = l.w): Layout {
   const hit = layouts.get(l)
-  if (hit) return hit
+  if (hit && w === l.w) return hit
+  const k = tableUnit(l, w)
+  const dw = Math.max(160, w / k)
   const sc = l.scale
   const titleH = l.showTitle && l.title.trim() ? Math.round(74 * sc) : 0
   const headH = l.header ? Math.round(40 * sc) : 0
-  const rowH = Math.round(54 * sc)
+  const rowH = Math.max(MIN_ROW_H, Math.min(MAX_ROW_H, l.rowH ?? defaultRowH(l)))
   const gap = l.style.rowStyle === 'flat' ? 0 : Math.round(8 * sc)
   const n = Math.max(1, l.rows.length)
   const shown = l.shown > 0 ? Math.min(l.shown, n) : n
   const bodyTop = PAD + titleH + headH
   const bodyH = shown * rowH + (shown - 1) * gap
-  const rowX = PAD, rowW = DW - PAD * 2
-  const inner = l.style.rowStyle === 'pills' ? rowH * 0.45 : 18 * sc
+  const rowX = PAD, rowW = dw - PAD * 2
+  const inner = innerPad(l, rowH, sc)
   const rankW = l.rank ? Math.round(64 * sc) : 0
   const total = l.columns.reduce((a, c) => a + c.width, 0) || 1
   const avail = rowW - inner * 2 - rankW
@@ -62,13 +74,46 @@ function layoutOf(l: TableLayer): Layout {
     x += w
     return box
   })
-  const out = { sc, titleH, headH, rowH, gap, shown, bodyTop, bodyH, h: bodyTop + bodyH + PAD, rankW, cols, rowX, rowW }
-  layouts.set(l, out)
+  const out = { dw, k, sc, titleH, headH, rowH, gap, shown, bodyTop, bodyH, h: bodyTop + bodyH + PAD, rankW, cols, rowX, rowW }
+  if (w === l.w) layouts.set(l, out)
   return out
 }
 
+const innerPad = (l: TableLayer, rowH: number, sc: number) => (l.style.rowStyle === 'pills' ? rowH * 0.45 : 18 * sc)
+
 /** height of a table drawn `w` px wide */
-export const tableHeightFor = (l: TableLayer, w: number) => Math.max(20, Math.round((w * layoutOf(l).h) / DW))
+export const tableHeightFor = (l: TableLayer, w: number) => { const lay = layoutOf(l, w); return Math.max(20, Math.round(lay.h * lay.k)) }
+
+/** The row height (design units) that makes the table `h` px tall, keeping its text size. */
+export function rowHForHeight(l: TableLayer, h: number) {
+  const lay = layoutOf(l)
+  const rowH = (h / lay.k - lay.bodyTop - PAD - (lay.shown - 1) * lay.gap) / lay.shown
+  return Math.round(Math.max(MIN_ROW_H, Math.min(MAX_ROW_H, rowH)) * 10) / 10
+}
+
+/**
+ * Where its column and row lines are, in px from the table's top-left, for dragging them in the
+ * editor. `cols[i]` sits between column i and i + 1; `rows[j]` under row j (shown rows only).
+ */
+export function tableLines(l: TableLayer) {
+  const lay = layoutOf(l), { k } = lay
+  const inner = innerPad(l, lay.rowH, lay.sc)
+  const avail = lay.rowW - inner * 2 - lay.rankW
+  let x = lay.rowX + inner + lay.rankW
+  const total = l.columns.reduce((a, c) => a + c.width, 0) || 1
+  const cols: number[] = []
+  l.columns.forEach((c, i) => { x += (avail * c.width) / total; if (i < l.columns.length - 1) cols.push(x * k) })
+  const rows: number[] = []
+  for (let j = 0; j < lay.shown; j++) rows.push((lay.bodyTop + (j + 1) * lay.rowH + j * lay.gap + lay.gap / 2) * k)
+  return {
+    cols, rows,
+    /** px of column share per px dragged */
+    perPx: total / (avail * k),
+    top: (PAD + lay.titleH) * k, bottom: (lay.bodyTop + lay.bodyH) * k,
+    left: lay.rowX * k, right: (lay.rowX + lay.rowW) * k,
+    rowH: lay.rowH, k,
+  }
+}
 
 /* ---------- new rows ---------- */
 
@@ -140,7 +185,8 @@ export function drawTableLayer(ctx: CanvasRenderingContext2D, l: TableLayer, W: 
   const lay = layoutOf(l)
   const st = l.style
   const X = layerX(l, W), Y = layerY(l, H)
-  const k = l.w / DW
+  const k = lay.k
+  const DW = lay.dw
   const clock = o.clock ?? performance.now() / 1000
   const ages = rowAges(l, !!o.instant)
   const f = (size: number, weight = 600, family = st.font) => `${weight} ${Math.round(size * lay.sc * 10) / 10}px "${family}", Inter, system-ui, sans-serif`
@@ -206,7 +252,7 @@ export function drawTableLayer(ctx: CanvasRenderingContext2D, l: TableLayer, W: 
     if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '1.5px'
     ctx.fillStyle = st.head
     shadowText()
-    if (l.rank) { ctx.textAlign = 'center'; ctx.fillText('#', lay.rowX + (l.style.rowStyle === 'pills' ? lay.rowH * 0.45 : 18 * lay.sc) + lay.rankW / 2, hy) }
+    if (l.rank) { ctx.textAlign = 'center'; ctx.fillText('#', lay.rowX + innerPad(l, lay.rowH, lay.sc) + lay.rankW / 2, hy) }
     l.columns.forEach((c, i) => {
       const b = lay.cols[i]
       ctx.textAlign = c.align
@@ -232,7 +278,7 @@ export function drawTableLayer(ctx: CanvasRenderingContext2D, l: TableLayer, W: 
 }
 
 function drawPanel(ctx: CanvasRenderingContext2D, l: TableLayer, lay: Layout) {
-  const st = l.style
+  const st = l.style, DW = lay.dw
   if (st.panelA <= 0) return
   const r = Math.min(st.radius * 1.2, lay.h / 2)
   ctx.save()
@@ -356,7 +402,7 @@ function drawRow(ctx: CanvasRenderingContext2D, l: TableLayer, lay: Layout, i: n
   const shadow = () => { if (l.theme === 'minimal') { ctx.shadowColor = 'rgba(0,0,0,.75)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 1.5 } }
   // rank: a medal for the top three, a number for the rest
   if (l.rank) {
-    const inner = st.rowStyle === 'pills' ? rowH * 0.45 : 18 * sc
+    const inner = innerPad(l, rowH, sc)
     const rx = rowX + inner + lay.rankW / 2
     if (medal) {
       const d = rowH * 0.62
@@ -401,6 +447,7 @@ function drawRow(ctx: CanvasRenderingContext2D, l: TableLayer, lay: Layout, i: n
 
 /** a long list rolling upwards through the visible rows, softly faded at the top and bottom */
 function drawRolling(ctx: CanvasRenderingContext2D, l: TableLayer, lay: Layout, k: number, clock: number, ages: number[], f: Font) {
+  const DW = lay.dw
   const unit = lay.rowH + lay.gap
   const n = l.rows.length
   const offset = (clock * l.scrollSpeed * unit) % (n * unit)

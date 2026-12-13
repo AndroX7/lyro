@@ -385,12 +385,57 @@ export interface TableLayer extends LayerBase {
   shine: boolean
   /** a row that was just added slides in and lights up */
   flash: boolean
+  /**
+   * px per design unit (the size of its text and spacing). Absent: it follows the width (the table
+   * scales like a picture). Set once the table is stretched one way, so text keeps its size.
+   */
+  unit?: number
+  /** row height in design units (absent: 54 × scale); dragging a row line or the bottom handle sets it */
+  rowH?: number
 }
 
-export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer | ChatLayer | TableLayer
+export type ShapeForm = 'rect' | 'ellipse' | 'pill' | 'triangle' | 'diamond' | 'polygon' | 'star' | 'parallelogram' | 'arrow' | 'line'
+/** none: outline only · solid · linear / radial gradient from c1 to c2 */
+export type ShapePaint = 'none' | 'solid' | 'linear' | 'radial'
+
+/** A vector shape (panel, badge, divider, star…), drawn fresh at any size. */
+export interface ShapeLayer extends LayerBase {
+  kind: 'shape'
+  form: ShapeForm
+  h: number
+  lockAspect: boolean
+  paint: ShapePaint
+  c1: string
+  c2: string
+  /** gradient direction, degrees (0 = left → right) */
+  angle: number
+  /** 0..1 */
+  opacity: number
+  /** corner rounding in px (rect, triangle, polygon, star…); a line: round ends when > 0 */
+  radius: number
+  stroke: boolean
+  strokeC: string
+  strokeW: number
+  dash: boolean
+  glow: boolean
+  glowC: string
+  glowB: number
+  /** soft drop shadow under it */
+  shadow: boolean
+  /** degrees, around its centre */
+  rotation: number
+  /** polygon sides / star points */
+  points: number
+  /** star: inner radius as a share of the outer one */
+  inner: number
+  /** parallelogram slant / arrow head size, 0..1 */
+  skew: number
+}
+
+export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer | ChatLayer | TableLayer | ShapeLayer
 
 /** Fields that can be patched on any layer (all kinds share x/y/w/name/…). */
-export type LayerPatch = Partial<Omit<TextLayer, 'id' | 'kind'> & Omit<ImageLayer, 'id' | 'kind'> & Omit<FrameLayer, 'id' | 'kind'> & Omit<ChatLayer, 'id' | 'kind'> & Omit<TableLayer, 'id' | 'kind' | 'style'>>
+export type LayerPatch = Partial<Omit<TextLayer, 'id' | 'kind'> & Omit<ImageLayer, 'id' | 'kind'> & Omit<FrameLayer, 'id' | 'kind'> & Omit<ChatLayer, 'id' | 'kind'> & Omit<TableLayer, 'id' | 'kind' | 'style'> & Omit<ShapeLayer, 'id' | 'kind'>>
 
 export interface Doc {
   name: string
