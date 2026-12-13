@@ -15,7 +15,7 @@ export function TablePreview({ layer, width, live = false, className }: { layer:
     const dpr = Math.min(2, window.devicePixelRatio || 1)
     // a template thumbnail shows the look at its own size: the table's stretch doesn't apply
     const plain: TableLayer = { ...layer, unit: undefined, rowH: undefined }
-    const l: TableLayer = { ...plain, id: layer.id + '|preview', x: 0, y: 0, w: width, h: tableHeightFor(plain, width), flash: false }
+    const l: TableLayer = { ...plain, id: `${layer.id}|preview|${layer.theme}|${width}`, x: 0, y: 0, w: width, h: tableHeightFor(plain, width), flash: false }
     c.width = Math.round(width * dpr)
     c.height = Math.round(l.h * dpr)
     c.style.width = width + 'px'

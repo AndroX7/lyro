@@ -372,7 +372,9 @@ function textSprite(l: TextLayer, X: number, Y: number, W: number, H: number, sl
   const sctx = canvas.getContext('2d') as Ctx
   sctx.translate(-(X + ox), -(Y + oy))
   drawTextLayer(sctx, l, W, H)
-  if (sprites.size > 200) sprites.clear()
+  // drop the oldest ones (not all at once: a table full of styled cells would rebuild every frame)
+  sprites.delete(slot)
+  while (sprites.size >= 800) sprites.delete(sprites.keys().next().value!)
   const s = { key, canvas, ox, oy }
   sprites.set(slot, s)
   return s
@@ -463,6 +465,18 @@ function drawMarquee(ctx: CanvasRenderingContext2D, l: TextLayer, W: number, H: 
 /** Text with a looping effect: the plain and glowing letters come from cached bitmaps, textfx adds the rest. */
 /** the same layer without glow, one object per layer (so its sprite key is cached too) */
 const plainOf = new WeakMap<TextLayer, TextLayer>()
+
+/**
+ * A text drawn exactly like a text box on the overlay (a table's styled text): its effect, or its
+ * cached bitmap when it has a glow / outline, else straight onto the canvas.
+ */
+function drawTextBox(ctx: CanvasRenderingContext2D, l: TextLayer, clock: number) {
+  const X = l.x ?? 0, Y = l.y ?? 0
+  if (hasFx(l)) return drawFxText(ctx as Ctx, l, X, Y, 0, 0, clock)
+  const sp = needsSprite(l) ? textSprite(l, X, Y, 0, 0) : null
+  if (sp) ctx.drawImage(sp.canvas, X + sp.ox, Y + sp.oy)
+  else drawTextLayer(ctx as Ctx, l, 0, 0)
+}
 
 function drawFxText(ctx: Ctx, l: TextLayer, X: number, Y: number, W: number, H: number, clock: number) {
   const glowing = l.glow && l.glowB > 0
@@ -579,7 +593,7 @@ export function drawScene(
           (cc, solid) => drawFrameLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, solid ? false : !!opts.placeholders, src))
       }
       else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets, !!opts.instantMarks)
-      else if (l.kind === 'table') drawTableLayer(c as CanvasRenderingContext2D, l, W, H, { instant: !!opts.instantMarks, clock, placeholder: !!opts.placeholders })
+      else if (l.kind === 'table') drawTableLayer(c as CanvasRenderingContext2D, l, W, H, { instant: !!opts.instantMarks, clock, placeholder: !!opts.placeholders, t: gf ? gf.t : opts.t, assets, text: drawTextBox })
       else if (l.kind === 'chat') drawChatLayer(c as CanvasRenderingContext2D, l, W, H, { placeholder: !!opts.placeholders })
       else if (l.kind === 'shape') drawShapeLayer(c as CanvasRenderingContext2D, l, W, H)
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)

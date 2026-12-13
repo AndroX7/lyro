@@ -1,5 +1,6 @@
 import type { AnimAfter, AnimEasing, AnimType, Doc, Layer, LayerAnim } from '../types'
 import { boundsOf, layerRect, type Rect } from './geometry'
+import { rowIntroLength } from './tableDraw'
 
 /**
  * Layer animations (PowerPoint-style entrances). A layer's look at time `t` (seconds since the
@@ -96,6 +97,8 @@ export function timelineLength(doc: Doc): number {
     if (!l.anim || !l.visible || (l.group && looping.has(l.group))) continue
     end = Math.max(end, animLength(l.anim) + (l.anim.after === 'stay' ? 1 : 0))
   }
+  // a table's rows coming in one after another
+  for (const l of doc.layers) if (l.kind === 'table' && l.visible && l.rowIntro) end = Math.max(end, rowIntroLength(l) + 0.5)
   for (const g of activeGroups(doc)) {
     const fx = doc.groupFx[g], p = groupPeriod(doc, g)
     if (p) end = Math.max(end, p) // exactly one cycle, so an exported GIF loops seamlessly
@@ -112,7 +115,7 @@ export function animatingAt(doc: Doc, t: number) {
     const fx = doc.groupFx[g]
     if (groupPeriod(doc, g) || (fx.anim && t < animLength(fx.anim))) return true
   }
-  return doc.layers.some(l => l.visible && l.anim && (l.anim.after === 'loop' || t < animLength(l.anim)))
+  return doc.layers.some(l => l.visible && ((l.anim && (l.anim.after === 'loop' || t < animLength(l.anim))) || (l.kind === 'table' && !!l.rowIntro && t < rowIntroLength(l))))
 }
 
 /** 0 = not shown yet / gone, 1 = fully in: where the animation is at time t. */

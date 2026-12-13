@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useStore } from '../store'
 import type { Align, TableLayer, TableRowStyle, TableStyle } from '../types'
 import { AnimationSection, InspectorHead, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
 import { Icon } from './icons'
 import { TablePreview } from './TablePreview'
+import { RowIntroSection, TableDesignSection, TableTextSection } from './TableDesign'
 import { BUILTIN_FONTS } from '../lib/fonts'
 import { pickAndAddFont } from '../lib/actions'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, isAmountColumn } from '../lib/table'
@@ -16,8 +17,74 @@ const ALIGNS: { id: Align; label: string }[] = [{ id: 'left', label: 'L' }, { id
 const ROW_STYLES: { id: TableRowStyle; label: string }[] = [{ id: 'flat', label: 'Flat' }, { id: 'cards', label: 'Cards' }, { id: 'pills', label: 'Pills' }]
 const COLORS: [keyof TableStyle, string][] = [['accent', 'Accent'], ['text', 'Text'], ['title', 'Title'], ['head', 'Headers'], ['panel', 'Panel'], ['row', 'Rows']]
 
-/** a table: quick add, template, columns, rows (a little spreadsheet), display options and colours */
+/** Fields that only say where the table is and how big: moving or resizing it changes nothing else. */
+const GEOMETRY = new Set(['x', 'y', 'w', 'h', 'unit', 'rowH', 'columns'])
+const sameContent = (a: TableLayer, b: TableLayer) => {
+  if (a.id !== b.id) return false
+  for (const k of Object.keys({ ...a, ...b }) as (keyof TableLayer)[]) if (!GEOMETRY.has(k) && a[k] !== b[k]) return false
+  // column widths change while a column line is dragged; their names and alignment are content
+  return a.columns.length === b.columns.length && a.columns.every((c, i) => c.label === b.columns[i].label && c.align === b.columns[i].align)
+}
+
+/**
+ * A table's inspector. Its big part (rows spreadsheet, templates, text styles, design) is kept as it
+ * is while the table is only moved, stretched or has a line dragged, so dragging stays at full frame
+ * rate; the size, position and animation fields follow live.
+ */
 export function TableInspector({ l }: { l: TableLayer }) {
+  const [stable, setStable] = useState(l)
+  if (stable !== l && !sameContent(stable, l)) setStable(l)
+  const shown = sameContent(stable, l) ? stable : l
+  return (
+    <>
+      <TableBody l={shown} />
+      <TableSizeSection l={l} />
+      <PositionSection l={l} />
+      <AnimationSection l={l} />
+    </>
+  )
+}
+
+/** Size, row height and the stretch / column resets: these follow the table live while it is dragged. */
+function TableSizeSection({ l }: { l: TableLayer }) {
+  const commit = useStore.getState().commit
+  const set = (p: Partial<TableLayer>, now = true) => updateTable(l.id, p, now)
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Size</span><span className="rmeta">{l.w} × {l.h}</span></div>
+      <div className="field">
+          <div className="lbl">Size <span className="dim">{l.unit != null ? 'stretched: text keeps its size' : 'scales like a picture'}</span></div>
+          <div className="grid2">
+            <NumIn k="W" label="Width" min={120} max={20000} value={l.w} onChange={v => v != null && v >= 60 && useStore.getState().setLayer(l.id, { w: Math.round(v), h: tableHeightFor(l, Math.round(v)) })} />
+            <NumIn k="H" label="Height" min={40} max={20000} value={l.h} onChange={v => {
+              if (v == null || v < 40) return
+              const unit = tableUnit(l), base = { ...l, unit }, rowH = rowHForHeight(base, Math.round(v))
+              useStore.getState().setLayer(l.id, { unit, rowH, h: tableHeightFor({ ...base, rowH }, l.w) })
+            }} />
+          </div>
+          <p className="help sub">On the canvas: the side handles stretch it wider, the bottom handle makes rows taller, the corner scales everything. Drag the lines between columns or rows to size them.</p>
+        </div>
+        <div className="field">
+          <div className="lbl"><span>Row height</span><span className="mono">{l.rowH != null ? `${Math.round(l.rowH * tableUnit(l))}px` : 'auto'}</span></div>
+          <div className="range-row">
+            <input type="range" min={MIN_ROW_H} max={160} value={Math.round(l.rowH ?? defaultRowH(l))} aria-label="Row height"
+              onChange={e => { const rowH = Number(e.target.value), unit = tableUnit(l); useStore.getState().setLayer(l.id, { rowH, unit, h: tableHeightFor({ ...l, rowH, unit }, l.w) }) }}
+              onPointerUp={commit} onKeyUp={commit} />
+          </div>
+        </div>
+        {(l.unit != null || l.rowH != null || l.columns.some(c => c.width !== l.columns[0].width)) && (
+          <div className="mini-btns">
+            {(l.unit != null || l.rowH != null) && <button className="btn" title="Rows back to their normal height, and the table scales like a picture again"
+              onClick={() => { const next = { ...l, unit: undefined, rowH: undefined }; useStore.getState().setLayer(l.id, { unit: undefined, rowH: undefined, h: tableHeightFor(next, l.w) }); commit() }}>Reset stretch</button>}
+            <button className="btn" title="Give every column the same width" onClick={() => set({ columns: l.columns.map(c => ({ ...c, width: 1 })) })}>Equal columns</button>
+          </div>
+        )}
+    </div>
+  )
+}
+
+/** a table: quick add, template, columns, rows (a little spreadsheet), display options and colours */
+const TableBody = memo(function TableBody({ l }: { l: TableLayer }) {
   const fonts = useStore(s => s.fonts)
   const commit = useStore.getState().commit
   const set = (p: Partial<TableLayer>, now = true) => updateTable(l.id, p, now)
@@ -37,7 +104,10 @@ export function TableInspector({ l }: { l: TableLayer }) {
   const [paste, setPaste] = useState<string | null>(null)
   const [sortCol, setSortCol] = useState(Math.max(0, amountCol))
   // template thumbnails: this table's own content in every look
-  const thumbs = useMemo(() => THEMES.map(t => ({ ...l, theme: t.id, style: THEMES.find(x => x.id === t.id)!.style, rows: l.rows.slice(0, 3), shine: false, scroll: false, shown: 0, showTitle: false })), [l])
+  // template thumbnails: redrawn only when what they show changes, not when the table is moved or resized
+  const thumbSig = JSON.stringify([l.columns, l.rows.slice(0, 3), l.rank, l.medals, l.zebra, l.scale, l.header])
+  const thumbs = useMemo(() => THEMES.map(t => ({ ...l, x: 0, y: 0, theme: t.id, style: THEMES.find(x => x.id === t.id)!.style, rows: l.rows.slice(0, 3), shine: false, scroll: false, shown: 0, showTitle: false, looks: undefined, rowIntro: null })),
+    [thumbSig]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -211,37 +281,11 @@ export function TableInspector({ l }: { l: TableLayer }) {
           <div className="lbl"><span>Corners</span><span className="mono">{l.style.radius}px</span></div>
           <div className="range-row"><input type="range" min={0} max={40} value={l.style.radius} aria-label="Corner radius" onChange={e => setStyle({ radius: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} /></div>
         </div>
-        <div className="field">
-          <div className="lbl">Size <span className="dim">{l.unit != null ? 'stretched: text keeps its size' : 'scales like a picture'}</span></div>
-          <div className="grid2">
-            <NumIn k="W" label="Width" min={120} max={20000} value={l.w} onChange={v => v != null && v >= 60 && useStore.getState().setLayer(l.id, { w: Math.round(v), h: tableHeightFor(l, Math.round(v)) })} />
-            <NumIn k="H" label="Height" min={40} max={20000} value={l.h} onChange={v => {
-              if (v == null || v < 40) return
-              const unit = tableUnit(l), base = { ...l, unit }, rowH = rowHForHeight(base, Math.round(v))
-              useStore.getState().setLayer(l.id, { unit, rowH, h: tableHeightFor({ ...base, rowH }, l.w) })
-            }} />
-          </div>
-          <p className="help sub">On the canvas: the side handles stretch it wider, the bottom handle makes rows taller, the corner scales everything. Drag the lines between columns or rows to size them.</p>
-        </div>
-        <div className="field">
-          <div className="lbl"><span>Row height</span><span className="mono">{l.rowH != null ? `${Math.round(l.rowH * tableUnit(l))}px` : 'auto'}</span></div>
-          <div className="range-row">
-            <input type="range" min={MIN_ROW_H} max={160} value={Math.round(l.rowH ?? defaultRowH(l))} aria-label="Row height"
-              onChange={e => { const rowH = Number(e.target.value), unit = tableUnit(l); useStore.getState().setLayer(l.id, { rowH, unit, h: tableHeightFor({ ...l, rowH, unit }, l.w) }) }}
-              onPointerUp={commit} onKeyUp={commit} />
-          </div>
-        </div>
-        {(l.unit != null || l.rowH != null || l.columns.some(c => c.width !== l.columns[0].width)) && (
-          <div className="mini-btns">
-            {(l.unit != null || l.rowH != null) && <button className="btn" title="Rows back to their normal height, and the table scales like a picture again"
-              onClick={() => { const next = { ...l, unit: undefined, rowH: undefined }; useStore.getState().setLayer(l.id, { unit: undefined, rowH: undefined, h: tableHeightFor(next, l.w) }); commit() }}>Reset stretch</button>}
-            <button className="btn" title="Give every column the same width" onClick={() => set({ columns: l.columns.map(c => ({ ...c, width: 1 })) })}>Equal columns</button>
-          </div>
-        )}
       </div>
 
-      <PositionSection l={l} />
-      <AnimationSection l={l} />
+      <TableTextSection l={l} />
+      <TableDesignSection l={l} />
+      <RowIntroSection l={l} />
     </>
   )
-}
+})

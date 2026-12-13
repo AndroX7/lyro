@@ -1,7 +1,7 @@
 import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx, KeyScreen, ScreenQuad} from '../types'
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
 
@@ -173,6 +173,31 @@ export function normalizeGroupFx(raw: unknown): GroupFxT | null {
 }
 
 /** Coerce untrusted/older layer data into a valid Layer, filling defaults. Layers without `kind` are text (v1). */
+const TABLE_ROLES: readonly TableTextRole[] = ['title', 'head', 'name', 'amount', 'cell']
+
+function normalizeLooks(raw: Record<string, unknown>): Partial<Record<TableTextRole, TextLook>> {
+  const out: Partial<Record<TableTextRole, TextLook>> = {}
+  for (const role of TABLE_ROLES) {
+    const r = raw[role]
+    if (!r || typeof r !== 'object') continue
+    const k = r as Record<string, unknown>
+    out[role] = {
+      font: str(k.font, 'Inter').slice(0, 80), weight: Math.round(num(k.weight, 600, 100, 900)), bold: bool(k.bold, false),
+      size: num(k.size, 18, 4, 300), track: num(k.track, 0, -20, 60), upper: bool(k.upper, false),
+      fill: oneOf<Fill>(k.fill, ['solid', 'gradient'], 'solid'), c1: color(k.c1, '#ffffff'), c2: color(k.c2, '#ffffff'),
+      glow: bool(k.glow, false), glowC: color(k.glowC, '#ffffff'), glowB: num(k.glowB, 12, 0, 200),
+      stroke: bool(k.stroke, false), strokeC: color(k.strokeC, '#000000'), strokeW: num(k.strokeW, 3, 0, 60),
+      fx: oneOf<TextFx>(k.fx, TEXT_FX_IDS, 'none'), fxSpeed: num(k.fxSpeed, 2, 0.3, 20), fxC: color(k.fxC, '#ffffff'),
+    }
+  }
+  return out
+}
+
+const normalizeIntro = (r: Record<string, unknown>): RowIntro => ({
+  type: oneOf<RowIntro['type']>(r.type, ['fade', 'slide', 'rise', 'pop'], 'slide'),
+  stagger: num(r.stagger, 0.12, 0, 3), duration: num(r.duration, 0.5, 0.05, 5), delay: num(r.delay, 0.2, 0, 30),
+})
+
 export function normalizeLayer(raw: unknown, index: number): Layer {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const base = {
@@ -283,6 +308,18 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       radius: num(st.radius, base0.radius, 0, 60),
       rowStyle: oneOf<TableRowStyle>(st.rowStyle, ['flat', 'cards', 'pills'], base0.rowStyle),
       titleAlign: oneOf<Align>(st.titleAlign, ['left', 'center', 'right'], base0.titleAlign),
+      // custom design: only what was set
+      ...(st.panelFill === 'solid' || st.panelFill === 'linear' || st.panelFill === 'radial' ? { panelFill: st.panelFill } : {}),
+      ...(st.panel2 != null ? { panel2: color(st.panel2, base0.accent) } : {}),
+      ...(st.panelAngle != null ? { panelAngle: num(st.panelAngle, 90, -360, 360) } : {}),
+      ...(typeof st.panelImg === 'string' && st.panelImg ? { panelImg: st.panelImg.slice(0, 64), panelImgA: num(st.panelImgA, 1, 0, 1) } : {}),
+      ...(typeof st.border === 'boolean' ? { border: st.border, borderC: color(st.borderC, base0.accent), borderW: num(st.borderW, 2, 0.5, 40) } : {}),
+      ...(typeof st.glow === 'boolean' ? { glow: st.glow, glowC: color(st.glowC, base0.accent), glowB: num(st.glowB, 24, 0, 200) } : {}),
+      ...(st.shadow === true ? { shadow: true } : {}),
+      ...(st.rowFill === 'linear' ? { rowFill: 'linear' as const, row2: color(st.row2, base0.accent) } : {}),
+      ...(st.rowBorder === true ? { rowBorder: true } : {}),
+      ...(typeof st.headBar === 'string' ? { headBar: color(st.headBar, base0.accent) } : {}),
+      ...(st.gap != null ? { gap: num(st.gap, 8, 0, 60) } : {}),
     }
     const columns: TableColumn[] = (Array.isArray(r.columns) ? r.columns : d.columns).slice(0, MAX_COLUMNS).map((c, i) => {
       const o = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>
@@ -303,6 +340,8 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       shine: bool(r.shine, d.shine), flash: bool(r.flash, d.flash),
       ...(typeof r.unit === 'number' && r.unit > 0 ? { unit: num(r.unit, 1, 0.02, 50) } : {}),
       ...(typeof r.rowH === 'number' ? { rowH: num(r.rowH, 54, 22, 400) } : {}),
+      ...(r.looks && typeof r.looks === 'object' ? { looks: normalizeLooks(r.looks as Record<string, unknown>) } : {}),
+      ...(r.rowIntro && typeof r.rowIntro === 'object' ? { rowIntro: normalizeIntro(r.rowIntro as Record<string, unknown>) } : {}),
     }
   }
   if (r.kind === 'chat') {
@@ -385,7 +424,7 @@ function normalizeMarquee(raw: unknown): Marquee | null {
 export function layerFonts(l: Layer): string[] {
   if (l.kind === 'text' || l.kind === 'chat') return [l.font]
   if (l.kind === 'bracket') return l.design === 'esports' ? [l.style.font, l.style.nameFont] : [l.style.font]
-  if (l.kind === 'table') return [l.style.font, l.style.headFont]
+  if (l.kind === 'table') return [l.style.font, l.style.headFont, ...Object.values(l.looks ?? {}).map(k => k!.font)]
   return []
 }
 
@@ -396,6 +435,7 @@ export const docAssetIds = (d: { layers: Layer[]; bgKey: ChromaKey | null }) => 
 export function layerAssetIds(l: Layer): string[] {
   if (l.kind === 'image' || l.kind === 'frame') return [...(l.assetId ? [l.assetId] : []), ...keyAssetIds(l.key)]
   if (l.kind === 'bracket') return Object.values(l.logos)
+  if (l.kind === 'table') return l.style.panelImg ? [l.style.panelImg] : []
   return []
 }
 

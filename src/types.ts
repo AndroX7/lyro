@@ -348,6 +348,71 @@ export interface TableStyle {
   radius: number
   rowStyle: TableRowStyle
   titleAlign: Align
+  /* ---- custom design (absent = the template's own look) ---- */
+  /** panel paint: solid, or a gradient from `panel` to `panel2` */
+  panelFill?: 'solid' | 'linear' | 'radial'
+  panel2?: string
+  /** degrees, for the linear gradient */
+  panelAngle?: number
+  /** a picture behind everything in the panel (asset id), covering it */
+  panelImg?: string
+  /** 0..1 */
+  panelImgA?: number
+  /** the panel's outline: on with its colour and width (absent = the template's) */
+  border?: boolean
+  borderC?: string
+  borderW?: number
+  /** a coloured glow around the panel */
+  glow?: boolean
+  glowC?: string
+  glowB?: number
+  /** a soft shadow under the panel */
+  shadow?: boolean
+  /** rows: solid, or a left → right gradient from `row` to `row2` */
+  rowFill?: 'solid' | 'linear'
+  row2?: string
+  /** a thin outline around each row (in `line` colour) */
+  rowBorder?: boolean
+  /** a coloured bar behind the column headers (absent / null = none) */
+  headBar?: string | null
+  /** space between rows in design units (absent: the template's) */
+  gap?: number
+}
+
+/** The parts of a table whose text can be styled on its own. */
+export type TableTextRole = 'title' | 'head' | 'name' | 'amount' | 'cell'
+
+/** A text box's look, for one part of a table (sizes in the table's design units: px at 100%). */
+export interface TextLook {
+  font: string
+  weight: number
+  bold: boolean
+  size: number
+  track: number
+  upper: boolean
+  fill: Fill
+  c1: string
+  c2: string
+  glow: boolean
+  glowC: string
+  glowB: number
+  stroke: boolean
+  strokeC: string
+  strokeW: number
+  fx: TextFx
+  fxSpeed: number
+  fxC: string
+}
+
+/** Rows coming in one after another when the slide goes on air. */
+export interface RowIntro {
+  type: 'fade' | 'slide' | 'rise' | 'pop'
+  /** seconds between two rows */
+  stagger: number
+  /** seconds each row takes */
+  duration: number
+  /** seconds before the first row */
+  delay: number
 }
 
 /**
@@ -392,6 +457,10 @@ export interface TableLayer extends LayerBase {
   unit?: number
   /** row height in design units (absent: 54 × scale); dragging a row line or the bottom handle sets it */
   rowH?: number
+  /** custom text looks per part (absent = the template's) */
+  looks?: Partial<Record<TableTextRole, TextLook>>
+  /** rows' entrance on air (absent / null = none) */
+  rowIntro?: RowIntro | null
 }
 
 export type ShapeForm = 'rect' | 'ellipse' | 'pill' | 'triangle' | 'diamond' | 'polygon' | 'star' | 'parallelogram' | 'arrow' | 'line'
