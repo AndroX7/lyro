@@ -165,8 +165,8 @@ export function ElimFxSection({ note }: { note?: string }) {
         <div className="field">
           <div className="lbl">Show</div>
           <div className="seg" role="radiogroup" aria-label="Where the effect shows">
+            <button role="radio" aria-checked={fx.place === 'screen'} className={fx.place === 'screen' ? 'on' : ''} onClick={() => set({ place: 'screen' }, true)} title="Over the whole overlay, whichever card is eliminated">Whole overlay</button>
             <button role="radio" aria-checked={fx.place === 'card'} className={fx.place === 'card' ? 'on' : ''} onClick={() => set({ place: 'card' }, true)} title="Over each eliminated card, inside its box">On the card</button>
-            <button role="radio" aria-checked={fx.place === 'screen'} className={fx.place === 'screen' ? 'on' : ''} onClick={() => set({ place: 'screen' }, true)} title="Once over the whole overlay">Full screen</button>
           </div>
         </div>
         <div className="field grid2">

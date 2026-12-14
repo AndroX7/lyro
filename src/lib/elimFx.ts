@@ -18,7 +18,7 @@ import type { Rect } from './geometry'
 
 export const defaultElimFx = (assetId: string): ElimFx => ({
   assetId, key: 'black', green: { ...DEFAULT_KEY }, black: { ...DEFAULT_LUMA },
-  place: 'card', fit: 'cover', scale: 1, opacity: 1, loop: false, skull: true,
+  place: 'screen', fit: 'cover', scale: 1, opacity: 1, loop: false, skull: true,
 })
 
 /** a spot that can show the effect: its box, whether it is eliminated, and when that started (ms, performance.now) */

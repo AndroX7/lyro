@@ -142,7 +142,7 @@ export function normalizeElimFx(raw: unknown): ElimFx | null {
     key: oneOf<ElimKeyMode>(r.key, ['none', 'green', 'black'], 'black'),
     green: { color: k?.color ?? '#00ff00', similarity: k?.similarity ?? 0.4, smoothness: k?.smoothness ?? 0.08, spill: k?.spill ?? 0.1 },
     black: { threshold: num(b.threshold, 0.06, 0, 1), softness: num(b.softness, 0.12, 0, 1) },
-    place: oneOf<ElimFx['place']>(r.place, ['card', 'screen'], 'card'),
+    place: oneOf<ElimFx['place']>(r.place, ['card', 'screen'], 'screen'),
     fit: oneOf<ElimFx['fit']>(r.fit, ['cover', 'contain'], 'cover'),
     scale: num(r.scale, 1, 0.2, 4),
     opacity: num(r.opacity, 1, 0, 1),
