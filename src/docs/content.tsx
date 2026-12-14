@@ -304,7 +304,7 @@ export const SECTIONS: Section[] = [
       <ul className="ticks">
         <li>The player name is never touched by +1, Eliminate now or Reset.</li>
         <li>Each hook is a 3D claw mark, standing upright side by side where the numeral is: one white mark at I, two at II. A new one slashes in from the top.</li>
-        <li>At III the marks fill with blood and a third tears in, and the picture turns grey and nearly black with a 3D skull turning in, animated, live in OBS too.</li>
+        <li>At III the marks fill with blood and a third tears in, and the picture turns grey and nearly black with a skull popping in, animated, live in OBS too.</li>
         <li>The blood colour is set in the inspector (Claw colour); the text's size and alignment set the marks' size and place, and its glow glows around them.</li>
         <li><Kbd>−</Kbd> undoes one hook; <Kbd>{MOD} Z</Kbd> undoes an elimination in one step. Swap the picture any time with Replace in the frame settings.</li>
       </ul>
