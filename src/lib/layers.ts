@@ -1,6 +1,7 @@
 import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx, KeyScreen, ScreenQuad} from '../types'
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
+import { ALIGNS } from './textAlign'
 import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
@@ -193,6 +194,14 @@ function normalizeLooks(raw: Record<string, unknown>): Partial<Record<TableTextR
   return out
 }
 
+/** a table's alignments per part: only valid ones */
+function normalizeAligns(v: unknown): { aligns?: Partial<Record<TableTextRole, Align>> } {
+  if (!v || typeof v !== 'object') return {}
+  const out: Partial<Record<TableTextRole, Align>> = {}
+  for (const [k, a] of Object.entries(v)) if (['title', 'head', 'name', 'amount', 'cell'].includes(k) && ALIGNS.includes(a as Align)) out[k as TableTextRole] = a as Align
+  return Object.keys(out).length ? { aligns: out } : {}
+}
+
 const normalizeIntro = (r: Record<string, unknown>): RowIntro => ({
   type: oneOf<RowIntro['type']>(r.type, ['fade', 'slide', 'rise', 'pop'], 'slide'),
   stagger: num(r.stagger, 0.12, 0, 3), duration: num(r.duration, 0.5, 0.05, 5), delay: num(r.delay, 0.2, 0, 30),
@@ -307,7 +316,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       muted: color(st.muted, base0.muted), accent: color(st.accent, base0.accent), line: color(st.line, base0.line),
       radius: num(st.radius, base0.radius, 0, 60),
       rowStyle: oneOf<TableRowStyle>(st.rowStyle, ['flat', 'cards', 'pills'], base0.rowStyle),
-      titleAlign: oneOf<Align>(st.titleAlign, ['left', 'center', 'right'], base0.titleAlign),
+      titleAlign: oneOf<Align>(st.titleAlign, ALIGNS, base0.titleAlign),
       // custom design: only what was set
       ...(st.panelFill === 'solid' || st.panelFill === 'linear' || st.panelFill === 'radial' ? { panelFill: st.panelFill } : {}),
       ...(st.panel2 != null ? { panel2: color(st.panel2, base0.accent) } : {}),
@@ -323,7 +332,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     }
     const columns: TableColumn[] = (Array.isArray(r.columns) ? r.columns : d.columns).slice(0, MAX_COLUMNS).map((c, i) => {
       const o = (c && typeof c === 'object' ? c : {}) as Record<string, unknown>
-      return { label: str(o.label, `Column ${i + 1}`).slice(0, 40), align: oneOf<Align>(o.align, ['left', 'center', 'right'], 'left'), width: num(o.width, 1, 0.3, 10) }
+      return { label: str(o.label, `Column ${i + 1}`).slice(0, 40), align: oneOf<Align>(o.align, ALIGNS, 'left'), width: num(o.width, 1, 0.3, 10) }
     })
     if (!columns.length) columns.push({ label: 'Column 1', align: 'left', width: 1 })
     const rows = (Array.isArray(r.rows) ? r.rows : []).slice(0, MAX_ROWS)
@@ -342,6 +351,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       ...(typeof r.rowH === 'number' ? { rowH: num(r.rowH, 54, 22, 400) } : {}),
       ...(r.looks && typeof r.looks === 'object' ? { looks: normalizeLooks(r.looks as Record<string, unknown>) } : {}),
       ...(r.rowIntro && typeof r.rowIntro === 'object' ? { rowIntro: normalizeIntro(r.rowIntro as Record<string, unknown>) } : {}),
+      ...normalizeAligns(r.aligns),
     }
   }
   if (r.kind === 'chat') {
@@ -364,6 +374,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       opacity: num(r.opacity, d.opacity, 0.1, 1), fadeOld: num(r.fadeOld, d.fadeOld, 0, 1), topFade: bool(r.topFade, d.topFade),
       enter: oneOf<ChatEnter>(r.enter, ['slide', 'pop', 'side', 'fade'], d.enter),
       highlight: bool(r.highlight, d.highlight), highlightC: color(r.highlightC, d.highlightC),
+      ...(ALIGNS.includes(r.align as Align) && r.align !== 'left' ? { align: r.align as Align } : {}),
     }
   }
   if (r.kind === 'image') {
@@ -396,7 +407,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     size: num(r.size, d.size, 4, 2000),
     lh: num(r.lh, d.lh, 0.5, 3),
     track: num(r.track, d.track, -50, 200),
-    align: oneOf<Align>(r.align, ['left', 'center', 'right'], d.align),
+    align: oneOf<Align>(r.align, ALIGNS, d.align),
     fill: oneOf<Fill>(r.fill, ['solid', 'gradient'], d.fill),
     c1: color(r.c1, d.c1), c2: color(r.c2, d.c2),
     glow: bool(r.glow, d.glow), glowC: color(r.glowC, d.glowC), glowB: num(r.glowB, d.glowB, 0, 200),

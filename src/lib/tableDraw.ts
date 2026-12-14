@@ -1,4 +1,5 @@
-import type { Asset, TableLayer, TableTextRole, TextLayer, TextLook } from '../types'
+import type { Align, Asset, TableLayer, TableTextRole, TextLayer, TextLook } from '../types'
+import { canvasAlign, fillAligned } from './textAlign'
 import { layerX, layerY } from './geometry'
 import { isAmountColumn } from './table'
 
@@ -198,6 +199,11 @@ export const TEXT_ROLES: { id: TableTextRole; label: string; hint: string }[] = 
   { id: 'cell', label: 'Other cells', hint: 'Every other cell (messages…)' },
 ]
 
+/** How a part of the table lines up: its own setting, else its column's (the title: the template's). */
+export function alignOf(l: TableLayer, role: TableTextRole, col = 0): Align {
+  return l.aligns?.[role] ?? (role === 'title' ? l.style.titleAlign : l.columns[col]?.align ?? 'left')
+}
+
 /** The template's own look for a part of the table: where customising it starts. */
 export function defaultLook(l: TableLayer, role: TableTextRole): TextLook {
   const st = l.style
@@ -225,7 +231,7 @@ interface Job {
   x: number
   cy: number
   w: number
-  align: CanvasTextAlign
+  align: Align
   /** its row's entrance / new-row slide: alpha, offset, scale around (ox, oy) */
   a: number
   dx: number
@@ -265,7 +271,7 @@ function flushText(ctx: CanvasRenderingContext2D, jobs: Job[], X0: number, Y0: n
       const tl: TextLayer = prev && prev.look === lk && prev.l.text === j.text && prev.l.x === box.x && prev.l.y === box.y && prev.l.w === box.w && prev.k === k && prev.sc === sc && prev.l.align === j.align ? prev.l : {
         id: j.key, kind: 'text', name: '', x: box.x, y: box.y, w: box.w, visible: true, locked: false, dot: '#fff', group: null, anim: null,
         text: j.text, font: lk.font, weight: lk.weight, bold: lk.bold, size: Math.round(size * 10) / 10, lh: LH, track: Math.round(lk.track * sc * k * 10) / 10,
-        align: j.align as TextLayer['align'], fill: lk.fill, c1: lk.c1, c2: lk.c2,
+        align: j.align, fill: lk.fill, c1: lk.c1, c2: lk.c2,
         glow: lk.glow, glowC: lk.glowC, glowB: Math.round(lk.glowB * k), stroke: lk.stroke, strokeC: lk.strokeC, strokeW: Math.round(lk.strokeW * k * 10) / 10,
         fx: lk.fx, fxSpeed: lk.fxSpeed, fxC: lk.fxC,
       }
@@ -278,10 +284,9 @@ function flushText(ctx: CanvasRenderingContext2D, jobs: Job[], X0: number, Y0: n
     } else {
       // thumbnails: just the font and colour
       ctx.font = lookFont({ ...lk, size: lk.size * k }, sc)
-      ctx.textAlign = j.align
       ctx.textBaseline = 'middle'
       ctx.fillStyle = lk.c1
-      ctx.fillText(j.text, j.align === 'left' ? box.x : j.align === 'right' ? box.x + box.w : box.x + box.w / 2, Y0 + j.cy * k)
+      fillAligned(ctx, j.text, box.x, box.w, Y0 + j.cy * k, j.align)
     }
     ctx.restore()
   }
@@ -339,15 +344,17 @@ export function drawTableLayer(ctx: CanvasRenderingContext2D, l: TableLayer, W: 
     ctx.save()
     const bebas = /bebas|anton/i.test(st.headFont)
     ctx.font = f(bebas ? 40 : 30, bebas ? 400 : 800, st.headFont)
-    ctx.textAlign = st.titleAlign
-    const tx = st.titleAlign === 'left' ? PAD + 22 * lay.sc : st.titleAlign === 'right' ? DW - PAD - 6 : DW / 2
+    // a justified title sits where a left one does, spread to the right edge
+    const ta = alignOf(l, 'title'), at = canvasAlign(ta)
+    ctx.textAlign = at
+    const tx = at === 'left' ? PAD + 22 * lay.sc : at === 'right' ? DW - PAD - 6 : DW / 2
+    const bx = at === 'left' ? tx : PAD, bw = at === 'left' ? DW - PAD - tx : at === 'right' ? tx - PAD : DW - PAD * 2
     if (l.theme === 'neon') { ctx.shadowColor = rgba(st.accent, 0.9); ctx.shadowBlur = 16 }
     shadowText()
     if (looks.title) {
       // styled like a text box: drawn after the table, over it
       const lk = looks.title
-      const bx = st.titleAlign === 'left' ? tx : PAD, bw = st.titleAlign === 'left' ? DW - PAD - tx : st.titleAlign === 'right' ? tx - PAD : DW - PAD * 2
-      jobs.push({ look: lk, key: `${l.id}|t`, text: fitLook(ctx, lk, lay.sc, l.title, bw), x: bx, cy: ty, w: bw, align: st.titleAlign, a: 1, dx: 0, dy: 0, s: 1, ox: 0, oy: 0 })
+      jobs.push({ look: lk, key: `${l.id}|t`, text: fitLook(ctx, lk, lay.sc, l.title, bw), x: bx, cy: ty, w: bw, align: ta, a: 1, dx: 0, dy: 0, s: 1, ox: 0, oy: 0 })
       ctx.font = lookFont(lk, lay.sc)
     } else if (l.theme === 'candy' || l.theme === 'gold') {
       const tw = ctx.measureText(l.title).width
@@ -357,16 +364,16 @@ export function drawTableLayer(ctx: CanvasRenderingContext2D, l: TableLayer, W: 
       g.addColorStop(1, st.title)
       ctx.fillStyle = g
     } else ctx.fillStyle = st.title
-    if (!looks.title) ctx.fillText(l.title, tx, ty)
+    if (!looks.title) fillAligned(ctx, l.title, bx, bw, ty, ta)
     ctx.shadowColor = 'transparent'
     // accents around the title
     const tw = ctx.measureText(l.title).width
-    if (st.titleAlign === 'left') {
+    if (at === 'left') {
       ctx.fillStyle = st.accent
       ctx.beginPath()
       ctx.roundRect(PAD + 4 * lay.sc, ty - 15 * lay.sc, 5 * lay.sc, 30 * lay.sc, 3)
       ctx.fill()
-    } else if (st.titleAlign === 'center') {
+    } else if (at === 'center') {
       ctx.strokeStyle = rgba(st.accent, 0.7)
       ctx.lineWidth = 2
       for (const dir of [-1, 1]) {
@@ -406,13 +413,12 @@ export function drawTableLayer(ctx: CanvasRenderingContext2D, l: TableLayer, W: 
     shadowText()
     if (l.rank) { ctx.textAlign = 'center'; ctx.fillText('#', lay.rowX + innerPad(l, lay.rowH, lay.sc) + lay.rankW / 2, hy) }
     l.columns.forEach((c, i) => {
-      const b = lay.cols[i]
+      const b = lay.cols[i], a = alignOf(l, 'head', i)
       if (looks.head) {
-        jobs.push({ look: looks.head, key: `${l.id}|h${i}`, text: fitLook(ctx, looks.head, lay.sc, c.label, b.w), x: b.x, cy: hy, w: b.w, align: c.align, a: 1, dx: 0, dy: 0, s: 1, ox: 0, oy: 0 })
+        jobs.push({ look: looks.head, key: `${l.id}|h${i}`, text: fitLook(ctx, looks.head, lay.sc, c.label, b.w), x: b.x, cy: hy, w: b.w, align: a, a: 1, dx: 0, dy: 0, s: 1, ox: 0, oy: 0 })
         return
       }
-      ctx.textAlign = c.align
-      ctx.fillText(fit(ctx, c.label.toUpperCase(), b.w), c.align === 'left' ? b.x : c.align === 'right' ? b.x + b.w : b.x + b.w / 2, hy)
+      fillAligned(ctx, fit(ctx, c.label.toUpperCase(), b.w), b.x, b.w, hy, a)
     })
     ctx.restore()
     ctx.fillStyle = rgba(st.head, 0.35)
@@ -695,21 +701,21 @@ function drawRow(ctx: CanvasRenderingContext2D, l: TableLayer, lay: Layout, i: n
     }
   }
   // cells: the first column bold, amounts in the accent colour
-  l.columns.forEach((c, ci) => {
+  l.columns.forEach((_, ci) => {
     const b = lay.cols[ci], text = row[ci] ?? ''
     if (!text) return
     const amount = isAmountColumn(l, ci)
-    const lk = l.looks?.[amount ? 'amount' : ci === 0 ? 'name' : 'cell']
+    const role = amount ? 'amount' : ci === 0 ? 'name' : 'cell'
+    const lk = l.looks?.[role], a = alignOf(l, role, ci)
     if (lk) {
-      jobs.push({ look: lk, key: `${l.id}|r${i}c${ci}`, text: fitLook(ctx, lk, sc, text, b.w), x: b.x, cy: cy + 1, w: b.w, align: c.align, ...tf })
+      jobs.push({ look: lk, key: `${l.id}|r${i}c${ci}`, text: fitLook(ctx, lk, sc, text, b.w), x: b.x, cy: cy + 1, w: b.w, align: a, ...tf })
       return
     }
     ctx.font = ci === 0 ? f(i === 0 && l.medals ? 21 : 20, 700) : amount ? f(20, 800) : f(17, 500)
     ctx.fillStyle = amount ? st.accent : ci === 0 ? st.text : rgba(st.text, 0.78)
     if (amount && l.theme === 'neon') { ctx.shadowColor = rgba(st.accent, 0.7); ctx.shadowBlur = 10 }
     shadow()
-    ctx.textAlign = c.align
-    ctx.fillText(fit(ctx, text, b.w), c.align === 'left' ? b.x : c.align === 'right' ? b.x + b.w : b.x + b.w / 2, cy + 1)
+    fillAligned(ctx, fit(ctx, text, b.w), b.x, b.w, cy + 1, a)
     ctx.shadowColor = 'transparent'
   })
   ctx.restore()

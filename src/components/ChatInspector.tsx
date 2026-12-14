@@ -1,12 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../store'
-import type { ChatEnter, ChatLayer, ChatSource, LayerPatch } from '../types'
+import type { Align, ChatEnter, ChatLayer, ChatSource, LayerPatch } from '../types'
 import { InspectorHead, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
 import { BUILTIN_FONTS } from '../lib/fonts'
 import { pickAndAddFont } from '../lib/actions'
 import { chatDemoOn, chatMessages, chatStatus, chatVersion, onChat, pushTestComment, setChatDemo, validSession } from '../lib/chatFeed'
 import { chatShows, multiPlatform, sourceLabel } from '../lib/chatDraw'
 import { CHAT_SOURCES } from '../lib/layers'
+import { Icon } from './icons'
 
 /** where to open each platform's chat so Social Stream can read it */
 const SETUP: Record<ChatSource, React.ReactNode> = {
@@ -180,6 +181,15 @@ export function ChatInspector({ l }: { l: ChatLayer }) {
             </select>
           </div>
           <div><div className="lbl">Text size</div><NumIn k="px" label="Text size" value={l.size} min={8} max={200} onChange={v => set({ size: Math.min(200, Math.max(8, Math.round(v ?? l.size))) })} /></div>
+        </div>
+        <div className="field">
+          <div className="lbl">Alignment</div>
+          <div className="seg" role="radiogroup" aria-label="Alignment">
+            {([['left', Icon.alignLeft], ['center', Icon.alignCenter], ['right', Icon.alignRight], ['justify', Icon.alignJustify]] as [Align, () => React.ReactElement][]).map(([a, Ico]) => (
+              <button key={a} role="radio" aria-checked={(l.align ?? 'left') === a} className={(l.align ?? 'left') === a ? 'on' : ''} onClick={() => setNow({ align: a === 'left' ? undefined : a })}
+                title={a === 'justify' ? 'Justify: long comments spread their wrapped lines edge to edge' : `Comments on the ${a}`} aria-label={a === 'justify' ? 'Justify' : `Align ${a}`}><Ico /></button>
+            ))}
+          </div>
         </div>
         <div className="field grid2">
           <div><div className="lbl">Names</div><Swatch label="Name colour" value={l.nameC} onChange={nameC => set({ nameC })} /></div>

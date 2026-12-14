@@ -13,7 +13,7 @@ import {
   addColumn, addRow, applyTheme, clearRows, moveRow, pasteRows, removeColumn, removeRow, setCell, setColumn, sortTable, updateTable,
 } from '../lib/tableActions'
 
-const ALIGNS: { id: Align; label: string }[] = [{ id: 'left', label: 'L' }, { id: 'center', label: 'C' }, { id: 'right', label: 'R' }]
+const ALIGNS: { id: Align; label: string }[] = [{ id: 'left', label: 'L' }, { id: 'center', label: 'C' }, { id: 'right', label: 'R' }, { id: 'justify', label: 'J' }]
 const ROW_STYLES: { id: TableRowStyle; label: string }[] = [{ id: 'flat', label: 'Flat' }, { id: 'cards', label: 'Cards' }, { id: 'pills', label: 'Pills' }]
 const COLORS: [keyof TableStyle, string][] = [['accent', 'Accent'], ['text', 'Text'], ['title', 'Title'], ['head', 'Headers'], ['panel', 'Panel'], ['row', 'Rows']]
 
@@ -106,7 +106,7 @@ const TableBody = memo(function TableBody({ l }: { l: TableLayer }) {
   // template thumbnails: this table's own content in every look
   // template thumbnails: redrawn only when what they show changes, not when the table is moved or resized
   const thumbSig = JSON.stringify([l.columns, l.rows.slice(0, 3), l.rank, l.medals, l.zebra, l.scale, l.header])
-  const thumbs = useMemo(() => THEMES.map(t => ({ ...l, x: 0, y: 0, theme: t.id, style: THEMES.find(x => x.id === t.id)!.style, rows: l.rows.slice(0, 3), shine: false, scroll: false, shown: 0, showTitle: false, looks: undefined, rowIntro: null })),
+  const thumbs = useMemo(() => THEMES.map(t => ({ ...l, x: 0, y: 0, theme: t.id, style: THEMES.find(x => x.id === t.id)!.style, rows: l.rows.slice(0, 3), shine: false, scroll: false, shown: 0, showTitle: false, looks: undefined, rowIntro: null, aligns: undefined })),
     [thumbSig]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -157,7 +157,7 @@ const TableBody = memo(function TableBody({ l }: { l: TableLayer }) {
             <div key={i} className="tb-col">
               <input className="in" value={c.label} maxLength={40} aria-label={`Column ${i + 1} name`} onChange={e => setColumn(l.id, i, { label: e.target.value }, false)} onBlur={commit} />
               <div className="seg tb-align">
-                {ALIGNS.map(a => <button key={a.id} className={c.align === a.id ? 'on' : ''} onClick={() => setColumn(l.id, i, { align: a.id })} title={`Align ${a.id}`}>{a.label}</button>)}
+                {ALIGNS.map(a => <button key={a.id} className={c.align === a.id ? 'on' : ''} onClick={() => setColumn(l.id, i, { align: a.id })} title={a.id === 'justify' ? 'Justify: spread the words to the column width' : `Align ${a.id}`} aria-pressed={c.align === a.id}>{a.label}</button>)}
               </div>
               <div className="tb-width" title="Column width">
                 <button className="lbtn" onClick={() => setColumn(l.id, i, { width: Math.max(0.3, Math.round((c.width - 0.5) * 10) / 10) })} aria-label="Narrower">−</button>

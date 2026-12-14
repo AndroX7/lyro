@@ -16,6 +16,7 @@ import { drawChatLayer } from './chatDraw'
 import { drawTableLayer } from './tableDraw'
 import { drawShapeLayer } from './shapeDraw'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
+import { anchorX, canvasAlign, lineStart, spreadWords, spreads } from './textAlign'
 
 /**
  * The single renderer used by BOTH the editor canvas and the exported image,
@@ -38,7 +39,23 @@ const fauxBold = (l: TextLayer) => l.bold && !realBoldWeight(l.font)
 
 export const fontSpec = (l: Pick<TextLayer, 'weight' | 'size' | 'font'> & { bold?: boolean }) => `${textWeight(l)} ${l.size}px "${l.font}"`
 
-function paintLine(ctx: Ctx, mode: 'fill' | 'stroke', text: string, x: number, y: number, l: TextLayer) {
+/** width of a run of text in the context's font, letter spacing included */
+const runWidth = (ctx: Ctx, t: string, l: TextLayer) => ctx.measureText(t).width + (nativeLetterSpacing ? 0 : l.track * [...t].length)
+
+/**
+ * One line at anchor x (for the text's alignment). `full`: a justified line spread to the box's width;
+ * `text` is then the part of it shown (a typewriter), laid out where the whole line puts it.
+ */
+function paintLine(ctx: Ctx, mode: 'fill' | 'stroke', text: string, x: number, y: number, l: TextLayer, full?: string) {
+  const words = full ? spreadWords(full, l.w, t => runWidth(ctx, t, l)) : null
+  if (!words) return paintRun(ctx, mode, text, x, y, l)
+  for (const w of words) {
+    const shown = w.t.slice(0, Math.max(0, text.length - w.at))
+    if (shown) paintRun(ctx, mode, shown, x + w.x, y, l)
+  }
+}
+
+function paintRun(ctx: Ctx, mode: 'fill' | 'stroke', text: string, x: number, y: number, l: TextLayer) {
   if (nativeLetterSpacing || !l.track) {
     if (mode === 'fill') ctx.fillText(text, x, y)
     else ctx.strokeText(text, x, y)
@@ -48,7 +65,7 @@ function paintLine(ctx: Ctx, mode: 'fill' | 'stroke', text: string, x: number, y
   const chars = [...text]
   const widths = chars.map(c => ctx.measureText(c).width)
   const total = widths.reduce((a, b) => a + b, 0) + l.track * chars.length
-  let cx = l.align === 'left' ? x : l.align === 'right' ? x - total : x - total / 2
+  let cx = l.align === 'right' ? x - total : l.align === 'center' ? x - total / 2 : x
   const prev = ctx.textAlign
   ctx.textAlign = 'left'
   chars.forEach((c, i) => {
@@ -65,9 +82,9 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, char
   ctx.save()
   ctx.font = fontSpec(l)
   if (nativeLetterSpacing) ctx.letterSpacing = `${l.track}px`
-  ctx.textAlign = l.align
+  ctx.textAlign = canvasAlign(l.align)
   ctx.textBaseline = 'middle'
-  const ax = l.align === 'left' ? X : l.align === 'right' ? X + l.w : X + l.w / 2
+  const ax = anchorX(l.align, X, l.w)
 
   let fill: string | CanvasGradient = l.c1
   if (l.fill === 'gradient') {
@@ -79,32 +96,34 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, char
 
   // faux bold: an outline in the fill colour, about 4.5% of the font size thick
   const bw = fauxBold(l) ? Math.max(1, l.size * 0.045) : 0
-  const thicken = (t: string, ty: number) => {
+  const thicken = (t: string, ty: number, full?: string) => {
     if (!bw) return
     ctx.lineJoin = 'round'
     ctx.miterLimit = 2
     ctx.lineWidth = bw
     ctx.strokeStyle = fill
-    paintLine(ctx, 'stroke', t, ax, ty, l)
+    paintLine(ctx, 'stroke', t, ax, ty, l, full)
   }
 
   // claw mode: the marks replace the letters, inside the very same box (nothing moves)
   if (l.claw && l.text.trim()) { drawClaws(ctx, l, X, Y, h); ctx.restore(); return }
 
   let budget = chars >= 1 ? Infinity : Math.round(l.text.replace(/\n/g, '').length * chars)
-  layerLines(l).forEach((full, i) => {
+  const lines = layerLines(l)
+  lines.forEach((full, i) => {
     const t = budget >= full.length ? full : full.slice(0, Math.max(0, budget))
     budget -= full.length
     if (!t) return
     const ty = Y + lineH * (i + 0.5)
+    const spread = spreads(l.align, lines, i) ? full : undefined
     if (l.glow && l.glowB > 0) {
       ctx.save()
       ctx.shadowColor = l.glowC
       ctx.shadowBlur = l.glowB
       ctx.fillStyle = fill
-      paintLine(ctx, 'fill', t, ax, ty, l)
-      paintLine(ctx, 'fill', t, ax, ty, l)
-      thicken(t, ty)
+      paintLine(ctx, 'fill', t, ax, ty, l, spread)
+      paintLine(ctx, 'fill', t, ax, ty, l, spread)
+      thicken(t, ty, spread)
       ctx.restore()
     }
     if (l.stroke && l.strokeW > 0) {
@@ -112,11 +131,11 @@ export function drawTextLayer(ctx: Ctx, l: TextLayer, W: number, H: number, char
       ctx.miterLimit = 2
       ctx.lineWidth = l.strokeW * 2 + bw // the outline wraps the thickened letters
       ctx.strokeStyle = l.strokeC
-      paintLine(ctx, 'stroke', t, ax, ty, l)
+      paintLine(ctx, 'stroke', t, ax, ty, l, spread)
     }
-    thicken(t, ty)
+    thicken(t, ty, spread)
     ctx.fillStyle = fill
-    paintLine(ctx, 'fill', t, ax, ty, l)
+    paintLine(ctx, 'fill', t, ax, ty, l, spread)
   })
   ctx.restore()
 }
@@ -130,14 +149,14 @@ const hash01 = (n: number) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.54
  */
 function drawClaws(ctx: Ctx, l: TextLayer, X: number, Y: number, h: number) {
   let x0 = Infinity, x1 = -Infinity
-  for (const line of layerLines(l)) {
-    const w = ctx.measureText(line).width + (nativeLetterSpacing ? 0 : l.track * [...line].length)
-    const left = l.align === 'left' ? X : l.align === 'right' ? X + l.w - w : X + (l.w - w) / 2
+  layerLines(l).forEach((line, i, lines) => {
+    const w = spreads(l.align, lines, i) ? l.w : runWidth(ctx, line, l)
+    const left = lineStart(l.align, X, l.w, w)
     x0 = Math.min(x0, left); x1 = Math.max(x1, left + w)
-  }
+  })
   if (!Number.isFinite(x0)) return
   const spread = Math.max(x1 - x0, l.size * 0.8)
-  const left = l.align === 'left' ? x0 : l.align === 'right' ? x1 - spread : (x0 + x1 - spread) / 2
+  const left = l.align === 'right' ? x1 - spread : l.align === 'center' ? (x0 + x1 - spread) / 2 : x0
   // span the letters' real ink (ascent / descent of the first and last line), not the line-height box:
   // the glyphs sit high in that box, and claws filling it looked like the text dropped
   const lines = layerLines(l), lineH = l.size * l.lh
@@ -250,9 +269,9 @@ function clawBox(ctx: Ctx, l: TextLayer, W: number, H: number): ClawBox {
   ctx.font = fontSpec(l)
   const last = lines[lines.length - 1] || 'I'
   const m = ctx.measureText(last)
-  const w = m.width + (nativeLetterSpacing ? 0 : l.track * [...last].length)
+  const w = spreads(l.align, lines, lines.length - 1) ? l.w : m.width + (nativeLetterSpacing ? 0 : l.track * [...last].length)
   ctx.restore()
-  const cx = l.align === 'left' ? X + w / 2 : l.align === 'right' ? X + l.w - w / 2 : X + l.w / 2
+  const cx = l.align === 'right' ? X + l.w - w / 2 : l.align === 'center' ? X + l.w / 2 : X + w / 2
   const mid = Y + lineH * (lines.length - 0.5)
   const up = m.actualBoundingBoxAscent || l.size * 0.36, down = m.actualBoundingBoxDescent || l.size * 0.04
   const pad = (up + down) * 0.16
@@ -358,11 +377,11 @@ function textSprite(l: TextLayer, X: number, Y: number, W: number, H: number, sl
   ctx.font = fontSpec(l)
   if (nativeLetterSpacing) ctx.letterSpacing = `${l.track}px`
   let x0 = X, x1 = X + l.w
-  for (const line of layerLines(l)) {
-    const w = ctx.measureText(line).width + (nativeLetterSpacing ? 0 : l.track * [...line].length)
-    const left = l.align === 'left' ? X : l.align === 'right' ? X + l.w - w : X + (l.w - w) / 2
+  layerLines(l).forEach((line, i, lines) => {
+    const w = spreads(l.align, lines, i) ? l.w : runWidth(ctx, line, l)
+    const left = lineStart(l.align, X, l.w, w)
     x0 = Math.min(x0, left); x1 = Math.max(x1, left + w)
-  }
+  })
   const pad = Math.ceil((l.glow ? l.glowB * 2 : 0) + (l.stroke ? l.strokeW * 2 : 0) + l.size * 0.6)
   const ox = Math.floor(x0 - X) - pad, oy = -pad
   const cw = Math.ceil(x1 - X) + pad - ox, ch = layerHeight(l) + pad * 2
@@ -389,15 +408,15 @@ function strokeTextDashed(ctx: Ctx, l: TextLayer, W: number, H: number, offset: 
   ctx.globalAlpha *= alpha
   ctx.font = fontSpec(l)
   if (nativeLetterSpacing) ctx.letterSpacing = `${l.track}px`
-  ctx.textAlign = l.align
+  ctx.textAlign = canvasAlign(l.align)
   ctx.textBaseline = 'middle'
   ctx.lineJoin = 'round'
   ctx.setLineDash(dash)
   ctx.lineDashOffset = offset
   ctx.lineWidth = width
   ctx.strokeStyle = color
-  const ax = l.align === 'left' ? X : l.align === 'right' ? X + l.w : X + l.w / 2
-  layerLines(l).forEach((line, i) => paintLine(ctx, 'stroke', line, ax, Y + lineH * (i + 0.5), l))
+  const ax = anchorX(l.align, X, l.w)
+  layerLines(l).forEach((line, i, lines) => paintLine(ctx, 'stroke', line, ax, Y + lineH * (i + 0.5), l, spreads(l.align, lines, i) ? line : undefined))
   ctx.restore()
 }
 

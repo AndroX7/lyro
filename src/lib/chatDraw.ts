@@ -1,6 +1,7 @@
 import type { ChatLayer, ChatSource, Doc } from '../types'
 import { avatarImage, chatMessages, type ChatMsg } from './chatFeed'
 import { layerX, layerY } from './geometry'
+import { fillAligned, lineStart } from './textAlign'
 
 /**
  * Draws a chat layer: the newest comments stacked from the bottom of its box, each in an optional
@@ -109,6 +110,8 @@ export function drawChatLayer(ctx: CanvasRenderingContext2D, l: ChatLayer, W: nu
   const textW = Math.max(20, l.w - pad * 2 - av - gapX)
   const nameFont = `700 ${Math.round(s * 0.92)}px "${l.font}"`
   const textFont = `500 ${s}px "${l.font}"`
+  // comments sit at the box's left, centre or right; justified ones at the left, their wrapped lines spread
+  const align = l.align ?? 'left', side = align === 'justify' ? 'left' : align
 
   ctx.save()
   ctx.beginPath()
@@ -148,27 +151,29 @@ export function drawChatLayer(ctx: CanvasRenderingContext2D, l: ChatLayer, W: nu
     if (alpha > 0.003) {
       ctx.save()
       ctx.globalAlpha = alpha
-      // the newest one's own entrance
+      // bubble hugs its content (justified lines fill the whole text width)
+      ctx.font = textFont
+      const nameW = measureName(ctx, m, l, nameFont, s)
+      const contentW = align === 'justify' && lines.length > 1 ? textW : Math.max(...lines.map(t => ctx.measureText(t).width), nameW)
+      const bw = Math.min(l.w, pad * 2 + av + gapX + contentW)
+      const bx = lineStart(side, X, l.w, bw)
+      // the newest one's own entrance (from its own side, growing from its own corner)
       if (isNew && p < 1) {
-        if (l.enter === 'side') ctx.translate(-(1 - e) * Math.min(l.w, 240), 0)
+        if (l.enter === 'side') ctx.translate((side === 'right' ? 1 : -1) * (1 - e) * Math.min(l.w, 240), 0)
         if (l.enter === 'pop') {
-          const k = 0.7 + 0.3 * backOut(p)
-          ctx.translate(X, top + hgt)
+          const k = 0.7 + 0.3 * backOut(p), ox = side === 'right' ? bx + bw : side === 'center' ? bx + bw / 2 : bx
+          ctx.translate(ox, top + hgt)
           ctx.scale(k, k)
-          ctx.translate(-X, -(top + hgt))
+          ctx.translate(-ox, -(top + hgt))
         }
       }
-      // bubble hugs its content
-      ctx.font = textFont
-      const contentW = Math.max(...lines.map(t => ctx.measureText(t).width), measureName(ctx, m, l, nameFont, s))
-      const bw = Math.min(l.w, pad * 2 + av + gapX + contentW)
       const r = Math.min(l.radius, hgt / 2)
       // a fresh comment glows for a moment
       const glow = isNew && l.highlight && age < HIGHLIGHT ? Math.min(1, (HIGHLIGHT - age) / HIGHLIGHT_OUT) : 0
       if (l.bubble) {
         ctx.fillStyle = hexA(l.bubbleC, l.bubbleA)
         ctx.beginPath()
-        ctx.roundRect(X, top, bw, hgt, r)
+        ctx.roundRect(bx, top, bw, hgt, r)
         if (glow > 0) { ctx.shadowColor = hexA(l.highlightC, 0.55 * glow); ctx.shadowBlur = s * 0.9 }
         ctx.fill()
         ctx.shadowColor = 'transparent'
@@ -181,22 +186,23 @@ export function drawChatLayer(ctx: CanvasRenderingContext2D, l: ChatLayer, W: nu
         // no bubble: a short bar marks the new one
         ctx.fillStyle = hexA(l.highlightC, glow)
         ctx.beginPath()
-        ctx.roundRect(X, top + pad, Math.max(3, s * 0.14), hgt - pad * 2, 2)
+        ctx.roundRect(bx, top + pad, Math.max(3, s * 0.14), hgt - pad * 2, 2)
         ctx.fill()
       }
       const indent = !l.bubble && glow > 0 ? s * 0.4 : 0
       // without a bubble, a soft shadow keeps the text readable on any background
       const shadow = () => { if (!l.bubble) { ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = s * 0.3; ctx.shadowOffsetY = s * 0.06 } }
-      if (l.avatar) drawAvatar(ctx, m, X + pad + indent, top + pad, av, l.font)
-      const tx = X + pad + av + gapX + indent
+      if (l.avatar) drawAvatar(ctx, m, bx + pad + indent, top + pad, av, l.font)
+      const tx = bx + pad + av + gapX + indent, cw = Math.max(0, Math.min(contentW, bx + bw - pad - tx))
+      const nx0 = lineStart(side, tx, cw, nameW)
       let ty = top + pad
       ctx.font = nameFont
       ctx.fillStyle = (l.nameColors && m.nameColor) || l.nameC
       shadow()
-      ctx.fillText(m.name, tx, ty)
+      ctx.fillText(m.name, nx0, ty)
       ctx.shadowColor = 'transparent'
       if (l.badge && multiPlatform(l) && m.type) {
-        const nx = tx + ctx.measureText(m.name).width + s * 0.4
+        const nx = nx0 + ctx.measureText(m.name).width + s * 0.4
         const key = Object.keys(PLATFORM_LABEL).find(k => m.type.startsWith(k)) ?? m.type
         const label = PLATFORM_LABEL[key] ?? m.type
         ctx.font = `700 ${Math.round(s * 0.6)}px "${l.font}"`
@@ -212,7 +218,7 @@ export function drawChatLayer(ctx: CanvasRenderingContext2D, l: ChatLayer, W: nu
       ctx.font = textFont
       ctx.fillStyle = l.textC
       shadow()
-      for (const t of lines) { ctx.fillText(t, tx, ty); ty += lineH }
+      lines.forEach((t, li) => { fillAligned(ctx, t, tx, cw, ty, align, li < lines.length - 1); ty += lineH })
       ctx.restore()
     }
     bottom = top - between

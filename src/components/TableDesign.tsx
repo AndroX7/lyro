@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { useStore } from '../store'
-import type { RowIntro, TableLayer, TableStyle, TableTextRole, TextFx, TextLook } from '../types'
+import type { Align, RowIntro, TableLayer, TableStyle, TableTextRole, TextFx, TextLook } from '../types'
 import { NumIn, Swatch, Toggle } from './Inspector'
 import { Icon } from './icons'
 import { BUILTIN_FONTS, WEIGHT_NAMES, weightsFor } from '../lib/fonts'
 import { pickAndAddFont, pickScreenMedia } from '../lib/actions'
 import { TEXT_FX, fxInfo, fxNeedsGlow } from '../lib/textfx'
-import { TEXT_ROLES, defaultLook } from '../lib/tableDraw'
+import { TEXT_ROLES, alignOf, defaultLook } from '../lib/tableDraw'
 import { updateTable } from '../lib/tableActions'
 
 /**
@@ -64,6 +64,7 @@ export function TableTextSection({ l }: { l: TableLayer }) {
           </button>
         ))}
       </div>
+      <RoleAlign l={l} role={role} />
       <div className="field">
         <div className="lbl fx"><span>Custom {info.label.toLowerCase()} style</span><Toggle label={`Custom ${info.label} style`} on={!!look} onClick={toggle} /></div>
         {!look && <p className="help sub">{info.hint}: the template's style. Turn on to style it like a text box: font, size, gradient, outline, glow and effects.</p>}
@@ -75,6 +76,36 @@ export function TableTextSection({ l }: { l: TableLayer }) {
           <button className="btn" onClick={() => setLooks({ ...l.looks, [role]: defaultLook(l, role) }, true)}>Reset</button>
         </div>
       </>}
+    </div>
+  )
+}
+
+const ALIGN_ICONS: [Align, () => React.ReactElement][] = [['left', Icon.alignLeft], ['center', Icon.alignCenter], ['right', Icon.alignRight], ['justify', Icon.alignJustify]]
+
+/** How one part of the table lines up: its columns' / the template's own (Auto), or one for the whole part. */
+function RoleAlign({ l, role }: { l: TableLayer; role: TableTextRole }) {
+  const own = l.aligns?.[role]
+  const set = (a: Align | null) => {
+    const next = { ...l.aligns }
+    if (a) next[role] = a
+    else delete next[role]
+    updateTable(l.id, { aligns: Object.keys(next).length ? next : undefined }, true)
+  }
+  const auto = role === 'title' ? 'the template' : 'each column'
+  return (
+    <div className="field">
+      <div className="lbl"><span>Alignment</span>{!own && <span className="rmeta">from {auto}</span>}</div>
+      <div className="seg role-align" role="radiogroup" aria-label="Alignment">
+        <button role="radio" aria-checked={!own} className={!own ? 'on' : ''} onClick={() => set(null)} title={`Follow ${auto}`}>Auto</button>
+        {ALIGN_ICONS.map(([a, Ico]) => {
+          // Auto shows where the text lines up now, dimmed
+          const on = own === a, shown = !own && alignOf(l, role) === a && role === 'title'
+          return (
+            <button key={a} role="radio" aria-checked={on} className={(on ? 'on' : '') + (shown ? ' auto' : '')} onClick={() => set(a)}
+              title={a === 'justify' ? 'Justify: spread the words from edge to edge' : `Align ${a}`} aria-label={a === 'justify' ? 'Justify' : `Align ${a}`}><Ico /></button>
+          )
+        })}
+      </div>
     </div>
   )
 }

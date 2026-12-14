@@ -33,6 +33,7 @@ export const Icon = {
   alignLeft: () => <I><path d="M4 6h16M4 12h10M4 18h13" /></I>,
   alignCenter: () => <I><path d="M4 6h16M7 12h10M5.5 18h13" /></I>,
   alignRight: () => <I><path d="M4 6h16M10 12h10M7 18h13" /></I>,
+  alignJustify: () => <I><path d="M4 6h16M4 12h16M4 18h16" /></I>,
   reset: () => <I><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></I>,
   play: () => <I><path d="M7 4v16l13-8z" /></I>,
   pause: () => <I><path d="M8 4v16M16 4v16" /></I>,

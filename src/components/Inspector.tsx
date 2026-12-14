@@ -857,7 +857,7 @@ function TextInspector({ l }: { l: TextLayer }) {
   const { set, setNow } = usePatch(l.id)
   const weights = weightsFor(l.font, fonts)
   const fontMissing = !isFontAvailable(l.font, fonts)
-  const aligns: [Align, () => React.ReactElement][] = [['left', Icon.alignLeft], ['center', Icon.alignCenter], ['right', Icon.alignRight]]
+  const aligns: [Align, () => React.ReactElement][] = [['left', Icon.alignLeft], ['center', Icon.alignCenter], ['right', Icon.alignRight], ['justify', Icon.alignJustify]]
 
   return (
     <>
@@ -909,7 +909,7 @@ function TextInspector({ l }: { l: TextLayer }) {
             </div>
             <div className="seg">
               {aligns.map(([a, Ico]) => (
-                <button key={a} className={l.align === a ? 'on' : ''} onClick={() => setNow({ align: a })} title={`Align ${a}`} aria-label={`Align ${a}`} aria-pressed={l.align === a}><Ico /></button>
+                <button key={a} className={l.align === a ? 'on' : ''} onClick={() => setNow({ align: a })} title={a === 'justify' ? 'Justify: spread each line to the box width (the last line of several stays left)' : `Align ${a}`} aria-label={a === 'justify' ? 'Justify' : `Align ${a}`} aria-pressed={l.align === a}><Ico /></button>
               ))}
             </div>
           </div>

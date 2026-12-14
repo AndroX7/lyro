@@ -134,7 +134,8 @@ function InlineEditor({ l, W, H }: { l: TextLayer; W: number; H: number }) {
       style={{
         left: layerX(l, W), top: layerY(l, H), width: l.w, height: layerHeight(l),
         font: `${l.weight} ${l.size}px "${l.font}"`, lineHeight: l.lh, letterSpacing: l.track + 'px',
-        textAlign: l.align, color: l.c1,
+        // justify: CSS spreads lines that end in a line break only through text-align-last
+        textAlign: l.align, textAlignLast: l.align === 'justify' ? 'justify' : undefined, color: l.c1,
       }}
     />
   )

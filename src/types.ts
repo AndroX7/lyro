@@ -1,4 +1,5 @@
-export type Align = 'left' | 'center' | 'right'
+/** justify: a line's words spread to fill its box from edge to edge */
+export type Align = 'left' | 'center' | 'right' | 'justify'
 export type Fill = 'solid' | 'gradient'
 export type Tool = 'select' | 'text'
 export type ExportFormat = 'png' | 'gif' | 'mp4'
@@ -314,6 +315,8 @@ export interface ChatLayer extends LayerBase {
   /** the newest comment lights up for a moment */
   highlight: boolean
   highlightC: string
+  /** where comments sit in the box and how their text lines up (absent = left) */
+  align?: Align
 }
 
 /** a table's look, from its template (every colour can be changed after) */
@@ -461,6 +464,8 @@ export interface TableLayer extends LayerBase {
   looks?: Partial<Record<TableTextRole, TextLook>>
   /** rows' entrance on air (absent / null = none) */
   rowIntro?: RowIntro | null
+  /** alignment per part, over the columns' own (and the template's title) */
+  aligns?: Partial<Record<TableTextRole, Align>>
 }
 
 export type ShapeForm = 'rect' | 'ellipse' | 'pill' | 'triangle' | 'diamond' | 'polygon' | 'star' | 'parallelogram' | 'arrow' | 'line'
