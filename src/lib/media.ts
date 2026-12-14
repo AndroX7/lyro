@@ -148,6 +148,9 @@ export function movingAssets(doc: Doc, assets: Record<string, Asset>): Asset[] {
   }
   // videos / GIFs on the background's green screens
   for (const id of keyAssetIds(doc.bgKey)) { const a = assets[id]; if (a?.media) out.set(a.id, a) }
+  // a looping eliminated effect on screen
+  const fx = doc.elimFx && doc.elimFx.loop && doc.layers.some(l => l.dead) ? assets[doc.elimFx.assetId] : undefined
+  if (fx?.media) out.set(fx.id, fx)
   return [...out.values()]
 }
 

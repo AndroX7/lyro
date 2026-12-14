@@ -2,6 +2,7 @@ import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, 
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import { ALIGNS } from './textAlign'
+import type { ElimFx, ElimKeyMode } from '../types'
 import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
@@ -126,6 +127,27 @@ export function normalizeKey(raw: unknown): ChromaKey | null {
     smoothness: num(r.smoothness, 0.08, 0, 1),
     spill: num(r.spill, 0.1, 0, 1),
     ...(screens.length ? { screens } : {}),
+  }
+}
+
+/** the eliminated effect, or null when there is none / no media for it */
+export function normalizeElimFx(raw: unknown): ElimFx | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.assetId !== 'string' || !r.assetId) return null
+  const k = normalizeKey(r.green)
+  const b = (r.black && typeof r.black === 'object' ? r.black : {}) as Record<string, unknown>
+  return {
+    assetId: r.assetId.slice(0, 64),
+    key: oneOf<ElimKeyMode>(r.key, ['none', 'green', 'black'], 'black'),
+    green: { color: k?.color ?? '#00ff00', similarity: k?.similarity ?? 0.4, smoothness: k?.smoothness ?? 0.08, spill: k?.spill ?? 0.1 },
+    black: { threshold: num(b.threshold, 0.06, 0, 1), softness: num(b.softness, 0.12, 0, 1) },
+    place: oneOf<ElimFx['place']>(r.place, ['card', 'screen'], 'card'),
+    fit: oneOf<ElimFx['fit']>(r.fit, ['cover', 'contain'], 'cover'),
+    scale: num(r.scale, 1, 0.2, 4),
+    opacity: num(r.opacity, 1, 0, 1),
+    loop: bool(r.loop, false),
+    skull: bool(r.skull, true),
   }
 }
 
@@ -440,7 +462,7 @@ export function layerFonts(l: Layer): string[] {
 }
 
 /** Images used by a doc: its layers' and the background's screens. */
-export const docAssetIds = (d: { layers: Layer[]; bgKey: ChromaKey | null }) => [...d.layers.flatMap(layerAssetIds), ...keyAssetIds(d.bgKey)]
+export const docAssetIds = (d: { layers: Layer[]; bgKey: ChromaKey | null; elimFx?: { assetId: string } | null }) => [...d.layers.flatMap(layerAssetIds), ...keyAssetIds(d.bgKey), ...(d.elimFx?.assetId ? [d.elimFx.assetId] : [])]
 
 /** Images used by a layer: an image layer's picture, a filled frame's, a bracket's team logos. */
 export function layerAssetIds(l: Layer): string[] {

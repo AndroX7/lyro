@@ -4,6 +4,7 @@ import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, T
 import { Icon } from './icons'
 import { ChatInspector } from './ChatInspector'
 import { WeatherSection } from './WeatherPanel'
+import { ElimFxSection } from './ElimFxPanel'
 import { TableInspector } from './TableInspector'
 import { ShapeInspector } from './ShapeInspector'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
@@ -443,6 +444,7 @@ function CanvasInfo() {
       </div>
       <BackgroundKey />
       <WeatherSection />
+      <ElimFxSection />
       <div className="no-sel">
         <div className="tip"><Icon.text /><div><b>No coordinates needed.</b> Pick the Text tool (<kbd>T</kbd>) and drag a box over the spot on your overlay. The box height sets the font size.</div></div>
         <div className="tip"><Icon.image /><div><b>Decorate the frame.</b> Drop a logo, sticker, GIF or video onto the canvas (or use <b>Add media</b>, or paste with <kbd>Ctrl V</kbd>). It becomes a layer you can drag and resize, with green-screen removal if you need it.</div></div>
@@ -516,6 +518,7 @@ function GeneratorSection({ link }: { link: string }) {
           <div><div className="lbl">Claw colour</div><Swatch label="Claw colour" value={text.clawC ?? '#a3000f'} onChange={clawC => setLayer(text.id, { clawC })} /></div>
           <div><div className="lbl">&nbsp;</div>{both}</div>
         </div>
+        <ElimFxSection note="Played when this player reaches III (or Eliminate now). Its background is removed live: a black screen or a green screen." />
         <p className="help sub">It starts empty; each +1 adds a claw mark: white at I and II, bloody at III, when the picture gets the eliminated look; Eliminate now jumps straight there, Reset empties it again. The player name is never changed by counting or resetting. Double-click the picture on the canvas for +1. Swap the picture with Replace in the frame settings below.</p>
       </> : <>
         <div className="gen-row">
@@ -549,6 +552,7 @@ export function InspectorHead({ l }: { l: Layer }) {
     </div>
     {l.group && <ParentBar group={l.group} />}
     {l.link && <GeneratorSection link={l.link} />}
+    {l.dead && !l.link && <ElimFxSection />}
     </>
   )
 }
@@ -802,6 +806,7 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
           ? 'Click any of its layers to pick the whole group, double-click to pick just one. Drag the corner to scale everything together.'
           : 'Grouped layers move, scale and get saved together.'}</p>
       </div>
+      {picked.every(l => l.dead) && <ElimFxSection />}
       {group && <GroupAnimation group={group} />}
       <BulkAnimation key={ids.join()} layers={picked} group={group} title={group ? 'Element animations' : 'Animation'} />
       <div className="sec">

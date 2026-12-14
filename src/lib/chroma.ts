@@ -63,10 +63,30 @@ void main() {
   gl_FragColor = vec4(rgb * a, a);
 }`
 
+/**
+ * Black-screen removal (effects filmed on black: sparks, frost, smoke…): what is brighter shows, black
+ * goes, and the colour is un-multiplied so it looks like a Screen blend, glow included. `lo` crushes
+ * the near-black noise of compressed video, `soft` is how gradually it comes in above that.
+ */
+const LUMA = `
+precision mediump float;
+varying vec2 uv;
+uniform sampler2D tex;
+uniform float lo, soft;
+void main() {
+  vec4 c = texture2D(tex, uv);
+  float m = max(c.r, max(c.g, c.b));
+  float k = smoothstep(lo, lo + max(soft, 0.0001), m) * c.a;
+  gl_FragColor = vec4(c.rgb * k, m * k);
+}`
+
 interface Gpu {
   canvas: HTMLCanvasElement
   gl: WebGLRenderingContext
+  prog: WebGLProgram
   loc: Record<'px' | 'keyCbCr' | 'similarity' | 'smoothness' | 'spill', WebGLUniformLocation | null>
+  luma: WebGLProgram | null
+  lumaLoc: Record<'lo' | 'soft', WebGLUniformLocation | null>
 }
 
 let gpu: Gpu | null | undefined
@@ -83,24 +103,34 @@ function initGpu(): Gpu | null {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
       return s
     }
-    const prog = gl.createProgram()!
-    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT))
-    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG))
-    gl.linkProgram(prog)
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null
+    const link = (frag: string) => {
+      const prog = gl.createProgram()!
+      gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT))
+      gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, frag))
+      gl.bindAttribLocation(prog, 0, 'p') // both programs share the one quad
+      gl.linkProgram(prog)
+      return gl.getProgramParameter(prog, gl.LINK_STATUS) ? prog : null
+    }
+    const prog = link(FRAG)
+    if (!prog) return null
+    let luma: WebGLProgram | null = null
+    try { luma = link(LUMA) } catch { /* black-screen removal falls back to the CPU */ }
     gl.useProgram(prog)
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-    const p = gl.getAttribLocation(prog, 'p')
-    gl.enableVertexAttribArray(p)
-    gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) {
       gl.texParameteri(gl.TEXTURE_2D, k, v)
     }
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     const u = (n: string) => gl.getUniformLocation(prog, n)
-    return { canvas, gl, loc: { px: u('px'), keyCbCr: u('keyCbCr'), similarity: u('similarity'), smoothness: u('smoothness'), spill: u('spill') } }
+    const lu = (n: string) => (luma ? gl.getUniformLocation(luma, n) : null)
+    return {
+      canvas, gl, prog, loc: { px: u('px'), keyCbCr: u('keyCbCr'), similarity: u('similarity'), smoothness: u('smoothness'), spill: u('spill') },
+      luma, lumaLoc: { lo: lu('lo'), soft: lu('soft') },
+    }
   } catch {
     return null
   }
@@ -108,6 +138,7 @@ function initGpu(): Gpu | null {
 
 function keyGpu(g: Gpu, src: CanvasImageSource, w: number, h: number, k: ChromaKey): HTMLCanvasElement | null {
   const { gl, canvas, loc } = g
+  gl.useProgram(g.prog)
   if (canvas.width !== w) canvas.width = w
   if (canvas.height !== h) canvas.height = h
   gl.viewport(0, 0, w, h)
@@ -122,6 +153,26 @@ function keyGpu(g: Gpu, src: CanvasImageSource, w: number, h: number, k: ChromaK
   gl.uniform1f(loc.similarity, k.similarity)
   gl.uniform1f(loc.smoothness, k.smoothness)
   gl.uniform1f(loc.spill, k.spill)
+  gl.clearColor(0, 0, 0, 0)
+  gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  return canvas
+}
+
+function lumaGpu(g: Gpu, src: CanvasImageSource, w: number, h: number, k: LumaKey): HTMLCanvasElement | null {
+  const { gl, canvas } = g
+  if (!g.luma) return null
+  gl.useProgram(g.luma)
+  if (canvas.width !== w) canvas.width = w
+  if (canvas.height !== h) canvas.height = h
+  gl.viewport(0, 0, w, h)
+  try {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src as TexImageSource)
+  } catch {
+    return null
+  }
+  gl.uniform1f(g.lumaLoc.lo, k.threshold)
+  gl.uniform1f(g.lumaLoc.soft, k.softness)
   gl.clearColor(0, 0, 0, 0)
   gl.clear(gl.COLOR_BUFFER_BIT)
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
@@ -161,7 +212,43 @@ function keyCpu(src: CanvasImageSource, w: number, h: number, k: ChromaKey): HTM
   return canvas
 }
 
+function lumaCpu(src: CanvasImageSource, w: number, h: number, k: LumaKey): HTMLCanvasElement {
+  if (!cpu) {
+    const canvas = document.createElement('canvas')
+    cpu = { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true })! }
+  }
+  const { canvas, ctx } = cpu
+  canvas.width = w
+  canvas.height = h
+  ctx.drawImage(src, 0, 0, w, h)
+  const img = ctx.getImageData(0, 0, w, h)
+  const d = img.data
+  const lo = k.threshold * 255, soft = Math.max(k.softness * 255, 0.01)
+  for (let i = 0; i < d.length; i += 4) {
+    const m = Math.max(d[i], d[i + 1], d[i + 2])
+    const t = Math.min(1, Math.max(0, (m - lo) / soft)), s = t * t * (3 - 2 * t)
+    // putImageData takes straight colour: the un-multiplied colour (rgb / m) at alpha m × s
+    const a = (m / 255) * s * (d[i + 3] / 255)
+    if (m > 0) { d[i] = (d[i] * 255) / m; d[i + 1] = (d[i + 1] * 255) / m; d[i + 2] = (d[i + 2] * 255) / m }
+    d[i + 3] = a * 255
+  }
+  ctx.putImageData(img, 0, 0)
+  return canvas
+}
+
 /* ---------- public ---------- */
+
+/** removal of a black screen: below `threshold` (0..1 brightness) is gone, fading in over `softness` */
+export interface LumaKey { threshold: number; softness: number }
+export const DEFAULT_LUMA: LumaKey = { threshold: 0.06, softness: 0.12 }
+
+/** Remove the black from `src` (see LUMA). The returned canvas is shared: draw it right away. */
+export function applyLumaKey(src: CanvasImageSource, k: LumaKey): CanvasImageSource {
+  const { w, h } = sourceSize(src)
+  if (!w || !h) return src
+  if (gpu === undefined) gpu = initGpu()
+  return (gpu && lumaGpu(gpu, src, w, h, k)) || lumaCpu(src, w, h, k)
+}
 
 /** Still images are keyed once per setting and kept; video/animation frames are keyed every time. */
 const still = new WeakMap<object, { sig: string; canvas: HTMLCanvasElement }>()

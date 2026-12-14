@@ -239,7 +239,7 @@ export async function openProject(file: Blob) {
       const tpl = p.deck.slides[0].doc
       const doc = s.bg ? { ...tpl, width: s.doc.width, height: s.doc.height } : tpl
       // keep the image elements and frames already in this project
-      useStore.setState({ doc: tidyGroups({ ...doc, name: s.doc.name, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups, bgKey: s.doc.bgKey, groupFx: s.doc.groupFx, weather: s.doc.weather }), sel: [], editing: null })
+      useStore.setState({ doc: tidyGroups({ ...doc, name: s.doc.name, layers: [...doc.layers, ...s.doc.layers.filter(l => l.kind !== 'text')], groups: s.doc.groups, bgKey: s.doc.bgKey, groupFx: s.doc.groupFx, weather: s.doc.weather, elimFx: s.doc.elimFx }), sel: [], editing: null })
       s.commit()
       return toast(`Loaded ${doc.layers.length} text layers from the template.`)
     }

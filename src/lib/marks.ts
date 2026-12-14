@@ -1,6 +1,7 @@
 import type { Doc, Layer } from '../types'
 import { boundsOf, layerRect, type Rect } from './geometry'
 import { clawsAnimating } from './fxart'
+import { elimFxBusy } from './elimFx'
 
 /**
  * "Eliminated" marks: a marked layer (picture, frame, text) or a whole group / template turns grey
@@ -47,8 +48,14 @@ export function markProgress(key: string, on: boolean, instant: boolean): number
 export const marksAnimating = () => {
   const now = performance.now()
   for (const s of states.values()) if (now - s.at < MARK_MS) return true
-  // the hook counter's claw marks slashing in count as marks too
-  return clawsAnimating()
+  // the hook counter's claw marks slashing in, and an eliminated effect playing, count as marks too
+  return clawsAnimating() || elimFxBusy()
+}
+
+/** when `key` was last marked (performance.now ms); -Infinity when it is not, or was already at load */
+export function markStart(key: string) {
+  const s = states.get(key)
+  return s?.on ? s.at : -Infinity
 }
 
 export const docHasMarks = (doc: Doc) => doc.layers.some(l => l.dead)

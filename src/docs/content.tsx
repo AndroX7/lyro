@@ -351,6 +351,7 @@ export const SECTIONS: Section[] = [
       </div>
       <ul className="ticks">
         <li>Switching a mark on or off animates (the card fades to dark, the skull pops in), in the editor and live in OBS.</li>
+        <li><b>Eliminated effect:</b> import a video, GIF or animated WebP (frost, fire, blood, glitch…) in the inspector of an eliminated card, or in the Canvas panel. It plays each time a card is eliminated, over the card (cut to its shape) or over the whole screen, once or looping. Its background is removed live: <b>Black screen</b> for effects filmed on black (the light stays, glow included) or <b>Green screen</b> with the same keyer as the green-screen removal. Turn <b>Skull too</b> off to show only the effect.</li>
         <li>Exports show the end state. The mark is saved with the project; templates always come in unmarked.</li>
       </ul>
     </>,

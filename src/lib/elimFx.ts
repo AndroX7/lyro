@@ -1,0 +1,141 @@
+import type { Asset, Doc, ElimFx } from '../types'
+import { DEFAULT_KEY, DEFAULT_LUMA, applyKey, applyLumaKey, sourceSize } from './chroma'
+import { assetFrame } from './media'
+import type { Rect } from './geometry'
+
+/**
+ * The eliminated effect: a video (or GIF / animated WebP) the user imported, played when a card is
+ * marked eliminated, over that card (clipped to it) or once over the whole screen. Its background is
+ * removed live: a green (any colour) screen with the chroma key, or a black screen with the luma key.
+ *
+ * Playback: a video plays on the asset's own (muted) element, restarted from its first frame when a
+ * card is newly eliminated, so it costs no extra decoder. Each renderer (editor, OBS) notices the mark
+ * itself, like the skull, and an overlay that loads with a card already eliminated does not replay it.
+ *
+ * Cost: one keyed frame per new video frame (the GPU key, ~1 ms at 720p), reused for every card and for
+ * the screen refreshes between video frames; sources wider than KEY_MAX are keyed at KEY_MAX.
+ */
+
+export const defaultElimFx = (assetId: string): ElimFx => ({
+  assetId, key: 'black', green: { ...DEFAULT_KEY }, black: { ...DEFAULT_LUMA },
+  place: 'card', fit: 'cover', scale: 1, opacity: 1, loop: false, skull: true,
+})
+
+/** a spot that can show the effect: its box, whether it is eliminated, and when that started (ms, performance.now) */
+export interface FxSpot { box: Rect; on: boolean; at: number; clip?: (ctx: CanvasRenderingContext2D) => void }
+
+/** how long a still picture shows when it plays once */
+const STILL_S = 2
+const KEY_MAX = 1280
+
+let busyUntil = 0
+let loopSeen = -Infinity
+let previewAt = -Infinity
+const restarted = new Map<string, number>()
+const previewers = new Set<() => void>()
+
+/** true while an effect is on screen and moving (the editor and OBS keep redrawing) */
+export const elimFxBusy = () => { const now = performance.now(); return now < busyUntil || now - loopSeen < 400 }
+
+/** Play the effect again on every eliminated card now (editor preview). */
+export function previewElimFx() {
+  previewAt = performance.now()
+  for (const f of previewers) f()
+}
+/** `f` runs when a preview starts (the stage starts redrawing); returns an unsubscribe */
+export function onElimPreview(f: () => void) { previewers.add(f); return () => { previewers.delete(f) } }
+
+const durationOf = (a: Asset) => a.media?.duration ?? STILL_S
+
+/* ---------- keying ---------- */
+
+let small: HTMLCanvasElement | null = null
+let keyed: { canvas: HTMLCanvasElement; src: CanvasImageSource | null; time: number; sig: string } | null = null
+
+/** The source with its background removed, kept until the next video frame (or setting) arrives. */
+function keyedFrame(fx: ElimFx, src: CanvasImageSource): CanvasImageSource {
+  if (fx.key === 'none') return src
+  const time = src instanceof HTMLVideoElement ? src.currentTime : 0
+  const sig = fx.key === 'green' ? `g|${fx.green.color}|${fx.green.similarity}|${fx.green.smoothness}|${fx.green.spill}` : `b|${fx.black.threshold}|${fx.black.softness}`
+  if (keyed && keyed.src === src && keyed.time === time && keyed.sig === sig) return keyed.canvas
+  let { w, h } = sourceSize(src)
+  if (!w || !h) return src
+  let input: CanvasImageSource = src
+  if (w > KEY_MAX) {
+    // a 4K effect is keyed at 1280 wide: plenty for a card, and a quarter of the work
+    h = Math.round((h * KEY_MAX) / w); w = KEY_MAX
+    small ??= document.createElement('canvas')
+    if (small.width !== w) small.width = w
+    if (small.height !== h) small.height = h
+    const sx = small.getContext('2d')!
+    sx.clearRect(0, 0, w, h)
+    sx.drawImage(src, 0, 0, w, h)
+    input = small
+  }
+  const out = fx.key === 'green' ? applyKey(input, fx.green) : applyLumaKey(input, fx.black)
+  // the keyer's canvas is shared with other keyed layers: keep a copy
+  const canvas = keyed?.canvas ?? document.createElement('canvas')
+  if (canvas.width !== w) canvas.width = w
+  if (canvas.height !== h) canvas.height = h
+  const c = canvas.getContext('2d')!
+  c.clearRect(0, 0, w, h)
+  c.drawImage(out, 0, 0, w, h)
+  keyed = { canvas, src, time, sig }
+  return canvas
+}
+
+/** Draw `src` (already keyed) into `area` by the effect's fit and size, at its opacity. */
+function place(ctx: CanvasRenderingContext2D, fx: ElimFx, src: CanvasImageSource, area: Rect, clip: boolean | ((ctx: CanvasRenderingContext2D) => void)) {
+  const { w: iw, h: ih } = sourceSize(src)
+  if (!iw || !ih || area.w <= 0 || area.h <= 0) return
+  const k = (fx.fit === 'cover' ? Math.max(area.w / iw, area.h / ih) : Math.min(area.w / iw, area.h / ih)) * fx.scale
+  const dw = iw * k, dh = ih * k
+  ctx.save()
+  ctx.globalAlpha *= fx.opacity
+  // cut to the card: its own outline when it has one (a round avatar), else its box
+  if (typeof clip === 'function') { clip(ctx); ctx.clip() } else if (clip) { ctx.beginPath(); ctx.rect(area.x, area.y, area.w, area.h); ctx.clip() }
+  ctx.drawImage(src, area.x + (area.w - dw) / 2, area.y + (area.h - dh) / 2, dw, dh)
+  ctx.restore()
+}
+
+/**
+ * Draw the effect for the eliminated spots. `instant` (exports): the settled look, so only a looping
+ * effect shows, at the export's frame (`frames`).
+ */
+export function drawElimFx(ctx: CanvasRenderingContext2D, doc: Doc, assets: Record<string, Asset>, spots: FxSpot[], instant: boolean, frames?: Record<string, CanvasImageSource>) {
+  const fx = doc.elimFx
+  const a = fx && assets[fx.assetId]
+  if (!fx || !a || fx.opacity <= 0) return
+  const on = spots.filter(s => s.on)
+  if (!on.length) return
+  const screen: Rect = { x: 0, y: 0, w: doc.width, h: doc.height }
+
+  if (instant) {
+    if (!fx.loop) return
+    const src = keyedFrame(fx, frames?.[a.id] ?? assetFrame(a))
+    if (fx.place === 'screen') place(ctx, fx, src, screen, false)
+    else for (const s of on) place(ctx, fx, src, s.box, s.clip ?? true)
+    return
+  }
+
+  const now = performance.now(), dur = durationOf(a) * 1000
+  const starts = on.map(s => Math.max(s.at, previewAt))
+  const latest = Math.max(...starts)
+  // a newly eliminated card: the video starts over
+  if (Number.isFinite(latest) && latest > (restarted.get(a.id) ?? -Infinity)) {
+    restarted.set(a.id, latest)
+    const v = a.media?.kind === 'video' ? a.media.video : null
+    if (v) { v.currentTime = 0; void v.play().catch(() => {}) }
+  }
+  if (fx.loop) loopSeen = now
+  else if (Number.isFinite(latest)) busyUntil = Math.max(busyUntil, latest + dur)
+  const showing = (st: number) => fx.loop || now - st < dur
+  // a GIF plays from its own start; a video shows its (restarted) element
+  const frameAt = (st: number) => (a.media?.kind === 'anim' && Number.isFinite(st) ? assetFrame(a, (now - st) / 1000) : assetFrame(a))
+
+  if (fx.place === 'screen') {
+    if (showing(latest)) place(ctx, fx, keyedFrame(fx, frameAt(latest)), screen, false)
+    return
+  }
+  on.forEach((s, i) => { if (showing(starts[i])) place(ctx, fx, keyedFrame(fx, frameAt(starts[i])), s.box, s.clip ?? true) })
+}

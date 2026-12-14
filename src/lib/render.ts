@@ -9,12 +9,13 @@ import { drawWeather } from './weatherDraw'
 import { hasWeather } from './weather'
 import { realBoldWeight } from './fontList'
 import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
-import { docHasMarks, drawMarked, drawSkull, markProgress, marksAnimating, skullSpots } from './marks'
+import { docHasMarks, drawMarked, drawSkull, markProgress, markStart, marksAnimating, skullSpots } from './marks'
+import { drawElimFx } from './elimFx'
 import { SHADOW, drop3d, mixHex, tones } from './blood3d'
 import { drawBracketLayer } from './bracketDraw'
 import { drawChatLayer } from './chatDraw'
 import { drawTableLayer } from './tableDraw'
-import { drawShapeLayer } from './shapeDraw'
+import { drawShapeLayer, traceForm } from './shapeDraw'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 import { anchorX, canvasAlign, lineStart, spreadWords, spreads } from './textAlign'
 
@@ -276,6 +277,17 @@ function clawBox(ctx: Ctx, l: TextLayer, W: number, H: number): ClawBox {
   const up = m.actualBoundingBoxAscent || l.size * 0.36, down = m.actualBoundingBoxDescent || l.size * 0.04
   const pad = (up + down) * 0.16
   return { cx, top: mid - up - pad, bottom: mid + down + pad }
+}
+
+/** The outline an eliminated effect is cut to on one layer: a frame's / shape's own shape (round avatars, rounded cards). */
+function spotClip(doc: Doc, key: string): ((ctx: CanvasRenderingContext2D) => void) | undefined {
+  if (!key.startsWith('l:')) return undefined
+  const l = doc.layers.find(x => x.id === key.slice(2))
+  if (!l) return undefined
+  const x = layerX(l, doc.width), y = layerY(l, doc.height)
+  if (l.kind === 'frame') return ctx => traceShape(ctx, l.shape, x, y, l.w, l.h, l.radius)
+  if (l.kind === 'shape' && !l.rotation && l.form !== 'line') return ctx => { ctx.translate(x, y); traceForm(ctx, l, l.w, l.h); ctx.translate(-x, -y) }
+  return undefined
 }
 
 /** `src`: the asset's frame to draw (video / animation frame), default its live frame */
@@ -632,9 +644,9 @@ export function drawScene(
   if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'front')
   // skulls on eliminated layers / groups: in front of everything (skipped outright when nothing is marked)
   if (docHasMarks(doc) || marksAnimating()) {
-    for (const s of skullSpots(doc)) {
-      const p = markProgress(s.key, s.on, !!opts.instantMarks)
-      if (p > 0) drawSkull(ctx, s.box, p)
-    }
+    const spots = skullSpots(doc).map(s => ({ ...s, p: markProgress(s.key, s.on, !!opts.instantMarks), at: markStart(s.key), clip: spotClip(doc, s.key) }))
+    // the imported eliminated effect (frost, fire, glitch…) under the skulls
+    if (doc.elimFx) drawElimFx(ctx as CanvasRenderingContext2D, doc, assets, spots, !!opts.instantMarks, opts.frames)
+    if (doc.elimFx?.skull !== false) for (const s of spots) if (s.p > 0) drawSkull(ctx, s.box, s.p)
   }
 }

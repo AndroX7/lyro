@@ -16,6 +16,7 @@ import { movingAssets } from '../lib/media'
 import { advanceCounter } from '../lib/generator'
 import { hasEndlessLoops, hasSmoothMotion } from '../lib/loops'
 import { marksAnimating } from '../lib/marks'
+import { onElimPreview } from '../lib/elimFx'
 import { onFxReady } from '../lib/gl3d'
 import { bracketHit } from '../lib/bracketDraw'
 import { pickWinner } from '../lib/bracketActions'
@@ -263,16 +264,21 @@ function useChatPlayback(redraw: () => void) {
 function useMarkAnim(redraw: () => void) {
   // only marks switching matter (not every move while dragging, which re-ran this before)
   const marks = useStore(s => s.doc.layers.filter(l => l.dead || (l.kind === 'text' && (l.countMode === 'roman' || l.claw))).map(l => l.id + (l.dead ? '!' : '') + (l.kind === 'text' ? l.text : '')).join())
+  // the eliminated effect's settings (a looping one keeps the loop running)
+  const fx = useStore(s => s.doc.elimFx)
   useEffect(() => {
     let raf = 0, frames = 0
     const loop = () => {
       redraw()
       // the first frames register the change; then run while anything is still moving
       if (frames++ < 2 || marksAnimating()) raf = requestAnimationFrame(loop)
+      else raf = 0
     }
     raf = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(raf)
-  }, [marks, redraw])
+    // previewing the effect starts the loop again
+    const unsub = onElimPreview(() => { frames = 0; if (!raf) raf = requestAnimationFrame(loop) })
+    return () => { unsub(); cancelAnimationFrame(raf) }
+  }, [marks, fx, redraw])
 }
 
 /** While previewing animations (all, or single replaying groups), redraw every frame; stop once nothing moves. */

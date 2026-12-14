@@ -527,6 +527,34 @@ export interface Doc {
   snow?: Snow | null
   /** season effect (winter, fall, spring, summer) and mist over the overlay (absent / null = off) */
   weather?: Weather | null
+  /** a video / GIF effect played when something is marked eliminated (absent / null = none) */
+  elimFx?: ElimFx | null
+}
+
+/** How an eliminated effect's background is removed: not at all, a green (or any colour) screen, or black. */
+export type ElimKeyMode = 'none' | 'green' | 'black'
+
+/** The effect shown when a player / card is marked eliminated. */
+export interface ElimFx {
+  /** the video, GIF or animated WebP (asset id) */
+  assetId: string
+  key: ElimKeyMode
+  /** green screen settings (colour, similarity…) */
+  green: ChromaKey
+  /** black screen: brightness below `threshold` (0..1) is removed, fading in over `softness` */
+  black: { threshold: number; softness: number }
+  /** over each eliminated card (clipped to it), or once over the whole screen */
+  place: 'card' | 'screen'
+  /** cover the area (cropping the effect) or fit inside it whole */
+  fit: 'cover' | 'contain'
+  /** size relative to the area, 1 = exactly cover / fit */
+  scale: number
+  /** 0..1 */
+  opacity: number
+  /** keep playing while eliminated; off = play once, then gone */
+  loop: boolean
+  /** the skull pops up too */
+  skull: boolean
 }
 
 export type Season = 'winter' | 'fall' | 'spring' | 'summer'
