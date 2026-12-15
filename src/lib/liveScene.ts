@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { currentSlides, useStore } from '../store'
-import { sniffType } from './background'
+import { VIDEO_TYPES, sniffType } from './background'
 import { slug } from './files'
 import { docAssetIds, layerFonts } from './layers'
 import { userId } from './live'
@@ -47,28 +47,76 @@ async function sha256(data: ArrayBuffer) {
   return Array.from(h, b => b.toString(16).padStart(2, '0')).join('')
 }
 
-async function putFile(uid: string, key: object, data: Blob, name: string, type: string): Promise<string> {
-  const known = uploaded.get(key)
-  if (known) return known
-  let bytes: ArrayBuffer
+async function readBytes(data: Blob, name: string) {
   try {
-    bytes = await data.arrayBuffer()
+    return await data.arrayBuffer()
   } catch {
     throw new Error(`"${name}" can no longer be read. Add the file again (Replace…) and live updates continue.`)
   }
-  const ext = (name.split('.').pop() || type.split('/')[1] || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')
-  const path = `${uid}/blobs/${await sha256(bytes)}.${ext}`
+}
+
+const extOf = (name: string, type: string) => (name.split('.').pop() || type.split('/')[1] || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/** Upload to `path` unless it is already there from an earlier session (matters for big videos). */
+async function upload(path: string, data: Blob | (() => Promise<Blob>), name: string, type: string) {
   const bucket = supabase!.storage.from(RENDERS_BUCKET)
-  // Already there from an earlier session? Then skip the upload (matters for big videos).
   const head = await fetch(bucket.getPublicUrl(path).data.publicUrl, { method: 'HEAD' }).catch(() => null)
-  if (!head?.ok) {
-    const { error } = await bucket.upload(path, data, { contentType: type, cacheControl: '31536000', upsert: false })
-    if (error && !/exist|duplicate/i.test(error.message)) {
-      throw new Error(/maximum allowed size|too large/i.test(error.message) ? `"${name}" is over the 50 MB upload limit.` : `Uploading "${name}" failed.`)
-    }
+  if (head?.ok) return
+  const body = typeof data === 'function' ? await data() : data
+  const { error } = await bucket.upload(path, body, { contentType: type, cacheControl: '31536000', upsert: false })
+  if (error && !/exist|duplicate/i.test(error.message)) {
+    throw new Error(/maximum allowed size|too large/i.test(error.message) ? `"${name}" is over the 50 MB upload limit.` : `Uploading "${name}" failed.`)
   }
+}
+
+async function putFile(uid: string, key: object, data: Blob, name: string, type: string): Promise<string> {
+  const known = uploaded.get(key)
+  if (known) return known
+  const path = `${uid}/blobs/${await sha256(await readBytes(data, name))}.${extOf(name, type)}`
+  await upload(path, data, name, type)
   uploaded.set(key, path)
   return path
+}
+
+/** overlay / element videos as sent to OBS, by source blob */
+const mediaFiles = new WeakMap<Blob, SceneFile>()
+
+/**
+ * Overlay and element files. HEVC (H.265) videos play in the editor on machines with a hardware
+ * decoder (Macs), but OBS's Browser Source on most PCs can't decode them at all: they go up as
+ * H.264 MP4 (VP9 WebM when transparent) instead, converted here once. The copy's path is derived
+ * from the original's hash, so later sessions find it and skip the conversion.
+ */
+async function putMedia(uid: string, blob: Blob, name: string, type: string): Promise<SceneFile> {
+  const known = mediaFiles.get(blob)
+  if (known) return known
+  let file: SceneFile | null = null
+  // video tools load only when a project has a video
+  const meta = VIDEO_TYPES.includes(type) ? await (await import('./stinger')).stingerMeta(blob) : null
+  if (meta?.codec === 'hevc' && meta.decodable) {
+    const sha = await sha256(await readBytes(blob, name))
+    const outType = meta.alpha ? 'video/webm' : 'video/mp4'
+    const outName = name.replace(/\.[^.]*$/, '') + (meta.alpha ? '.webm' : '.mp4')
+    const path = `${uid}/blobs/${sha}.obs.${extOf(outName, outType)}`
+    try {
+      await upload(path, async () => {
+        useStore.getState().showToast(`Converting "${name}" (HEVC) so every OBS can play it…`)
+        const { probeMedia, reduceMedia } = await import('./reduce')
+        const p = await probeMedia(blob, name)
+        if (!p || p.kind !== 'video') throw new Error('unreadable')
+        const out = await reduceMedia(blob, name, { ...p, alpha: meta.alpha }, { mode: 'resize', side: Math.max(p.width, p.height), strength: 'light' }, {}, meta.alpha ? 'stinger' : 'media')
+        if (out.blob.type !== outType) throw new Error('unexpected format')
+        return out.blob
+      }, outName, outType)
+      file = { name: outName, path }
+    } catch (e) {
+      // keep the original: it still plays wherever the hardware can decode it
+      console.warn('[lyro] HEVC conversion failed', e)
+    }
+  }
+  file ??= { name, path: await putFile(uid, blob, blob, name, type) }
+  mediaFiles.set(blob, file)
+  return file
 }
 
 /* ---------- publishing ---------- */
@@ -90,7 +138,7 @@ async function publishScene() {
     const { doc, bg } = x
     const sceneAssets: Record<string, SceneFile> = {}
     for (const a of docAssetIds(doc).map(id => assets[id])) {
-      if (a && !sceneAssets[a.id]) sceneAssets[a.id] = { name: a.name, path: await putFile(uid, a.blob, a.blob, a.name, a.blob.type || sniffType(a.blob, a.name)) }
+      if (a && !sceneAssets[a.id]) sceneAssets[a.id] = await putMedia(uid, a.blob, a.name, a.blob.type || sniffType(a.blob, a.name))
     }
     const families = new Set(doc.layers.flatMap(layerFonts))
     const sceneFonts: SlideScene['fonts'] = []
@@ -101,7 +149,7 @@ async function publishScene() {
     const gr = Object.fromEntries(Object.entries(groupReplay[x.id] ?? {}).filter(([g]) => doc.groups[g]))
     slides.push({
       id: x.id, role: x.role, transIn: x.transIn, transOut: x.transOut, doc,
-      bg: bg && { name: bg.name, path: await putFile(uid, bg.blob, bg.blob, bg.name, sniffType(bg.blob, bg.name)) },
+      bg: bg && await putMedia(uid, bg.blob, bg.name, sniffType(bg.blob, bg.name)),
       assets: sceneAssets, fonts: sceneFonts, ...(Object.keys(gr).length ? { groupReplay: gr } : {}),
     })
   }

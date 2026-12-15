@@ -566,6 +566,7 @@ export const SECTIONS: Section[] = [
     summary: 'Answers to common questions.',
     body: () => <Accordion items={[
       { q: 'OBS shows nothing', a: <>Check that live mode is on (the Go live button is lit), that the Browser Source URL is the one from the popover, and that the source's width and height match your canvas. Hidden layers are not shown in OBS.</> },
+      { q: 'It works in one OBS but a video is missing on another PC', a: <>The same URL works in any number of OBS setups at once. A file that one PC can't decode is left out instead of blanking the overlay. HEVC (H.265) videos, common from iPhones and Macs, need a hardware decoder many PCs lack, so going live uploads them converted to H.264 (once; a toast shows while it converts). Older projects get converted the next time you edit while live.</> },
       { q: 'The login says my username is wrong', a: <>Type the username without <code>@lyro.local</code>, or the full email exactly as the admin created it. Ask the admin to check that the account exists and was <b>Auto Confirmed</b>.</> },
       { q: 'My animation doesn\'t play in OBS', a: <>Animations play when the source loads. Use <b>Replay animations in OBS</b> in the Go live popover, or replay the template. Make sure the layer isn't hidden.</> },
       { q: 'The GIF export has rough edges', a: <>GIF has only 256 colours and no soft transparency, so soft edges are flattened on a matte colour. Pick a matte close to where it will be shown, or use MP4 / live mode for the best quality.</> },

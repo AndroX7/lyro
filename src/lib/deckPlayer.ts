@@ -114,11 +114,17 @@ export function createPlayer(opts: PlayerOptions) {
 
   /* ---------- loading ---------- */
 
+  const skipped = (name: string, e: unknown): null => {
+    console.warn(`[lyro] "${name}" could not be loaded here and is left out`, e)
+    return null
+  }
+
   async function loadSlide(sc: SlideScene, rt: SlideRt | undefined): Promise<SlideRt> {
     const bgPath = sc.bg?.path ?? null
     let { bg, reader } = rt ?? { bg: null, reader: null }
     if (!rt || rt.bgPath !== bgPath) {
-      const next = sc.bg ? await loadBackground(await fetchBlob(sc.bg.path), sc.bg.name) : null
+      // a file this OBS can't play (a codec without a decoder here, …) is left out, never the whole slide
+      const next = sc.bg ? await loadBackground(await fetchBlob(sc.bg.path), sc.bg.name).catch(e => skipped(sc.bg!.name, e)) : null
       reader?.dispose()
       if (bg) disposeBackground(bg)
       bg = next
@@ -127,17 +133,18 @@ export function createPlayer(opts: PlayerOptions) {
     }
     const assets: Record<string, Asset> = {}
     for (const [assetId, f] of Object.entries(sc.assets)) {
-      let a = assetCache.get(f.path)
+      let a: Asset | null | undefined = assetCache.get(f.path)
       if (!a) {
-        a = await loadAsset(await fetchBlob(f.path), f.name, assetId)
+        a = await fetchBlob(f.path).then(b => loadAsset(b, f.name, assetId)).catch(e => skipped(f.name, e))
+        if (!a) continue
         assetCache.set(f.path, a)
       }
       assets[assetId] = a
     }
     for (const f of sc.fonts) {
       if (fontPaths.get(f.family) === f.path) continue
-      await registerCustomFont({ family: f.family, fileName: f.name, data: await (await fetchBlob(f.path)).arrayBuffer() })
-      fontPaths.set(f.family, f.path)
+      const ok = await fetchBlob(f.path).then(async b => { await registerCustomFont({ family: f.family, fileName: f.name, data: await b.arrayBuffer() }); return true }).catch(e => skipped(f.name, e))
+      if (ok) fontPaths.set(f.family, f.path)
     }
     await ensureFonts(sc.doc.layers)
     const canvas = rt?.canvas ?? document.createElement('canvas')
