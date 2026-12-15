@@ -76,6 +76,25 @@ interface LayerBase {
   link?: string
 }
 
+/**
+ * A generator's repair effects, drawn around its icon: until the count reaches `fixAt` the machine is
+ * broken (sparks and smoke); once it does, it glows up bright green.
+ */
+export interface GenFx {
+  /** the count at which the generator is fixed (counting down from a higher start, or up from a lower one) */
+  fixAt: number
+  /** the glow when fixed */
+  glowC: string
+  /** the sparks while broken */
+  sparkC: string
+  /** 0..1 how much smoke */
+  smoke: number
+  /** 0..1 how many sparks */
+  sparks: number
+  /** size of the effects around the icon, multiplier */
+  size: number
+}
+
 /** Running text (news-ticker style): the text scrolls through its box on one line, endlessly. */
 export interface Marquee {
   /** pixels per second */
@@ -103,6 +122,8 @@ export interface TextLayer extends LayerBase {
   claw?: boolean
   /** colour of the claw marks */
   clawC?: string
+  /** generator: repair effects (broken machine until the count reaches its target, then a green glow-up); absent = off */
+  genFx?: GenFx | null
   /** bold: the font's real bold weight when it has one, else a thickened outline in the fill colour */
   bold: boolean
   size: number

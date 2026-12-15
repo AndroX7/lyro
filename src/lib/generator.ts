@@ -1,6 +1,6 @@
 import { useStore } from '../store'
-import type { Doc, Layer, TextLayer } from '../types'
-import { newFrameLayer, newTextLayer, uid } from './layers'
+import type { Doc, GenFx, Layer, TextLayer } from '../types'
+import { DEFAULT_GEN_FX, newFrameLayer, newTextLayer, uid } from './layers'
 import generatorUrl from '../assets/generator.png'
 import { MEDIA_ACCEPT, loadAsset } from './media'
 import { pickFile } from './files'
@@ -139,7 +139,7 @@ export async function addGenerator() {
   const n = generators(useStore.getState().doc).length + 1
   placePair(
     { name: `Generator ${n}`, assetId: GENERATOR_ASSET, borderC: '#7a0d12' },
-    { name: `Generator ${n} count`, text: String(DEFAULT_COUNT), countFrom: DEFAULT_COUNT },
+    { name: `Generator ${n} count`, text: String(DEFAULT_COUNT), countFrom: DEFAULT_COUNT, genFx: { ...DEFAULT_GEN_FX } },
     n,
   )
   toast('Generator added. Double-click its icon (or press −) to count down; move the icon and the number anywhere.')
@@ -204,6 +204,7 @@ export function stepCounter(link: string, delta: number) {
   if (next === now) return toast(isHook(t) ? (now >= max ? 'Already at III.' : 'No hooks yet.') : now === 0 ? 'Already at 0.' : 'That is the maximum.')
   setCount(link, next)
   if (isHook(t) && next >= max) toast('Eliminated (III).')
+  else if (!isHook(t) && t.genFx && next === t.genFx.fixAt) toast('Generator fixed!')
   else if (!isHook(t) && next === 0) toast('Generator done (0).')
 }
 
@@ -251,6 +252,24 @@ export function addPlayerName(link: string) {
   }, s.doc.layers.length)
   s.insertLayers([l], {})
   useStore.getState().select(icon.id)
+}
+
+/** Generator: switch its repair effects on (fixed at 0, or at the start when it counts up from 0) or off. */
+export function toggleGenFx(link: string) {
+  const s = useStore.getState()
+  const t = counterText(s.doc, link)
+  if (!t || isHook(t)) return
+  s.setLayer(t.id, { genFx: t.genFx ? null : { ...DEFAULT_GEN_FX, fixAt: (t.countFrom ?? DEFAULT_COUNT) === 0 ? DEFAULT_COUNT : 0 } })
+  s.commit()
+}
+
+/** Generator: change its repair effects' settings. */
+export function setGenFx(link: string, patch: Partial<GenFx>, commit = false) {
+  const s = useStore.getState()
+  const t = counterText(s.doc, link)
+  if (!t?.genFx) return
+  s.setLayer(t.id, { genFx: { ...t.genFx, ...patch } })
+  if (commit) s.commit()
 }
 
 /** Generator: set the starting count (and show it). */

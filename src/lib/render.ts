@@ -7,6 +7,7 @@ import { assetFrame } from './media'
 import { drawTextFx, hasFx, type Sprite } from './textfx'
 import { drawWeather } from './weatherDraw'
 import { hasWeather } from './weather'
+import { drawGenFx, genFxFrame } from './genFx'
 import { realBoldWeight } from './fontList'
 import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, markStart, marksAnimating, skullSpots } from './marks'
@@ -584,6 +585,8 @@ export function drawScene(
   // weather: the back pass under the layers (mist, the summer sky, far particles), the front pass over them
   const weather = hasWeather(doc) ? doc.weather! : null
   if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'back')
+  // generators' repair effects (sparks and smoke, or the green glow-up), around their icons
+  const gens = genFxFrame(doc, !!opts.instantMarks)
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue
@@ -618,10 +621,12 @@ export function drawScene(
           (cc, solid) => drawImageLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, src, assets, opts.frames))
       } else if (l.kind === 'frame') {
         const asset = assets[l.assetId], src = opts.frames?.[l.assetId]
+        if (gens) drawGenFx(c as CanvasRenderingContext2D, l, W, H, gens, clock, 0)
         if (!hasLook(l)) drawFrameLayer(c, l, W, H, asset, !!opts.placeholders, src)
         // the glow / outline follow the real picture only (an empty frame's grey placeholder is editor-only)
         else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media, !!src,
           (cc, solid) => drawFrameLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, solid ? false : !!opts.placeholders, src))
+        if (gens) drawGenFx(c as CanvasRenderingContext2D, l, W, H, gens, clock, 1)
       }
       else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets, !!opts.instantMarks)
       else if (l.kind === 'table') drawTableLayer(c as CanvasRenderingContext2D, l, W, H, { instant: !!opts.instantMarks, clock, placeholder: !!opts.placeholders, t: gf ? gf.t : opts.t, assets, text: drawTextBox })
@@ -638,7 +643,7 @@ export function drawScene(
     const area = a || gf?.state ? { x: 0, y: 0, w: W, h: H } : { x: X - pad, y: Y - pad, w: l.w + pad * 2, h: layerHeight(l) + pad * 2 }
     // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
     const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
-    const still = !a && !gf?.state && !fx && !marq && !claws && !asset?.media && !hasImageFx(l)
+    const still = !a && !gf?.state && !fx && !marq && !claws && !asset?.media && !hasImageFx(l) && !(gens && l.link && gens.has(l.link))
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
   }
   if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'front')

@@ -2,7 +2,7 @@ import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, 
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import { ALIGNS } from './textAlign'
-import type { ElimFx, ElimKeyMode } from '../types'
+import type { ElimFx, ElimKeyMode, GenFx } from '../types'
 import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
@@ -131,6 +131,19 @@ export function normalizeKey(raw: unknown): ChromaKey | null {
 }
 
 /** the eliminated effect, or null when there is none / no media for it */
+export const DEFAULT_GEN_FX: GenFx = { fixAt: 0, glowC: '#39ff7a', sparkC: '#ffb02e', smoke: 0.7, sparks: 0.7, size: 1 }
+
+export function normalizeGenFx(raw: unknown): GenFx {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const d = DEFAULT_GEN_FX
+  const num = (v: unknown, def: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def)
+  const col = (v: unknown, def: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : def)
+  return {
+    fixAt: Math.round(num(r.fixAt, d.fixAt, 0, 999)), glowC: col(r.glowC, d.glowC), sparkC: col(r.sparkC, d.sparkC),
+    smoke: num(r.smoke, d.smoke, 0, 1), sparks: num(r.sparks, d.sparks, 0, 1), size: num(r.size, d.size, 0.5, 2),
+  }
+}
+
 export function normalizeElimFx(raw: unknown): ElimFx | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
@@ -425,6 +438,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     bold: bool(r.bold, d.bold),
     ...(typeof r.countFrom === 'number' && Number.isFinite(r.countFrom) ? { countFrom: Math.max(0, Math.min(999, Math.round(r.countFrom))) } : {}),
     ...(r.countMode === 'roman' ? { countMode: 'roman' as const } : {}),
+    ...(r.countMode !== 'roman' && r.genFx && typeof r.genFx === 'object' ? { genFx: normalizeGenFx(r.genFx) } : {}),
     // strike / strikeC: the names of the first version (a slash at III), now claw marks
     ...(r.claw === true || r.strike === true ? { claw: true } : {}),
     ...(typeof (r.clawC ?? r.strikeC) === 'string' && /^#[0-9a-f]{3,8}$/i.test(String(r.clawC ?? r.strikeC)) ? { clawC: String(r.clawC ?? r.strikeC) } : {}),

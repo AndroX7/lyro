@@ -275,8 +275,8 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'generator', title: 'Generator counter', group: 'Effects', keywords: 'generator counter count down countdown number icon linked 5 0 objective dead by daylight',
-    summary: 'A round generator icon and a linked number that counts down from 5 to 0.',
+    id: 'generator', title: 'Generator counter', group: 'Effects', keywords: 'generator counter count down countdown number icon linked 5 0 objective dead by daylight repair fixed target sparks smoke broken glow green glow-up webgl',
+    summary: 'A round generator icon and a linked number that counts down from 5 to 0, with sparks and smoke until it is fixed, then a green glow-up.',
     body: () => <>
       <p><b>Generator</b> (bottom of the left panel) places a round generator icon and its number, 5. They are linked but separate: put the icon in one corner and the number anywhere else.</p>
       <div className="method-grid">
@@ -288,6 +288,7 @@ export const SECTIONS: Section[] = [
         <li>It stops at 0. <b>Reset</b> goes back to <b>Start from</b> (5 by default), in the inspector of the icon or the number.</li>
         <li>The count is the last number in the text, so the number is a normal text layer: change its font, colour, glow or effect, or word it ("GEN 5").</li>
         <li>Deleting the icon or the number removes both. Copying both gives a new, separate generator. Every change shows up live in OBS.</li>
+        <li><b>Repair effects</b> (on for new generators): until the count reaches <b>Fixed at</b> (0 by default) the icon is a broken machine, with smoke curling up, sparks bursting out of its edge and an ember glow flickering behind. The moment it reaches the target it <b>glows up</b>: a white-green flash, a shockwave and a burst of rays, then a breathing green aura with light motes rising. Counting up works too: start at 0 and set Fixed at to 5. Pick the glow and spark colours, how many sparks, how much smoke and the size; <b>Test glow-up</b> plays it without changing the count. Drawn with WebGL, smooth in the editor, OBS and exports.</li>
       </ul>
     </>,
   },

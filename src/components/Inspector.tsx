@@ -5,6 +5,8 @@ import { Icon } from './icons'
 import { ChatInspector } from './ChatInspector'
 import { WeatherSection } from './WeatherPanel'
 import { ElimFxSection } from './ElimFxPanel'
+import { GenFxSection } from './GenFxPanel'
+import { isFixed } from '../lib/genFx'
 import { TableInspector } from './TableInspector'
 import { ShapeInspector } from './ShapeInspector'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
@@ -522,7 +524,7 @@ function GeneratorSection({ link }: { link: string }) {
         <p className="help sub">It starts empty; each +1 adds a claw mark: white at I and II, bloody at III, when the picture gets the eliminated look; Eliminate now jumps straight there, Reset empties it again. The player name is never changed by counting or resetting. Double-click the picture on the canvas for +1. Swap the picture with Replace in the frame settings below.</p>
       </> : <>
         <div className="gen-row">
-          <b className={'gcount' + (count === 0 ? ' zero' : '')}>{count ?? '–'}</b>
+          <b className={'gcount' + (text.genFx && isFixed(text, text.genFx) ? ' fixed' : count === 0 ? ' zero' : '')}>{count ?? '–'}</b>
           <button className="btn gminus" disabled={count === 0} onClick={() => stepCounter(link, -1)} title="Count down (−)">−1</button>
           <button className="btn" onClick={() => stepCounter(link, 1)} title="Count up (=)">+1</button>
           <button className="btn" onClick={() => resetCounter(link)} title="Back to the start count"><Icon.reset />Reset</button>
@@ -531,6 +533,7 @@ function GeneratorSection({ link }: { link: string }) {
           <div><div className="lbl">Start from</div><NumIn k="#" label="Start count" min={0} max={999} value={text.countFrom ?? DEFAULT_COUNT} onChange={v => v != null && setCounterStart(link, v)} /></div>
           <div><div className="lbl">&nbsp;</div>{both}</div>
         </div>
+        <GenFxSection link={link} text={text} />
         <p className="help sub">The icon and the number move independently but stay linked. Double-click the icon on the canvas (or press <kbd>−</kbd>) to count down. The count is the number in the text, so style or word it freely ("GEN 5").</p>
       </>}
     </div>

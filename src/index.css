@@ -897,3 +897,39 @@ button.gname{justify-content:center}
 .efx-meta{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;color:var(--text)}
 .efx .seg button{font-size:11.5px}
 .efx > .btn.tall{width:100%;margin-top:4px}
+
+/* generator repair effects */
+.gfx{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.gfx-h{margin-bottom:10px}
+.gfx-status{position:relative;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;margin-bottom:12px;overflow:hidden;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--s) 14%,#15161c),#111218);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--s) 35%,transparent);transition:background .5s,box-shadow .5s}
+.gfx-status.fixed{background:linear-gradient(135deg,color-mix(in srgb,var(--g) 22%,#101814),#0f1311);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--g) 60%,transparent),0 0 18px -6px var(--g)}
+.gfx-st-text{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.gfx-st-text b{font:700 13px/1.1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--s)}
+.gfx-status.fixed .gfx-st-text b{color:var(--g);text-shadow:0 0 10px var(--g)}
+.gfx-st-text span{font-size:11.5px;color:var(--muted)}
+.gfx-orb{position:relative;flex:none;width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 50% 45%,#3a3a40,#16161a);box-shadow:0 0 0 2px #2a2a30}
+.gfx-status.fixed .gfx-orb{background:radial-gradient(circle,#fff 0,var(--g) 45%,color-mix(in srgb,var(--g) 30%,#000) 100%);box-shadow:0 0 0 2px var(--g),0 0 16px 2px var(--g);animation:gfx-breathe 2s ease-in-out infinite}
+.gfx-orb i{position:absolute;left:50%;top:30%;width:3px;height:3px;border-radius:50%;background:var(--s);box-shadow:0 0 4px var(--s);opacity:0}
+.gfx-status.broken .gfx-orb i{animation:gfx-spark 1.4s ease-out infinite}
+.gfx-status.broken .gfx-orb i:nth-child(2){animation-delay:.45s;--dx:-9px}
+.gfx-status.broken .gfx-orb i:nth-child(3){animation-delay:.9s;--dx:7px}
+.gfx-status.broken .gfx-orb{animation:gfx-flicker 2.4s steps(1) infinite}
+@keyframes gfx-spark{0%{opacity:1;transform:translate(0,0)}100%{opacity:0;transform:translate(var(--dx,10px),14px)}}
+@keyframes gfx-flicker{0%,100%{box-shadow:0 0 0 2px #2a2a30}8%{box-shadow:0 0 0 2px var(--s),0 0 10px var(--s)}12%{box-shadow:0 0 0 2px #2a2a30}55%{box-shadow:0 0 0 2px color-mix(in srgb,var(--s) 60%,#2a2a30)}60%{box-shadow:0 0 0 2px #2a2a30}}
+@keyframes gfx-breathe{50%{box-shadow:0 0 0 2px var(--g),0 0 24px 5px var(--g)}}
+.gfx-pips{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:3px;max-width:45%}
+.gfx-pips i{width:8px;height:8px;border-radius:2px;background:#2a2b33;box-shadow:inset 0 0 0 1px #3a3b45;transition:background .3s,box-shadow .3s}
+.gfx-pips i.on{background:var(--g);box-shadow:0 0 6px var(--g)}
+.gfx-status.broken .gfx-pips i.on{background:color-mix(in srgb,var(--g) 70%,#222)}
+.gfx-test{width:100%;justify-content:center;background:linear-gradient(135deg,color-mix(in srgb,#39ff7a 18%,var(--field)),var(--field));box-shadow:inset 0 0 0 1px color-mix(in srgb,#39ff7a 40%,transparent)}
+.gfx-test:hover{box-shadow:inset 0 0 0 1px #39ff7a,0 0 12px -3px #39ff7a}
+.gfx .gfx-hint{margin:6px 0 14px}
+.gcount.fixed{color:#39ff7a;text-shadow:0 0 12px rgba(57,255,122,.6)}
+.gfx-chips{display:flex;align-items:center;gap:7px;margin:10px 0 14px;padding:0 2px}
+.gfx-chips>i{flex:1}
+.gfx-chip{width:18px;height:18px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px rgba(255,255,255,.12);transition:transform .15s,box-shadow .15s}
+.gfx-chip:hover{transform:scale(1.15)}
+.gfx-chip.on{box-shadow:0 0 0 2px var(--bg,#0e0f13),0 0 0 3.5px var(--c),0 0 10px var(--c)}
+.gfx-chip.spark{border-radius:4px}
+@media (prefers-reduced-motion:reduce){.gfx-orb,.gfx-orb i{animation:none!important}}
