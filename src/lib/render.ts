@@ -584,7 +584,7 @@ export function drawScene(
   // snow falls either just over the background, or over everything (after the layers, below)
   // weather: the back pass under the layers (mist, the summer sky, far particles), the front pass over them
   const weather = hasWeather(doc) ? doc.weather! : null
-  if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'back')
+  if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'back', !!opts.instantMarks)
   // generators' repair effects (sparks and smoke, or the green glow-up), around their icons
   const gens = genFxFrame(doc, !!opts.instantMarks)
   for (let i = doc.layers.length - 1; i >= 0; i--) {
@@ -646,7 +646,7 @@ export function drawScene(
     const still = !a && !gf?.state && !fx && !marq && !claws && !asset?.media && !hasImageFx(l) && !(gens && l.link && gens.has(l.link))
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
   }
-  if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'front')
+  if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'front', !!opts.instantMarks)
   // skulls on eliminated layers / groups: in front of everything (skipped outright when nothing is marked)
   if (docHasMarks(doc) || marksAnimating()) {
     const spots = skullSpots(doc).map(s => ({ ...s, p: markProgress(s.key, s.on, !!opts.instantMarks), at: markStart(s.key), clip: spotClip(doc, s.key) }))

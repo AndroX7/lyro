@@ -10,7 +10,8 @@ import { drawSnow } from './snow'
 let engine: WeatherEngine | null = null
 const main = () => (engine ??= new WeatherEngine())
 
-export function drawWeather(ctx: CanvasRenderingContext2D, W: number, H: number, w: Weather, clock: number, which: 'back' | 'front') {
+/** `instant`: an export, drawn completely right away */
+export function drawWeather(ctx: CanvasRenderingContext2D, W: number, H: number, w: Weather, clock: number, which: 'back' | 'front', instant = false) {
   const e = main()
   if (!e.ok) {
     if (w.season !== 'winter') return
@@ -19,7 +20,7 @@ export function drawWeather(ctx: CanvasRenderingContext2D, W: number, H: number,
     return
   }
   const pass = passesOf(w)[which]
-  const c = e.render(w, W, H, clock, pass)
+  const c = e.render(w, W, H, clock, instant ? { ...pass, instant } : pass)
   if (c) ctx.drawImage(c, 0, 0, W, H)
 }
 

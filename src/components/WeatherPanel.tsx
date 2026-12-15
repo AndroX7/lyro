@@ -412,9 +412,9 @@ function ThunderControls({ t, set, commit }: { t: Thunder; set: (p: Partial<Thun
       </div>
     </div>
     <div className="field">
-      <div className="lbl fx"><span title="How many strikes in every 16 seconds">How often</span><span className="mono dim">{t.rate} / 16 s</span></div>
+      <div className="lbl fx"><span title="How many strikes in every 16 seconds; the more there are, the more sheet lightning flickers along the top, and above 16 they come in clusters with crawlers creeping across">Storm</span><span className="mono dim">{t.rate} / 16 s</span></div>
       <div className="seg">{RATE_STOPS.map(s => <button key={s.name} className={t.rate === s.rate ? 'on' : ''} onClick={() => set({ rate: s.rate }, true)}>{s.name}</button>)}</div>
-      <div className="range-row" style={{ marginTop: 8 }}><input type="range" min={1} max={12} step={1} value={t.rate} aria-label="Strikes per loop"
+      <div className="range-row" style={{ marginTop: 8 }}><input type="range" min={1} max={48} step={1} value={t.rate} aria-label="Strikes per loop"
         onChange={e => set({ rate: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} /></div>
     </div>
     <div className="field">
@@ -451,7 +451,7 @@ function PreviewCard({ id, name, icon, note, on, w, onClick, wide, extra }: {
   const live = (hover || on) && seen
   // what this card shows: its season (with the current settings when it is the active one), or mist alone
   const look = useMemo<Weather>(() => (id === 'thunder'
-    ? { ...defaultWeather(null), thunder: { ...w.thunder, on: true, rate: Math.max(9, w.thunder.rate), reach: Math.max(0.6, w.thunder.reach), intensity: Math.max(0.85, w.thunder.intensity) } }
+    ? { ...defaultWeather(null), thunder: { ...w.thunder, on: true, rate: Math.max(28, w.thunder.rate), reach: Math.max(0.6, w.thunder.reach), intensity: Math.max(0.85, w.thunder.intensity) } }
     : id === 'aurora'
     ? { ...defaultWeather(null), aurora: { ...w.aurora, on: true, intensity: Math.max(0.8, w.aurora.intensity), reach: Math.max(0.45, w.aurora.reach) } }
     : id === 'mist'

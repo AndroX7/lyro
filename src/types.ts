@@ -651,7 +651,7 @@ export interface Thunder {
   zone: ThunderZone
   /** how far down the bolts reach, 0..1 of the screen */
   reach: number
-  /** strikes per loop (1..12) */
+  /** strikes per loop (1..48): above 16 they come in clusters */
   rate: number
   /** 0..1 how many forks */
   branches: number

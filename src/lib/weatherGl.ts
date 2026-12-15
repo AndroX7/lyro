@@ -1,7 +1,7 @@
 import type { Weather } from '../types'
 import { WEATHER_LOOP, gustsAt, stormAt, windAt } from './weather'
 import { weatherAtlas } from './weatherAtlas'
-import { BOLT_STRIDE, MAX_STRIKES, buildBolts, thunderAt } from './thunder'
+import { BOLT_STRIDE, MAX_FLASHES, MAX_STRIKES, boltGeometry, stormGlow, thunderAt } from './thunder'
 
 /**
  * The weather effects, drawn with WebGL.
@@ -442,7 +442,7 @@ precision highp float;
 attribute vec3 a_a, a_b;
 attribute vec4 a_c, a_d;
 uniform vec2 u_res;
-uniform float u_reach, u_width, u_glow, u_branch;
+uniform float u_width, u_glow, u_branch;
 uniform vec4 u_st[${MAX_STRIKES}];
 uniform vec4 u_sp[${MAX_STRIKES}];
 varying vec2 v_p;
@@ -461,7 +461,8 @@ void main() {
   vec4 st = u_st[i], sp = u_sp[i];
   if (st.x < 0.003 || a_d.z > u_branch || a_d.x >= st.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); v_b = 0.0; return; }
   float k = mix(1.0, 0.6, sp.y);
-  float L = u_reach * u_res.y * k;
+  // the strike's length in px (a bolt: down by the reach; a crawler: across the top)
+  float L = sp.w;
   vec3 bq = mix(a_a, a_b, clamp((st.y - a_d.x) / max(a_d.y - a_d.x, 1e-5), 0.0, 1.0));
   vec2 A = place(a_a, sp, st.z, L), B = place(bq, sp, st.z, L);
   vec2 dv = B - A;
@@ -473,7 +474,7 @@ void main() {
   vec2 P = mix(A, B, a_c.x) + dir * (a_c.x * 2.0 - 1.0) * R + n * a_c.y * R;
   v_p = vec2(dot(P - A, dir), a_c.y * R);
   v_len = len; v_w = w; v_r = R;
-  v_b = st.x * a_d.w * mix(1.0, 0.55, sp.y);
+  v_b = st.x * a_d.w * mix(1.0, 0.72, sp.y);
   v_far = sp.y;
   vec2 cl = P / u_res * 2.0 - 1.0;
   gl_Position = vec4(cl.x, -cl.y, 0.0, 1.0);
@@ -512,26 +513,29 @@ const FLASH_FS = `
 precision mediump float;
 varying vec2 v_uv;
 uniform vec2 u_res;
-uniform float u_reach, u_amount;
+uniform float u_reach, u_amount, u_glowAmb;
 uniform vec3 u_c2, u_c3;
-uniform vec4 u_fl[4];
+uniform vec4 u_fl[${MAX_FLASHES}];
 void main() {
   float aspect = u_res.x / u_res.y;
   float top = 1.0 - v_uv.y;
   vec3 col = vec3(0.0);
   float sum = 0.0;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < ${MAX_FLASHES}; i++) {
     vec4 f = u_fl[i];
-    float rx = (v_uv.x - f.x) * aspect / (0.6 - 0.25 * f.z);
+    float rx = (v_uv.x - f.x) * aspect / (0.7 - 0.2 * f.z);
     float ry = top / (u_reach * 0.8 + 0.1);
     col += mix(u_c2, u_c3, 0.45 + 0.4 * f.z) * exp(-(rx * rx * 1.6 + ry * ry * 2.4)) * f.y * (1.0 - 0.45 * f.z);
     sum += f.y;
   }
   // and a thin band of light along the whole top edge
   col += u_c3 * exp(-top / 0.07) * min(sum, 1.5) * 0.22;
+  // the storm's own glow, rumbling along the top between strikes
+  col += mix(u_c2, u_c3, 0.65) * exp(-top / (u_reach * 0.45 + 0.06)) * u_glowAmb;
+  sum += u_glowAmb;
   // a little noise so the wide, faint glow shows no bands
   col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0 * step(0.004, sum);
-  col = clamp(col * u_amount * 0.75, 0.0, 1.0);
+  col = clamp(col * u_amount * 0.95, 0.0, 1.0);
   gl_FragColor = vec4(col, max(col.r, max(col.g, col.b)));
 }`
 
@@ -555,7 +559,13 @@ export interface PassContent {
   thunder: boolean
   sky: boolean
   haze: boolean
+  /** an export: everything must be drawn now (nothing waits for idle time) */
+  instant?: boolean
 }
+
+/** the size the weather is drawn at: at most 2560 wide (see render) */
+const cwOf = (W: number) => Math.max(1, Math.round(W * Math.min(1, 2560 / W)))
+const chOf = (W: number, H: number) => Math.max(1, Math.round(H * Math.min(1, 2560 / W)))
 
 /**
  * One WebGL context and its canvas. The overlay renderer has one; the season previews in the
@@ -575,7 +585,7 @@ export class WeatherEngine {
   private minmax: EXT_blend_minmax | null = null
   private st = new Float32Array(MAX_STRIKES * 4)
   private sp = new Float32Array(MAX_STRIKES * 4)
-  private fl = new Float32Array(16)
+  private fl = new Float32Array(MAX_FLASHES * 4)
   private seeds!: WebGLBuffer
   private corners!: WebGLBuffer
   private quad!: WebGLBuffer
@@ -659,13 +669,12 @@ export class WeatherEngine {
   render(w: Weather, W: number, H: number, clock: number, pass: PassContent): HTMLCanvasElement | null {
     const atmos = pass.mist || pass.sky || pass.haze
     if (!pass.particles && !atmos && !pass.aurora && !pass.thunder) return null
-    // lightning alone, between strikes: nothing to draw (and no full-screen copy for the caller)
-    if (!pass.particles && !atmos && !pass.aurora && !thunderAt(w.thunder, clock, this.st, this.sp, this.fl)) return null
+    // lightning alone, between strikes and with no glow of its own: nothing to draw (no full-screen copy for the caller)
+    if (!pass.particles && !atmos && !pass.aurora && w.thunder.flash <= 0 && !thunderAt(w.thunder, clock, cwOf(W), chOf(W, H), this.st, this.sp, this.fl)) return null
     const gl = this.init()
     if (!gl) return null
     // very large overlays are drawn at most 2560 wide and stretched (the effects are soft)
-    const k = Math.min(1, 2560 / W)
-    const cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k))
+    const cw = cwOf(W), ch = chOf(W, H)
     if (this.canvas.width !== cw) this.canvas.width = cw
     if (this.canvas.height !== ch) this.canvas.height = ch
     const t = ((clock % WEATHER_LOOP) + WEATHER_LOOP) % WEATHER_LOOP
@@ -791,10 +800,11 @@ export class WeatherEngine {
     const drawThunder = () => {
       if (!pass.thunder) return
       const th = w.thunder
-      if (!thunderAt(th, clock, this.st, this.sp, this.fl)) return
+      const striking = thunderAt(th, clock, cw, ch, this.st, this.sp, this.fl)
       const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] as const }
       // the light on the top edge first, only over the band it can reach
-      if (th.flash > 0 && this.fl[1] > 0.004) {
+      const amb = stormGlow(th, clock)
+      if (th.flash > 0) {
         const F = this.flash
         gl.useProgram(F.p)
         quadAttrib(gl, this.quad, F.a.a_pos)
@@ -804,11 +814,16 @@ export class WeatherEngine {
         gl.uniform3f(F.u.u_c2, ...rgb(th.c2))
         gl.uniform3f(F.u.u_c3, ...rgb(th.c3))
         gl.uniform4fv(F.u['u_fl[0]'], this.fl)
+        gl.uniform1f(F.u.u_glowAmb, amb)
         gl.uniform1f(F.u.u_bot, 1 - 2 * Math.min(1, th.reach * 1.6 + 0.3))
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
       }
+      if (!striking) return
       if (!this.bolts) {
-        const { data, index } = buildBolts()
+        // exports draw it right away; on screen it is built when the browser is idle
+        const geo = boltGeometry(!!pass.instant)
+        if (!geo) return
+        const { data, index } = geo
         const vb = buffer(gl, data)
         const ib = gl.createBuffer()!
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib)
@@ -827,7 +842,6 @@ export class WeatherEngine {
       }
       attr('a_a', 3, 0); attr('a_b', 3, 3); attr('a_c', 4, 6); attr('a_d', 4, 10)
       gl.uniform2f(P.u.u_res, cw, ch)
-      gl.uniform1f(P.u.u_reach, th.reach)
       gl.uniform1f(P.u.u_width, th.width)
       gl.uniform1f(P.u.u_glow, th.glow)
       gl.uniform1f(P.u.u_branch, th.branches)

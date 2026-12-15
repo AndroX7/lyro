@@ -32,13 +32,13 @@ export const DEFAULT_AURORA: Aurora = {
 }
 
 export const DEFAULT_THUNDER: Thunder = {
-  on: false, c1: '#ffffff', c2: '#8fc4ff', c3: '#6a4dff', zone: 'across', reach: 0.42, rate: 5, branches: 0.6, width: 1, glow: 0.7, flash: 0.6, intensity: 1, front: false,
+  on: false, c1: '#ffffff', c2: '#8fc4ff', c3: '#6a4dff', zone: 'across', reach: 0.42, rate: 24, branches: 0.75, width: 1.15, glow: 0.8, flash: 0.75, intensity: 1, front: false,
 }
 
 /** quick picks for how far down the lightning reaches */
-export const THUNDER_STOPS: { name: string; reach: number }[] = [{ name: 'Short', reach: 0.24 }, { name: 'Mid', reach: 0.42 }, { name: 'Long', reach: 0.7 }]
+export const THUNDER_STOPS: { name: string; reach: number }[] = [{ name: 'Short', reach: 0.26 }, { name: 'Mid', reach: 0.42 }, { name: 'Long', reach: 0.65 }]
 /** quick picks for how often it strikes (per loop) */
-export const RATE_STOPS: { name: string; rate: number }[] = [{ name: 'Rare', rate: 2 }, { name: 'Storm', rate: 5 }, { name: 'Wild', rate: 10 }]
+export const RATE_STOPS: { name: string; rate: number }[] = [{ name: 'Light', rate: 8 }, { name: 'Storm', rate: 24 }, { name: 'Heavy', rate: 36 }, { name: 'Wild', rate: 48 }]
 
 /** quick picks for how high the aurora rises */
 export const AURORA_STOPS: { name: string; reach: number }[] = [{ name: 'Low', reach: 0.22 }, { name: 'Mid', reach: 0.38 }, { name: 'High', reach: 0.62 }]
@@ -125,7 +125,7 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
     thunder: {
       on: bool(tr.on, false), c1: color(tr.c1, dt.c1), c2: color(tr.c2, dt.c2), c3: color(tr.c3, dt.c3),
       zone: oneOf<ThunderZone>(tr.zone, ['across', 'sides', 'left', 'center', 'right'], dt.zone),
-      reach: num(tr.reach, dt.reach, 0.12, 0.9), rate: Math.round(num(tr.rate, dt.rate, 1, 12)), branches: num(tr.branches, dt.branches, 0, 1),
+      reach: num(tr.reach, dt.reach, 0.12, 0.9), rate: Math.round(num(tr.rate, dt.rate, 1, 48)), branches: num(tr.branches, dt.branches, 0, 1),
       width: num(tr.width, dt.width, 0.4, 2.5), glow: num(tr.glow, dt.glow, 0, 1), flash: num(tr.flash, dt.flash, 0, 1),
       intensity: num(tr.intensity, dt.intensity, 0.1, 1), front: bool(tr.front, false),
     },
