@@ -123,6 +123,23 @@ export async function pickScreenMedia(): Promise<string | null> {
   }
 }
 
+/**
+ * Pick an eliminated effect: added as it is, without offering to shrink it (shrinking re-encodes the
+ * picture only and would drop the sound). Returns the new asset's id.
+ */
+export async function pickEffectMedia(): Promise<string | null> {
+  const f = await pickFile(MEDIA_ACCEPT)
+  if (!f) return null
+  try {
+    const asset = await makeAsset(f, f.name)
+    useStore.getState().addAsset(asset)
+    return asset.id
+  } catch (e) {
+    toast(errMsg(e, 'That file could not be read.'))
+    return null
+  }
+}
+
 export function resetImageSize(layerId: string) {
   const s = useStore.getState()
   const l = s.doc.layers.find(x => x.id === layerId)

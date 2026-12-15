@@ -148,6 +148,8 @@ export function normalizeElimFx(raw: unknown): ElimFx | null {
     opacity: num(r.opacity, 1, 0, 1),
     loop: bool(r.loop, false),
     skull: bool(r.skull, true),
+    sound: bool(r.sound, true),
+    volume: num(r.volume, 1, 0, 1),
   }
 }
 

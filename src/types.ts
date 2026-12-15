@@ -555,6 +555,10 @@ export interface ElimFx {
   loop: boolean
   /** the skull pops up too */
   skull: boolean
+  /** play the video's sound once each time a card is eliminated */
+  sound: boolean
+  /** 0..1 */
+  volume: number
 }
 
 export type Season = 'winter' | 'fall' | 'spring' | 'summer'
@@ -613,6 +617,35 @@ export interface Aurora {
   front: boolean
 }
 
+/** where along the top the lightning strikes */
+export type ThunderZone = 'across' | 'sides' | 'left' | 'center' | 'right'
+
+/** Thunderstorm: lightning bolts striking down from the top edge (no clouds); an add-on, like mist. */
+export interface Thunder {
+  on: boolean
+  /** gradient colours: the bolt's core → its glow → the haze around it (and the far bolts) */
+  c1: string
+  c2: string
+  c3: string
+  zone: ThunderZone
+  /** how far down the bolts reach, 0..1 of the screen */
+  reach: number
+  /** strikes per loop (1..12) */
+  rate: number
+  /** 0..1 how many forks */
+  branches: number
+  /** bolt thickness multiplier */
+  width: number
+  /** 0..1 the glow around the bolts */
+  glow: number
+  /** 0..1 how much each strike lights up the top of the screen */
+  flash: number
+  /** 0..1 */
+  intensity: number
+  /** over the text too */
+  front: boolean
+}
+
 /**
  * Weather effects over the overlay: one season at a time (or none) plus mist. Drawn with WebGL;
  * every particle's position is a pure function of the clock, so the editor, OBS and exports match
@@ -647,6 +680,7 @@ export interface Weather {
   motes: boolean
   mist: Mist
   aurora: Aurora
+  thunder: Thunder
 }
 
 /** Falling snow settings. */

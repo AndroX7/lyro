@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { Aurora, AuroraShape, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Weather, WeatherLayer } from '../types'
+import type { Aurora, AuroraShape, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
 import { Swatch, Toggle } from './Inspector'
-import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_MIST, FLOWERS, REACH_STOPS, THICKNESS_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
+import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_MIST, DEFAULT_THUNDER, FLOWERS, RATE_STOPS, REACH_STOPS, THICKNESS_STOPS, THUNDER_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
 import { drawWeatherPreview } from '../lib/weatherDraw'
 
 /**
@@ -10,8 +10,8 @@ import { drawWeatherPreview } from '../lib/weatherDraw'
  * WebGL renderer) and / or mist, then fine-tune. Only the hovered and active previews animate.
  */
 
-const BACKDROPS: Record<Season | 'mist' | 'aurora', [string, string]> = {
-  aurora: ['#070818', '#1a1238'],
+const BACKDROPS: Record<Season | 'mist' | 'aurora' | 'thunder', [string, string]> = {
+  aurora: ['#070818', '#1a1238'], thunder: ['#04050d', '#141833'],
   winter: ['#0e1a33', '#2c4a78'], fall: ['#2a1408', '#6b3518'], spring: ['#2e1d3a', '#7a4a6e'], summer: ['#1d5fa8', '#8fd0ff'], mist: ['#090b18', '#1b1440'],
 }
 
@@ -42,6 +42,7 @@ export function WeatherSection() {
   const set = (patch: Partial<Weather>, now = false) => put({ ...w, ...patch }, now)
   const setMist = (patch: Partial<Mist>, now = false) => set({ mist: { ...w.mist, ...patch } }, now)
   const setAurora = (patch: Partial<Aurora>, now = false) => set({ aurora: { ...w.aurora, ...patch } }, now)
+  const setThunder = (patch: Partial<Thunder>, now = false) => set({ thunder: { ...w.thunder, ...patch } }, now)
   // switched fully off (nothing left on) the project carries no weather at all
   const pickSeason = (s: Season) => {
     const next = w.season === s ? { ...w, season: null } : withSeason(w, s)
@@ -53,6 +54,10 @@ export function WeatherSection() {
   }
   const toggleAurora = () => {
     const next = { ...w, aurora: { ...w.aurora, on: !w.aurora.on } }
+    put(weatherOn(next) ? next : null, true)
+  }
+  const toggleThunder = () => {
+    const next = { ...w, thunder: { ...w.thunder, on: !w.thunder.on } }
     put(weatherOn(next) ? next : null, true)
   }
   const active = w.season ? SEASONS.find(s => s.id === w.season)!.name : null
@@ -67,7 +72,7 @@ export function WeatherSection() {
   return (
     <div className="sec wx">
       <div className="sec-h"><span className="eyebrow">Weather</span>
-        <span className={'pill ' + (weatherOn(w) ? 'manual' : 'auto')}>{[active, w.mist.on ? 'Mist' : null, w.aurora.on ? 'Aurora' : null].filter(Boolean).join(' + ') || 'Off'}</span>
+        <span className={'pill ' + (weatherOn(w) ? 'manual' : 'auto')}>{[active, w.mist.on ? 'Mist' : null, w.aurora.on ? 'Aurora' : null, w.thunder.on ? 'Thunder' : null].filter(Boolean).join(' + ') || 'Off'}</span>
       </div>
       <div className="wx-grid">
         {SEASONS.map(s => (
@@ -75,8 +80,9 @@ export function WeatherSection() {
         ))}
         <PreviewCard id="mist" name="Mist" icon="🌫" note="Fog drifting along the edges; add it to any season" on={w.mist.on} w={w} onClick={toggleMist} wide extra />
         <PreviewCard id="aurora" name="Aurora wave" icon="🌌" note="Glossy ribbons of light flowing along the bottom; add it to any season" on={w.aurora.on} w={w} onClick={toggleAurora} wide extra />
+        <PreviewCard id="thunder" name="Thunderstorm" icon="⚡" note="Lightning striking down from the top edge; add it to any season" on={w.thunder.on} w={w} onClick={toggleThunder} wide extra />
       </div>
-      {!weatherOn(w) && <p className="help sub">Pick a season for falling snow, leaves, blossoms or summer light; add mist or an aurora wave on top. They loop in the editor, in GIF / MP4 exports and in OBS.</p>}
+      {!weatherOn(w) && <p className="help sub">Pick a season for falling snow, leaves, blossoms or summer light; add mist, an aurora wave or a thunderstorm on top. They loop in the editor, in GIF / MP4 exports and in OBS.</p>}
 
       {active && <>
         <div className="wx-head"><span>{SEASONS.find(s => s.id === w.season)!.icon}</span>{active}</div>
@@ -185,6 +191,7 @@ export function WeatherSection() {
       </>}
 
       {w.aurora.on && <AuroraControls a={w.aurora} set={setAurora} commit={commit} />}
+      {w.thunder.on && <ThunderControls t={w.thunder} set={setThunder} commit={commit} />}
     </div>
   )
 }
@@ -320,19 +327,136 @@ function AuroraControls({ a, set, commit }: { a: Aurora; set: (p: Partial<Aurora
   </>
 }
 
+const THUNDER_PRESETS: { name: string; c: [string, string, string] }[] = [
+  { name: 'Electric', c: ['#ffffff', '#8fc4ff', '#6a4dff'] },
+  { name: 'Violet', c: ['#fff4ff', '#d07bff', '#7a1fd1'] },
+  { name: 'Plasma', c: ['#fffbe8', '#ffd84a', '#ff6a1f'] },
+  { name: 'Toxic', c: ['#f4fff0', '#7dff6a', '#0fae7a'] },
+  { name: 'Blood', c: ['#fff0f0', '#ff4a5a', '#9a0f2a'] },
+]
+const ZONES: { id: ThunderZone; label: string; hint: string; x: [number, number][] }[] = [
+  { id: 'across', label: 'Across', hint: 'Anywhere along the top', x: [[0.05, 0.95]] },
+  { id: 'sides', label: 'Sides', hint: 'Near the left and right corners, the middle stays clear', x: [[0.03, 0.28], [0.72, 0.97]] },
+  { id: 'left', label: 'Left', hint: 'The left part of the top', x: [[0.03, 0.43]] },
+  { id: 'center', label: 'Centre', hint: 'The middle of the top', x: [[0.3, 0.7]] },
+  { id: 'right', label: 'Right', hint: 'The right part of the top', x: [[0.57, 0.97]] },
+]
+
+/** a little bolt for the location sketch, from (x, 0) down `len` */
+const sketchBolt = (x: number, len: number, lean: number) =>
+  Array.from({ length: 7 }, (_, i) => `${(x + lean * i * len * 0.05 + (i % 2 ? 2.2 : -2.2) * (i > 0 && i < 6 ? 1 : 0)).toFixed(1)},${((i / 6) * len).toFixed(1)}`).join(' ')
+
+/** the lightning's colours, where along the top and how far down it strikes, how often, its forks and glow */
+function ThunderControls({ t, set, commit }: { t: Thunder; set: (p: Partial<Thunder>, now?: boolean) => void; commit: () => void }) {
+  const r = Math.round(t.reach * 100)
+  const zone = ZONES.find(z => z.id === t.zone)!
+  const len = Math.min(42, t.reach * 44)
+  const pct = (v: number) => `${Math.round(v * 100)}%`
+  const slider = (label: string, key: 'branches' | 'glow' | 'flash' | 'intensity', min: number, hint: string) => (
+    <div className="field">
+      <div className="lbl fx"><span title={hint}>{label}</span><span className="mono dim">{pct(t[key])}</span></div>
+      <div className="range-row"><input type="range" min={min * 100} max={100} value={Math.round(t[key] * 100)} aria-label={label} title={hint}
+        onChange={e => set({ [key]: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} /></div>
+    </div>
+  )
+  return <>
+    <div className="wx-head"><span>⚡</span>Thunderstorm</div>
+    <div className="wx-presets">
+      {THUNDER_PRESETS.map(p => {
+        const on = p.c[0] === t.c1 && p.c[1] === t.c2 && p.c[2] === t.c3
+        return (
+          <button key={p.name} className={'wx-preset' + (on ? ' on' : '')} onClick={() => set({ c1: p.c[0], c2: p.c[1], c3: p.c[2] }, true)} title={p.name}>
+            <i style={{ background: `linear-gradient(90deg, ${p.c[0]}, ${p.c[1]}, ${p.c[2]})` }} />{p.name}
+          </button>
+        )
+      })}
+    </div>
+    <div className="field">
+      <div className="lbl">Colours <span className="dim">core → glow → haze</span></div>
+      <div className="wx-gradient" style={{ background: `linear-gradient(90deg, ${t.c1}, ${t.c2}, ${t.c3})` }} />
+      <div className="wx-swatches">
+        <Swatch label="Core colour" value={t.c1} onChange={c1 => set({ c1 })} />
+        <Swatch label="Glow colour" value={t.c2} onChange={c2 => set({ c2 })} />
+        <Swatch label="Haze colour" value={t.c3} onChange={c3 => set({ c3 })} />
+      </div>
+    </div>
+    <div className="field">
+      <div className="lbl">Where <span className="dim">along the top</span></div>
+      <div className="seg wx-zones">{ZONES.map(z => <button key={z.id} className={t.zone === z.id ? 'on' : ''} title={z.hint} onClick={() => set({ zone: z.id }, true)}>{z.label}</button>)}</div>
+    </div>
+    <div className="field wx-reach">
+      <div className="lbl fx"><span title="How far down the bolts strike from the top edge">Length</span><span className="mono dim">{r}%</span></div>
+      <div className="wx-reach-row">
+        <svg className="wx-reach-map wx-bolt-map" viewBox="0 0 76 44" aria-hidden="true">
+          <defs>
+            <linearGradient id="thunderG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={t.c2} stopOpacity=".55" /><stop offset="1" stopColor={t.c3} stopOpacity="0" /></linearGradient>
+            <filter id="thunderGlow" x="-50%" y="-20%" width="200%" height="140%"><feGaussianBlur stdDeviation="1.4" /></filter>
+          </defs>
+          {zone.x.map(([a, b], i) => <rect key={i} x={a * 76} y="0" width={(b - a) * 76} height={Math.min(44, len + 6)} fill="url(#thunderG)" />)}
+          {zone.x.map(([a, b], i) => {
+            const xs = zone.x.length > 1 ? [(a + b) / 2] : [a + (b - a) * 0.25, a + (b - a) * 0.72]
+            return xs.map((x, j) => {
+              const pts = sketchBolt(x * 76, len * (j ? 0.8 : 1), j ? -1 : 1)
+              return <g key={`${i}-${j}`}><polyline points={pts} fill="none" stroke={t.c2} strokeWidth="2.4" filter="url(#thunderGlow)" /><polyline points={pts} fill="none" stroke={t.c1} strokeWidth=".9" /></g>
+            })
+          })}
+          <rect x="14" y="30" width="48" height="6" rx="1" fill="rgba(255,255,255,.22)" />
+        </svg>
+        <div className="wx-reach-ctl">
+          <div className="seg">
+            {THUNDER_STOPS.map(s => <button key={s.name} className={Math.abs(t.reach - s.reach) < 0.04 ? 'on' : ''} onClick={() => set({ reach: s.reach }, true)}>{s.name}</button>)}
+          </div>
+          <div className="range-row"><input type="range" min={12} max={90} value={r} aria-label="Lightning length"
+            onChange={e => set({ reach: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} /></div>
+        </div>
+      </div>
+    </div>
+    <div className="field">
+      <div className="lbl fx"><span title="How many strikes in every 16 seconds">How often</span><span className="mono dim">{t.rate} / 16 s</span></div>
+      <div className="seg">{RATE_STOPS.map(s => <button key={s.name} className={t.rate === s.rate ? 'on' : ''} onClick={() => set({ rate: s.rate }, true)}>{s.name}</button>)}</div>
+      <div className="range-row" style={{ marginTop: 8 }}><input type="range" min={1} max={12} step={1} value={t.rate} aria-label="Strikes per loop"
+        onChange={e => set({ rate: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} /></div>
+    </div>
+    <div className="field">
+      <div className="lbl fx"><span title="How thick the bolts are">Thickness</span><span className="mono dim">{t.width.toFixed(1)}×</span></div>
+      <div className="range-row"><input type="range" min={40} max={250} value={Math.round(t.width * 100)} aria-label="Bolt thickness"
+        onChange={e => set({ width: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} /></div>
+    </div>
+    {slider('Forks', 'branches', 0, 'A single clean bolt, or many forks branching off it')}
+    {slider('Glow', 'glow', 0, 'The coloured glow and haze around each bolt')}
+    {slider('Sky flash', 'flash', 0, 'How much each strike lights up the top of the screen')}
+    {slider('Intensity', 'intensity', 0.1, 'How strong the whole storm is')}
+    <div className="field">
+      <div className="lbl fx"><span>Over text too</span><Toggle label="Lightning over text" on={t.front} onClick={() => set({ front: !t.front }, true)} /></div>
+    </div>
+    <button className="linkbtn" onClick={() => set({ ...DEFAULT_THUNDER, on: true }, true)}>Reset thunderstorm</button>
+  </>
+}
+
 /** a season (or mist) card with its own live preview; it animates while hovered or switched on */
 function PreviewCard({ id, name, icon, note, on, w, onClick, wide, extra }: {
-  id: Season | 'mist' | 'aurora'; name: string; icon: string; note: string; on: boolean; w: Weather; onClick: () => void; wide?: boolean; extra?: boolean
+  id: Season | 'mist' | 'aurora' | 'thunder'; name: string; icon: string; note: string; on: boolean; w: Weather; onClick: () => void; wide?: boolean; extra?: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [hover, setHover] = useState(false)
-  const live = hover || on
+  // scrolled out of the panel: no point animating it
+  const [seen, setSeen] = useState(true)
+  useEffect(() => {
+    const c = ref.current
+    if (!c || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(([e]) => setSeen(e.isIntersecting))
+    io.observe(c)
+    return () => io.disconnect()
+  }, [])
+  const live = (hover || on) && seen
   // what this card shows: its season (with the current settings when it is the active one), or mist alone
-  const look = useMemo<Weather>(() => (id === 'aurora'
+  const look = useMemo<Weather>(() => (id === 'thunder'
+    ? { ...defaultWeather(null), thunder: { ...w.thunder, on: true, rate: Math.max(9, w.thunder.rate), reach: Math.max(0.6, w.thunder.reach), intensity: Math.max(0.85, w.thunder.intensity) } }
+    : id === 'aurora'
     ? { ...defaultWeather(null), aurora: { ...w.aurora, on: true, intensity: Math.max(0.8, w.aurora.intensity), reach: Math.max(0.45, w.aurora.reach) } }
     : id === 'mist'
     ? { ...defaultWeather(null), mist: { ...w.mist, on: true, density: Math.max(0.55, w.mist.density) } }
-    : { ...(on ? { ...w, mist: { ...w.mist, on: false }, aurora: { ...w.aurora, on: false } } : { ...defaultWeather(id), amount: 0.7, layer: 'front' as const }), size: (on ? w.size : 1) * 2.4 }), [id, on, w])
+    : { ...(on ? { ...w, mist: { ...w.mist, on: false }, aurora: { ...w.aurora, on: false }, thunder: { ...w.thunder, on: false } } : { ...defaultWeather(id), amount: 0.7, layer: 'front' as const }), size: (on ? w.size : 1) * 2.4 }), [id, on, w])
   useEffect(() => {
     const c = ref.current
     if (!c) return

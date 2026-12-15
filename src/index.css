@@ -788,6 +788,8 @@ button.gname{justify-content:center}
 .wx-reach-map i{position:absolute;left:18%;right:18%;top:40%;height:14%;border-radius:2px;background:rgba(255,255,255,.22)}
 .wx-reach-ctl{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
 .wx-feather{margin-top:10px}
+.wx-zones button{font-size:11px;padding:0 2px;min-width:0}
+.wx-bolt-map{background:linear-gradient(#0a0b18,#171a34)}
 .rd-card.off{opacity:.4;cursor:not-allowed}
 
 /* ---------- per-slide transitions ---------- */

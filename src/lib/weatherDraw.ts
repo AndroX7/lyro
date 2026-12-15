@@ -23,10 +23,16 @@ export function drawWeather(ctx: CanvasRenderingContext2D, W: number, H: number,
   if (c) ctx.drawImage(c, 0, 0, W, H)
 }
 
-/** A separate engine for small previews (the season picker), so the overlay's canvas is never resized for them. */
-let preview: WeatherEngine | null = null
+/**
+ * Separate engines for the small previews (the season picker), so the overlay's canvas is never
+ * resized for them: one per preview size, because resizing a WebGL canvas reallocates its buffers
+ * (and the mist's texture), which done several times a frame costs far more than the drawing.
+ */
+const previews = new Map<string, WeatherEngine>()
 export function drawWeatherPreview(ctx: CanvasRenderingContext2D, W: number, H: number, w: Weather, clock: number) {
-  const e = (preview ??= new WeatherEngine())
+  const key = `${W}x${H}`
+  let e = previews.get(key)
+  if (!e) { e = new WeatherEngine(); previews.set(key, e) }
   if (!e.ok) return false
   for (const which of ['back', 'front'] as const) {
     const c = e.render(w, W, H, clock, passesOf(w)[which])

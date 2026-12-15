@@ -15,6 +15,7 @@ import { createFrameReader, disposeBackground, loadBackground, type Background, 
 import { loadAsset, movingAssets } from './media'
 import { hasEndlessLoops, hasSmoothMotion } from './loops'
 import { marksAnimating } from './marks'
+import { setElimFxMuted } from './elimFx'
 import { ensureFonts, registerCustomFont } from './fonts'
 import { drawScene } from './render'
 import { animatingAt, groupAnimatingAt } from './anim'
@@ -90,6 +91,7 @@ export function createPlayer(opts: PlayerOptions) {
   }
 
   let muted = !!opts.muted
+  setElimFxMuted(muted)
   let destroyed = false
   const assetCache = new Map<string, Asset>()
   const fontPaths = new Map<string, string>()
@@ -472,6 +474,7 @@ export function createPlayer(opts: PlayerOptions) {
     },
     setMuted(m: boolean) {
       muted = m
+      setElimFxMuted(m)
       for (const f of fileCache.values()) if (f.el instanceof HTMLMediaElement) f.el.muted = m
     },
     destroy() {

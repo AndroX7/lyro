@@ -18,7 +18,7 @@ import type { Rect } from './geometry'
 
 export const defaultElimFx = (assetId: string): ElimFx => ({
   assetId, key: 'black', green: { ...DEFAULT_KEY }, black: { ...DEFAULT_LUMA },
-  place: 'screen', fit: 'cover', scale: 1, opacity: 1, loop: false, skull: true,
+  place: 'screen', fit: 'cover', scale: 1, opacity: 1, loop: false, skull: true, sound: true, volume: 1,
 })
 
 /** a spot that can show the effect: its box, whether it is eliminated, and when that started (ms, performance.now) */
@@ -33,6 +33,32 @@ let loopSeen = -Infinity
 let previewAt = -Infinity
 const restarted = new Map<string, number>()
 const previewers = new Set<() => void>()
+
+/* ---------- sound ---------- */
+
+/**
+ * The video's sound plays on its own element (the picture's element stays muted so it may autoplay
+ * everywhere), from the start, once per elimination. The control page's monitor is muted.
+ */
+let muted = false
+const sounds = new Map<string, HTMLAudioElement>()
+export function setElimFxMuted(m: boolean) { muted = m; if (m) stopSound() }
+function stopSound() { for (const s of sounds.values()) if (!s.paused) s.pause() }
+function playSound(fx: ElimFx, a: Asset) {
+  if (muted || !fx.sound || fx.volume <= 0 || a.media?.kind !== 'video') return
+  let s = sounds.get(a.id)
+  if (!s || s.src !== a.media.src) {
+    s?.pause()
+    if (sounds.size > 8) { for (const x of sounds.values()) x.pause(); sounds.clear() }
+    s = Object.assign(new Audio(), { preload: 'auto', src: a.media.src })
+    sounds.set(a.id, s)
+  }
+  for (const x of sounds.values()) if (x !== s) x.pause()
+  s.volume = fx.volume
+  s.currentTime = 0
+  // a browser tab may refuse sound before a click (OBS never does): the effect still plays, silent
+  void s.play().catch(() => {})
+}
 
 /** true while an effect is on screen and moving (the editor and OBS keep redrawing) */
 export const elimFxBusy = () => { const now = performance.now(); return now < busyUntil || now - loopSeen < 400 }
@@ -107,7 +133,8 @@ export function drawElimFx(ctx: CanvasRenderingContext2D, doc: Doc, assets: Reco
   const a = fx && assets[fx.assetId]
   if (!fx || !a || fx.opacity <= 0) return
   const on = spots.filter(s => s.on)
-  if (!on.length) return
+  // nothing eliminated any more: its sound stops with it
+  if (!on.length) { if (!instant) stopSound(); return }
   const screen: Rect = { x: 0, y: 0, w: doc.width, h: doc.height }
 
   if (instant) {
@@ -126,7 +153,11 @@ export function drawElimFx(ctx: CanvasRenderingContext2D, doc: Doc, assets: Reco
     restarted.set(a.id, latest)
     const v = a.media?.kind === 'video' ? a.media.video : null
     if (v) { v.currentTime = 0; void v.play().catch(() => {}) }
+    playSound(fx, a)
   }
+  // the volume follows the slider while it plays
+  const snd = sounds.get(a.id)
+  if (snd && !snd.paused) { if (!fx.sound || muted) snd.pause(); else if (snd.volume !== fx.volume) snd.volume = fx.volume }
   if (fx.loop) loopSeen = now
   else if (Number.isFinite(latest)) busyUntil = Math.max(busyUntil, latest + dur)
   const showing = (st: number) => fx.loop || now - st < dur

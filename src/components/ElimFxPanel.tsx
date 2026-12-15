@@ -3,7 +3,7 @@ import { useStore } from '../store'
 import type { Asset, ElimFx, ElimKeyMode } from '../types'
 import { Swatch, Toggle } from './Inspector'
 import { Icon } from './icons'
-import { pickScreenMedia } from '../lib/actions'
+import { pickEffectMedia } from '../lib/actions'
 import { applyKey, applyLumaKey, guessKeyColor, keyDefaults } from '../lib/chroma'
 import { defaultElimFx, previewElimFx } from '../lib/elimFx'
 import { assetFrame, assetLabel } from '../lib/media'
@@ -105,7 +105,7 @@ export function ElimFxSection({ note }: { note?: string }) {
   const pick = async () => {
     setBusy(true)
     try {
-      const id = await pickScreenMedia()
+      const id = await pickEffectMedia()
       const a = id ? useStore.getState().assets[id] : undefined
       if (!id || !a) return
       // a new effect: guess its background; a replaced one keeps its settings
@@ -187,6 +187,10 @@ export function ElimFxSection({ note }: { note?: string }) {
         </div>
         <Range label="Size" unit="%" value={Math.round(fx.scale * 100)} min={20} max={300} step={5} onChange={v => set({ scale: v / 100 })} />
         <Range label="Opacity" unit="%" value={Math.round(fx.opacity * 100)} min={0} max={100} onChange={v => set({ opacity: v / 100 })} />
+        {asset.media?.kind === 'video' && <>
+          <div className="field"><div className="lbl fx"><span>Sound</span><Toggle label="Sound" on={fx.sound} onClick={() => set({ sound: !fx.sound }, true)} /></div></div>
+          {fx.sound && <Range label="Volume" unit="%" hint="Plays once each time a card is eliminated" value={Math.round(fx.volume * 100)} min={0} max={100} onChange={v => set({ volume: v / 100 })} />}
+        </>}
         <div className="field"><div className="lbl fx"><span>Skull too</span><Toggle label="Skull too" on={fx.skull} onClick={() => set({ skull: !fx.skull }, true)} /></div></div>
         <button className="btn tall primary" disabled={!deadCount} onClick={previewElimFx}><Icon.play />Preview on eliminated {deadCount === 1 ? 'card' : 'cards'}</button>
         {!deadCount && <p className="help sub">Mark a card eliminated (<kbd>K</kbd>) to preview it here. In OBS it plays each time a card is eliminated.</p>}

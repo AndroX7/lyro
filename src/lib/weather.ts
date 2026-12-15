@@ -1,4 +1,4 @@
-import type { Aurora, AuroraShape, Doc, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Weather, WeatherLayer } from '../types'
+import type { Aurora, AuroraShape, Doc, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
 
 /**
  * Weather effects: one season at a time (winter, fall, spring, summer) plus mist, over the overlay.
@@ -31,6 +31,15 @@ export const DEFAULT_AURORA: Aurora = {
   on: false, c1: '#5b1fd1', c2: '#c13dff', c3: '#ff8af0', reach: 0.38, shape: 'sides', feather: 0.35, glow: 0.75, speed: 1, intensity: 0.95, front: false,
 }
 
+export const DEFAULT_THUNDER: Thunder = {
+  on: false, c1: '#ffffff', c2: '#8fc4ff', c3: '#6a4dff', zone: 'across', reach: 0.42, rate: 5, branches: 0.6, width: 1, glow: 0.7, flash: 0.6, intensity: 1, front: false,
+}
+
+/** quick picks for how far down the lightning reaches */
+export const THUNDER_STOPS: { name: string; reach: number }[] = [{ name: 'Short', reach: 0.24 }, { name: 'Mid', reach: 0.42 }, { name: 'Long', reach: 0.7 }]
+/** quick picks for how often it strikes (per loop) */
+export const RATE_STOPS: { name: string; rate: number }[] = [{ name: 'Rare', rate: 2 }, { name: 'Storm', rate: 5 }, { name: 'Wild', rate: 10 }]
+
 /** quick picks for how high the aurora rises */
 export const AURORA_STOPS: { name: string; reach: number }[] = [{ name: 'Low', reach: 0.22 }, { name: 'Mid', reach: 0.38 }, { name: 'High', reach: 0.62 }]
 
@@ -52,6 +61,7 @@ export function defaultWeather(season: Season | null = 'winter'): Weather {
     sun: 'left', rays: true, clouds: true, motes: true,
     mist: { ...DEFAULT_MIST },
     aurora: { ...DEFAULT_AURORA },
+    thunder: { ...DEFAULT_THUNDER },
     ...(season ? SEASON_DEFAULTS[season] : {}),
   }
 }
@@ -59,8 +69,8 @@ export function defaultWeather(season: Season | null = 'winter'): Weather {
 /** Switch season, taking its preferred amount / wind / opacity but keeping everything else. */
 export const withSeason = (w: Weather, season: Season | null): Weather => ({ ...w, ...(season ? SEASON_DEFAULTS[season] : {}), season })
 
-/** anything to draw: a season, mist or aurora */
-export const weatherOn = (w: Weather) => !!w.season || w.mist.on || w.aurora.on
+/** anything to draw: a season, mist, aurora or thunder */
+export const weatherOn = (w: Weather) => !!w.season || w.mist.on || w.aurora.on || w.thunder.on
 export const hasWeather = (doc: Doc) => !!doc.weather && weatherOn(doc.weather)
 
 const num = (v: unknown, d: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d)
@@ -85,6 +95,8 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
   const m = (r.mist && typeof r.mist === 'object' ? r.mist : {}) as Record<string, unknown>
   const au = (r.aurora && typeof r.aurora === 'object' ? r.aurora : {}) as Record<string, unknown>
   const da = DEFAULT_AURORA
+  const tr = (r.thunder && typeof r.thunder === 'object' ? r.thunder : {}) as Record<string, unknown>
+  const dt = DEFAULT_THUNDER
   const flowers = Array.isArray(r.flowers) ? r.flowers.filter((f): f is FlowerKind => FLOWERS.some(x => x.id === f)) : d.flowers
   return {
     season: r.season == null ? null : oneOf<Season>(r.season, ['winter', 'fall', 'spring', 'summer'], 'winter'),
@@ -109,6 +121,13 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
       reach: num(au.reach, da.reach, 0.08, 0.9), shape: oneOf<AuroraShape>(au.shape, ['sides', 'even', 'center'], da.shape),
       feather: num(au.feather, da.feather, 0, 1), glow: num(au.glow, da.glow, 0, 1), speed: num(au.speed, da.speed, 0.2, 3),
       intensity: num(au.intensity, da.intensity, 0.1, 1), front: bool(au.front, false),
+    },
+    thunder: {
+      on: bool(tr.on, false), c1: color(tr.c1, dt.c1), c2: color(tr.c2, dt.c2), c3: color(tr.c3, dt.c3),
+      zone: oneOf<ThunderZone>(tr.zone, ['across', 'sides', 'left', 'center', 'right'], dt.zone),
+      reach: num(tr.reach, dt.reach, 0.12, 0.9), rate: Math.round(num(tr.rate, dt.rate, 1, 12)), branches: num(tr.branches, dt.branches, 0, 1),
+      width: num(tr.width, dt.width, 0.4, 2.5), glow: num(tr.glow, dt.glow, 0, 1), flash: num(tr.flash, dt.flash, 0, 1),
+      intensity: num(tr.intensity, dt.intensity, 0.1, 1), front: bool(tr.front, false),
     },
   }
 }

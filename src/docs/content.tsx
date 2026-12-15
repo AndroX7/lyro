@@ -357,10 +357,10 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'snow', title: 'Weather: seasons & mist', group: 'Effects', keywords: 'snow snowflake winter christmas weather particles falling overlay effect wind storm fall autumn leaves gust spring flowers sakura blossom bloom summer sun rays clouds light mist fog smoke aurora wave ribbon glow neon season 3d webgl',
-    summary: 'Winter, fall, spring or summer over the overlay, plus mist and an aurora wave; drawn in 3D with WebGL.',
+    id: 'snow', title: 'Weather: seasons & mist', group: 'Effects', keywords: 'snow snowflake winter christmas weather particles falling overlay effect wind storm fall autumn leaves gust spring flowers sakura blossom bloom summer sun rays clouds light mist fog smoke aurora wave ribbon glow neon thunder thunderstorm lightning bolt storm flash season 3d webgl',
+    summary: 'Winter, fall, spring or summer over the overlay, plus mist, an aurora wave and a thunderstorm; drawn in 3D with WebGL.',
     body: () => <>
-      <p>Open <b>File → Add weather</b>, or the <b>Weather</b> section of the Canvas panel (click an empty spot so nothing is selected). Every card is a live preview: hover it to see it move, click to switch it on (click again to switch it off). One season at a time; <b>Mist</b> and <b>Aurora wave</b> are add-ons that work with any season, together, or on their own.</p>
+      <p>Open <b>File → Add weather</b>, or the <b>Weather</b> section of the Canvas panel (click an empty spot so nothing is selected). Every card is a live preview: hover it to see it move, click to switch it on (click again to switch it off). One season at a time; <b>Mist</b>, <b>Aurora wave</b> and <b>Thunderstorm</b> are add-ons that work with any season, together, or on their own.</p>
       <div className="fix-grid">
         <div className="fix reveal"><b>❄ Winter</b><span>Snow with crystal flakes up close. <i>Snowstorms</i>: now and then the wind turns and picks up, flakes streak sideways and white gusts blow across.</span></div>
         <div className="fix reveal"><b>🍂 Fall</b><span>Maple, oak, ginkgo and birch leaves tumbling in 3D. <i>Swirling gusts</i> sweep across and spin them round. Leaves: mixed, red maple or golden.</span></div>
@@ -368,6 +368,7 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>☀ Summer</b><span>A sun just above the top (left, centre or right) with slowly turning light rays, thin white clouds drifting along the top, and floating warm glints.</span></div>
         <div className="fix reveal"><b>🌫 Mist</b><span>Smoky fog curling along the edges, the ground, or everywhere, in a three-colour gradient (presets: Mystic, Dawn, Forest, Smoke, Ember). How far in it reaches, its <i>thickness</i> (thin and wispy → thick and heavy), opacity, drift, and whether it covers your text.</span></div>
         <div className="fix reveal"><b>🌌 Aurora wave</b><span>Glossy ribbons of light flowing along the bottom, layered in depth with shining crests. Colours (presets: Magenta, Northern, Ocean, Sunset, Ice), height (Low / Mid / High), shape (rising at the sides, even, or in the centre), flow, shine, soft edge and intensity.</span></div>
+        <div className="fix reveal"><b>⚡ Thunderstorm</b><span>Lightning striking down from the top edge (no clouds): a flickering leader, a white-hot flash, re-strikes and an afterglow that lights up the top of the screen. Bolts sit at different depths and fork in 3D. Colours (core → glow → haze; presets: Electric, Violet, Plasma, Toxic, Blood), where along the top (across, sides, left, centre, right), length, how often, thickness, forks, glow, sky flash and intensity.</span></div>
       </div>
       <ul className="ticks">
         <li><b>Layer</b>: <i>Behind text</i> keeps text clear; <i>3D depth</i> puts far particles behind your text and near ones in front; <i>In front</i> covers everything.</li>

@@ -1,6 +1,7 @@
 import type { Weather } from '../types'
 import { WEATHER_LOOP, gustsAt, stormAt, windAt } from './weather'
 import { weatherAtlas } from './weatherAtlas'
+import { BOLT_STRIDE, MAX_STRIKES, buildBolts, thunderAt } from './thunder'
 
 /**
  * The weather effects, drawn with WebGL.
@@ -428,6 +429,112 @@ void main() {
   gl_FragColor = acc * u_amount * (1.0 - smoothstep(cut - 0.1, cut, yb));
 }`
 
+/**
+ * Lightning: every strike's bolt is in one static buffer (see thunder.ts); per frame a dozen uniforms
+ * say how far each has grown and how bright it is, and segments of strikes not showing (or forks over
+ * the branches setting, or not grown yet) collapse to nothing in the vertex shader. Each segment is a
+ * quad around a capsule: a white-hot core, the glow colour around it, and a wide haze, drawn with MAX
+ * blending so the joints and crossing forks never add up into beads. Bolts live in 3D: each at its own
+ * depth (far = smaller, dimmer, hazier) and turning slowly, with perspective.
+ */
+const BOLT_VS = `
+precision highp float;
+attribute vec3 a_a, a_b;
+attribute vec4 a_c, a_d;
+uniform vec2 u_res;
+uniform float u_reach, u_width, u_glow, u_branch;
+uniform vec4 u_st[${MAX_STRIKES}];
+uniform vec4 u_sp[${MAX_STRIKES}];
+varying vec2 v_p;
+varying float v_len, v_w, v_r, v_b, v_far;
+
+vec2 place(vec3 q, vec4 sp, float shift, float L) {
+  float c = cos(sp.z), s = sin(sp.z);
+  float x = q.x * c + q.z * s, z = -q.x * s + q.z * c;
+  // the channel shifts a little on each re-strike
+  x += sin(q.y * 31.0 + shift) * 0.012 * q.y + sin(q.y * 73.0 + shift * 1.7) * 0.004;
+  return vec2(sp.x * u_res.x + x * L / (1.0 + z * 0.55), max(q.y, -0.04) * L);
+}
+
+void main() {
+  int i = int(a_c.z + 0.5);
+  vec4 st = u_st[i], sp = u_sp[i];
+  if (st.x < 0.003 || a_d.z > u_branch || a_d.x >= st.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); v_b = 0.0; return; }
+  float k = mix(1.0, 0.6, sp.y);
+  float L = u_reach * u_res.y * k;
+  vec3 bq = mix(a_a, a_b, clamp((st.y - a_d.x) / max(a_d.y - a_d.x, 1e-5), 0.0, 1.0));
+  vec2 A = place(a_a, sp, st.z, L), B = place(bq, sp, st.z, L);
+  vec2 dv = B - A;
+  float len = length(dv);
+  vec2 dir = len > 1e-3 ? dv / len : vec2(0.0, 1.0);
+  vec2 n = vec2(-dir.y, dir.x);
+  float w = max(0.8, 2.5 * u_width * (u_res.y / 1080.0) * a_c.w * k);
+  float R = w * (8.0 + 22.0 * u_glow);
+  vec2 P = mix(A, B, a_c.x) + dir * (a_c.x * 2.0 - 1.0) * R + n * a_c.y * R;
+  v_p = vec2(dot(P - A, dir), a_c.y * R);
+  v_len = len; v_w = w; v_r = R;
+  v_b = st.x * a_d.w * mix(1.0, 0.55, sp.y);
+  v_far = sp.y;
+  vec2 cl = P / u_res * 2.0 - 1.0;
+  gl_Position = vec4(cl.x, -cl.y, 0.0, 1.0);
+}`
+
+const BOLT_FS = `
+precision highp float;
+varying vec2 v_p;
+varying float v_len, v_w, v_r, v_b, v_far;
+uniform vec3 u_c1, u_c2, u_c3;
+uniform float u_glow, u_amount;
+void main() {
+  float d = length(vec2(v_p.x - clamp(v_p.x, 0.0, v_len), v_p.y));
+  float core = 1.0 - smoothstep(v_w * 0.4, v_w * 1.05, d);
+  float glow = exp(-d / (v_r * 0.12)) * (0.55 + 0.45 * u_glow);
+  // the haze fades to nothing before the quad's edge, so it never shows a rim
+  float haze = exp(-d / (v_r * 0.3)) * (0.25 + 0.5 * u_glow) * (1.0 - smoothstep(0.55 * v_r, v_r, d));
+  vec3 mid = mix(u_c2, u_c3, v_far * 0.65);
+  vec3 col = u_c3 * haze + mid * glow + mix(u_c1, vec3(1.0), 0.3) * core * (1.0 - 0.4 * v_far);
+  col = min(col * v_b * u_amount, vec3(1.0));
+  gl_FragColor = vec4(col, max(col.r, max(col.g, col.b)));
+}`
+
+/** each strike lights up the top of the screen around where it lands (no clouds: just light) */
+const FLASH_VS = `
+attribute vec2 a_pos;
+uniform float u_bot;
+varying vec2 v_uv;
+void main() {
+  float y = mix(u_bot, 1.0, a_pos.y * 0.5 + 0.5);
+  v_uv = vec2(a_pos.x * 0.5 + 0.5, y * 0.5 + 0.5);
+  gl_Position = vec4(a_pos.x, y, 0.0, 1.0);
+}`
+
+const FLASH_FS = `
+precision mediump float;
+varying vec2 v_uv;
+uniform vec2 u_res;
+uniform float u_reach, u_amount;
+uniform vec3 u_c2, u_c3;
+uniform vec4 u_fl[4];
+void main() {
+  float aspect = u_res.x / u_res.y;
+  float top = 1.0 - v_uv.y;
+  vec3 col = vec3(0.0);
+  float sum = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec4 f = u_fl[i];
+    float rx = (v_uv.x - f.x) * aspect / (0.6 - 0.25 * f.z);
+    float ry = top / (u_reach * 0.8 + 0.1);
+    col += mix(u_c2, u_c3, 0.45 + 0.4 * f.z) * exp(-(rx * rx * 1.6 + ry * ry * 2.4)) * f.y * (1.0 - 0.45 * f.z);
+    sum += f.y;
+  }
+  // and a thin band of light along the whole top edge
+  col += u_c3 * exp(-top / 0.07) * min(sum, 1.5) * 0.22;
+  // a little noise so the wide, faint glow shows no bands
+  col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0 * step(0.004, sum);
+  col = clamp(col * u_amount * 0.75, 0.0, 1.0);
+  gl_FragColor = vec4(col, max(col.r, max(col.g, col.b)));
+}`
+
 const BLIT_FS = `
 precision mediump float;
 varying vec2 v_uv;
@@ -445,6 +552,7 @@ export interface PassContent {
   atmosFirst: boolean
   mist: boolean
   aurora: boolean
+  thunder: boolean
   sky: boolean
   haze: boolean
 }
@@ -461,6 +569,13 @@ export class WeatherEngine {
   private atmos!: Prog
   private aurora!: Prog
   private blit!: Prog
+  private bolt!: Prog
+  private flash!: Prog
+  private bolts: { vb: WebGLBuffer; ib: WebGLBuffer; n: number } | null = null
+  private minmax: EXT_blend_minmax | null = null
+  private st = new Float32Array(MAX_STRIKES * 4)
+  private sp = new Float32Array(MAX_STRIKES * 4)
+  private fl = new Float32Array(16)
   private seeds!: WebGLBuffer
   private corners!: WebGLBuffer
   private quad!: WebGLBuffer
@@ -469,7 +584,7 @@ export class WeatherEngine {
 
   constructor() {
     this.canvas = document.createElement('canvas')
-    this.canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.gl = null; this.fbo = null })
+    this.canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.gl = null; this.fbo = null; this.bolts = null })
     this.canvas.addEventListener('webglcontextrestored', () => { this.failed = false })
   }
 
@@ -486,6 +601,8 @@ export class WeatherEngine {
       this.atmos = program(gl, QUAD_VS, ATMOS_FS)
       this.aurora = program(gl, AURORA_VS, AURORA_FS)
       this.blit = program(gl, QUAD_VS, BLIT_FS)
+      this.bolt = program(gl, BOLT_VS, BOLT_FS)
+      this.flash = program(gl, FLASH_VS, FLASH_FS)
     } catch (e) {
       console.warn('[lyro] weather shaders', e)
       this.failed = true
@@ -512,6 +629,8 @@ export class WeatherEngine {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.generateMipmap(gl.TEXTURE_2D)
+    this.minmax = gl.getExtension('EXT_blend_minmax')
+    this.bolts = null
     this.gl = gl
     return gl
   }
@@ -539,7 +658,9 @@ export class WeatherEngine {
    */
   render(w: Weather, W: number, H: number, clock: number, pass: PassContent): HTMLCanvasElement | null {
     const atmos = pass.mist || pass.sky || pass.haze
-    if (!pass.particles && !atmos && !pass.aurora) return null
+    if (!pass.particles && !atmos && !pass.aurora && !pass.thunder) return null
+    // lightning alone, between strikes: nothing to draw (and no full-screen copy for the caller)
+    if (!pass.particles && !atmos && !pass.aurora && !thunderAt(w.thunder, clock, this.st, this.sp, this.fl)) return null
     const gl = this.init()
     if (!gl) return null
     // very large overlays are drawn at most 2560 wide and stretched (the effects are soft)
@@ -667,9 +788,65 @@ export class WeatherEngine {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     }
 
-    // back: sky / mist, then the aurora, then far particles; front: near particles, the aurora, mist / haze
-    if (pass.atmosFirst) { if (atmos) drawAtmos(); drawAurora(); drawParticles() }
-    else { drawParticles(); drawAurora(); if (atmos) drawAtmos() }
+    const drawThunder = () => {
+      if (!pass.thunder) return
+      const th = w.thunder
+      if (!thunderAt(th, clock, this.st, this.sp, this.fl)) return
+      const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] as const }
+      // the light on the top edge first, only over the band it can reach
+      if (th.flash > 0 && this.fl[1] > 0.004) {
+        const F = this.flash
+        gl.useProgram(F.p)
+        quadAttrib(gl, this.quad, F.a.a_pos)
+        gl.uniform2f(F.u.u_res, cw, ch)
+        gl.uniform1f(F.u.u_reach, th.reach)
+        gl.uniform1f(F.u.u_amount, th.flash * th.intensity)
+        gl.uniform3f(F.u.u_c2, ...rgb(th.c2))
+        gl.uniform3f(F.u.u_c3, ...rgb(th.c3))
+        gl.uniform4fv(F.u['u_fl[0]'], this.fl)
+        gl.uniform1f(F.u.u_bot, 1 - 2 * Math.min(1, th.reach * 1.6 + 0.3))
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+      }
+      if (!this.bolts) {
+        const { data, index } = buildBolts()
+        const vb = buffer(gl, data)
+        const ib = gl.createBuffer()!
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib)
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW)
+        this.bolts = { vb, ib, n: index.length }
+      }
+      const P = this.bolt
+      gl.useProgram(P.p)
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.bolts.vb)
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.bolts.ib)
+      const attr = (name: string, size: number, off: number) => {
+        const loc = P.a[name]
+        if (loc == null || loc < 0) return
+        gl.enableVertexAttribArray(loc)
+        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, BOLT_STRIDE * 4, off * 4)
+      }
+      attr('a_a', 3, 0); attr('a_b', 3, 3); attr('a_c', 4, 6); attr('a_d', 4, 10)
+      gl.uniform2f(P.u.u_res, cw, ch)
+      gl.uniform1f(P.u.u_reach, th.reach)
+      gl.uniform1f(P.u.u_width, th.width)
+      gl.uniform1f(P.u.u_glow, th.glow)
+      gl.uniform1f(P.u.u_branch, th.branches)
+      gl.uniform1f(P.u.u_amount, th.intensity)
+      gl.uniform3f(P.u.u_c1, ...rgb(th.c1))
+      gl.uniform3f(P.u.u_c2, ...rgb(th.c2))
+      gl.uniform3f(P.u.u_c3, ...rgb(th.c3))
+      gl.uniform4fv(P.u['u_st[0]'], this.st)
+      gl.uniform4fv(P.u['u_sp[0]'], this.sp)
+      // MAX: where segments meet or forks cross, the light does not pile up
+      if (this.minmax) gl.blendEquation(this.minmax.MAX_EXT)
+      gl.drawElements(gl.TRIANGLES, this.bolts.n, gl.UNSIGNED_SHORT, 0)
+      if (this.minmax) gl.blendEquation(gl.FUNC_ADD)
+      for (const n of ['a_a', 'a_b', 'a_c', 'a_d']) { const loc = P.a[n]; if (loc != null && loc >= 0) gl.disableVertexAttribArray(loc) }
+    }
+
+    // back: sky / mist, the aurora, lightning, then far particles; front: near particles, the aurora, mist / haze, lightning
+    if (pass.atmosFirst) { if (atmos) drawAtmos(); drawAurora(); drawThunder(); drawParticles() }
+    else { drawParticles(); drawAurora(); if (atmos) drawAtmos(); drawThunder() }
     return this.canvas
   }
 }
@@ -689,8 +866,9 @@ export function passesOf(w: Weather): { back: PassContent; front: PassContent } 
   const sky = w.season === 'summer'
   const haze = w.season === 'winter' && w.storms
   const aurora = w.aurora.on
-  const back: PassContent = { particles: null, atmosFirst: true, mist: mist && !w.mist.front, aurora: aurora && !w.aurora.front, sky, haze: false }
-  const front: PassContent = { particles: null, atmosFirst: false, mist: mist && w.mist.front, aurora: aurora && w.aurora.front, sky: false, haze }
+  const thunder = w.thunder.on
+  const back: PassContent = { particles: null, atmosFirst: true, mist: mist && !w.mist.front, aurora: aurora && !w.aurora.front, thunder: thunder && !w.thunder.front, sky, haze: false }
+  const front: PassContent = { particles: null, atmosFirst: false, mist: mist && w.mist.front, aurora: aurora && w.aurora.front, thunder: thunder && w.thunder.front, sky: false, haze }
   if (p) {
     if (w.layer === 'behind') { back.particles = [0, 1.01]; front.haze = false; back.haze = haze }
     else if (w.layer === 'front') front.particles = [0, 1.01]

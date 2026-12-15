@@ -252,6 +252,11 @@ export function applyLumaKey(src: CanvasImageSource, k: LumaKey): CanvasImageSou
 
 /** Still images are keyed once per setting and kept; video/animation frames are keyed every time. */
 const still = new WeakMap<object, { sig: string; canvas: HTMLCanvasElement }>()
+/**
+ * A video's last keyed frame: the screen redraws faster than most videos advance (60 vs 30 fps), and
+ * a paused video never does, so the same frame is not uploaded and keyed again.
+ */
+const moving = new WeakMap<HTMLVideoElement, { sig: string; time: number; canvas: HTMLCanvasElement }>()
 
 /**
  * Remove the key colour from `src`. The returned canvas is reused by the next call (except for
@@ -266,8 +271,23 @@ export function applyKey(src: CanvasImageSource, k: ChromaKey): CanvasImageSourc
     const hit = still.get(src)
     if (hit?.sig === sig) return hit.canvas
   }
+  const video = src instanceof HTMLVideoElement ? src : null
+  if (video) {
+    const hit = moving.get(video)
+    if (hit && hit.sig === sig && hit.time === video.currentTime && hit.canvas.width === w && hit.canvas.height === h) return hit.canvas
+  }
   if (gpu === undefined) gpu = initGpu()
   const out = (gpu && keyGpu(gpu, src, w, h, k)) || keyCpu(src, w, h, k)
+  if (video) {
+    const canvas = moving.get(video)?.canvas ?? document.createElement('canvas')
+    if (canvas.width !== w) canvas.width = w
+    if (canvas.height !== h) canvas.height = h
+    const ctx = canvas.getContext('2d')!
+    ctx.clearRect(0, 0, w, h)
+    ctx.drawImage(out, 0, 0)
+    moving.set(video, { sig, time: video.currentTime, canvas })
+    return canvas
+  }
   if (!cacheable) return out
   // keep a copy: the GPU/CPU canvas is shared
   const copy = still.get(src)?.canvas ?? document.createElement('canvas')
