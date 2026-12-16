@@ -1,5 +1,5 @@
 import type { Asset, Doc, FrameLayer, FrameShape, ImageLayer, TextLayer } from '../types'
-import { layerHeight, layerLines, layerX, layerY } from './geometry'
+import { layerHeight, layerLines, layerX, layerY, rotationOf } from './geometry'
 import { applyKey } from './chroma'
 import { drawScreens, screensMove } from './screens'
 import { animState, groupFrames, type AnimState } from './anim'
@@ -605,10 +605,13 @@ export function drawScene(
     const sprite = !marq && !fx && !claws && l.kind === 'text' && needsSprite(l) && Number.isInteger(X) && Number.isInteger(Y)
       && (a?.chars ?? 1) >= 1 && (gf?.state?.scale ?? 1) === 1 && (a?.scale ?? 1) === 1
       ? textSprite(l, X, Y, W, H) : null
+    const rot = rotationOf(l)
     const paint = (c: Ctx) => {
       c.save()
       if (gf?.state) applyAnim(c, gf.state, gf.box, !!sprite)
       if (a) applyAnim(c, a, { x: X, y: Y, w: l.w, h: layerHeight(l) }, !!sprite)
+      // rotated pictures / frames turn around their centre, glow, effects and repair sparks included
+      if (rot) { const cx = X + l.w / 2, cy = Y + layerHeight(l) / 2; c.translate(cx, cy); c.rotate(rot * Math.PI / 180); c.translate(-cx, -cy) }
       if (claws && drawHookClaws(c, l.id, claws, clawBox(c as Ctx, l as TextLayer, W, H), (l as TextLayer).clawC ?? '#a3000f', !!opts.instantMarks,
         (l as TextLayer).glow && (l as TextLayer).glowB > 0 ? { color: (l as TextLayer).glowC, blur: (l as TextLayer).glowB } : undefined)) { /* drawn */ }
       else if (marq) drawMarquee(c as CanvasRenderingContext2D, l as TextLayer, W, H, clock)
@@ -640,7 +643,9 @@ export function drawScene(
     if (mp <= 0) { paint(ctx); continue }
     const pad = l.kind === 'text' ? l.size * 0.8 + (l.glow ? l.glowB * 2 : 0) + (l.stroke ? l.strokeW * 2 : 0) : 8 + (l.kind === 'frame' && l.border ? l.borderW : 0) + (hasLook(l) ? lookPad(l) : 0)
     // an entrance animation can move the layer anywhere: then darken the whole canvas area it may cover
-    const area = a || gf?.state ? { x: 0, y: 0, w: W, h: H } : { x: X - pad, y: Y - pad, w: l.w + pad * 2, h: layerHeight(l) + pad * 2 }
+    // (turned: the box it sweeps through)
+    const reach = rot ? (Math.hypot(l.w, layerHeight(l)) - Math.min(l.w, layerHeight(l))) / 2 : 0
+    const area = a || gf?.state ? { x: 0, y: 0, w: W, h: H } : { x: X - pad - reach, y: Y - pad - reach, w: l.w + (pad + reach) * 2, h: layerHeight(l) + (pad + reach) * 2 }
     // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
     const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
     const still = !a && !gf?.state && !fx && !marq && !claws && !asset?.media && !hasImageFx(l) && !(gens && l.link && gens.has(l.link)) && !(l.kind === 'bracket' && l.loop)

@@ -143,7 +143,7 @@ async function logoFile(f: File): Promise<{ blob: Blob; name: string }> {
 }
 
 export async function pickTeamLogo(id: string, team: string) {
-  const f = await pickFile('image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,image/bmp,video/mp4,video/webm,.png,.jpg,.jpeg,.webp,.gif,.svg,.avif,.bmp,.webm,.mp4')
+  const f = await pickFile('image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,image/bmp,video/mp4,video/webm,.png,.jpg,.jpeg,.jfif,.jpe,.webp,.gif,.svg,.avif,.bmp,.webm,.mp4')
   if (!f) return
   try {
     const { blob, name } = await logoFile(f)

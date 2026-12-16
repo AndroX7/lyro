@@ -7,7 +7,7 @@ import { quadOk } from '../lib/screens'
 import { Icon } from './icons'
 import { drawScene, frameImageRect } from '../lib/render'
 import { ensureFonts } from '../lib/fonts'
-import { boundsOf, isAuto, layerHeight, layerRect, layerX, layerY, snapMove, type Rect } from '../lib/geometry'
+import { boundsOf, isAuto, layerHeight, layerRect, layerX, layerY, rotationOf, snapMove, type Rect } from '../lib/geometry'
 import { scaleLayer } from '../lib/layers'
 import { animatingAt, groupAnimatingAt, groupPassLength, hasAnimations, timelineLength } from '../lib/anim'
 import { loadSample, openAnyFile, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
@@ -36,6 +36,8 @@ type Drag =
   | { kind: 'move'; orig: Layer[]; raw: Layer[]; box: Rect; sx: number; sy: number; moved: boolean; t0: number; far: number }
   /** scale the selected layers together from the selection box corner */
   | { kind: 'scale'; orig: Layer[]; box: Rect; sx: number; sy: number; moved: boolean }
+  /** turn a picture / frame around its centre: `a0` the pointer's angle and `r0` the layer's turn at the start */
+  | { kind: 'rotate'; id: string; sx: number; sy: number; cx: number; cy: number; a0: number; r0: number; moved: boolean }
   /** move the image inside a frame */
   | { kind: 'pan'; id: string; sx: number; sy: number; px: number; py: number; ovx: number; ovy: number; moved: boolean }
   /** a table's column line (between column i and i + 1) or row line (under row i) */
@@ -43,8 +45,25 @@ type Drag =
 
 type DropTarget = 'element' | 'background'
 
+/**
+ * Resizing a turned picture / frame: the pointer's move is measured along the layer's own axes, and the
+ * corner (or side) opposite the handle stays where it is on screen.
+ */
+function resizeTurned(l: Layer, d: Resize, h: Handle, dx: number, dy: number, free: boolean, deg: number) {
+  const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a)
+  const p = resizePatch(l, d, h, dx * c + dy * s, -dx * s + dy * c, free)
+  const w = p.w ?? d.ow, hh = 'h' in p && typeof p.h === 'number' ? p.h : d.oh
+  // the fixed point in the layer's own frame (from its centre): the left edge for the west handle, else the top-left
+  const fx0 = h === 'w' ? d.ow / 2 : -d.ow / 2, fy0 = -d.oh / 2
+  const fx1 = h === 'w' ? w / 2 : -w / 2, fy1 = -hh / 2
+  const turn = (x: number, y: number) => [x * c - y * s, x * s + y * c]
+  const [ax, ay] = turn(fx0, fy0), [bx, by] = turn(fx1, fy1)
+  const cx = d.ox + d.ow / 2 + ax - bx, cy = d.oy + d.oh / 2 + ay - by
+  return { ...p, x: Math.round(cx - w / 2), y: Math.round(cy - hh / 2) }
+}
+
 /** Compute the patch for resizing a layer by handle `h` with pointer delta (dx, dy). */
-function resizePatch(l: Layer, d: Resize, h: Handle, dx: number, dy: number, free: boolean) {
+function resizePatch(l: Layer, d: Resize, h: Handle, dx: number, dy: number, free: boolean): Partial<Layer> & { w?: number; h?: number } {
   const { ox, oy, ow, oh } = d
   if (l.kind === 'table') {
     // sides: wider / narrower only; bottom: taller / shorter rows only (text keeps its size);
@@ -596,6 +615,11 @@ export function Stage() {
       setTableDrag({ kind: what === 'col' ? 'tcol' : 'trow', i: Number(n) })
       return startDrag(e, { kind: what === 'col' ? 'tcol' : 'trow', id: l.id, i: Number(n), sx: p.x, sy: p.y, cols: l.columns, rowH: g.rowH, perPx: g.perPx, k: g.k, moved: false })
     }
+    if (target.dataset.handle === 'rot' && ids.length === 1) {
+      if (l.locked) { showToast('This layer is locked. Unlock it to rotate.'); return }
+      const cx = layerX(l, W) + l.w / 2, cy = layerY(l, H) + layerHeight(l) / 2
+      return startDrag(e, { kind: 'rotate', id: l.id, sx: p.x, sy: p.y, cx, cy, a0: Math.atan2(p.y - cy, p.x - cx) * 180 / Math.PI, r0: rotationOf(l), moved: false })
+    }
     const h = target.dataset.handle as Handle | undefined
     if (h && ids.length === 1) {
       if (l.locked) { showToast('This layer is locked. Unlock it to resize.'); return }
@@ -628,7 +652,7 @@ export function Stage() {
     const d = dragRef.current
     if (!d) return
     const p = toBoard(e)
-    const dx = p.x - d.sx, dy = p.y - d.sy
+    let dx = p.x - d.sx, dy = p.y - d.sy
     if (d.kind === 'draw') {
       setDraft({ x: Math.min(p.x, d.sx), y: Math.min(p.y, d.sy), w: Math.abs(dx), h: Math.abs(dy) })
       return
@@ -660,14 +684,26 @@ export function Stage() {
         const unit = l.unit ?? d.k
         setLayer(d.id, { rowH, unit, h: tableHeightFor({ ...l, rowH, unit }, l.w) })
       }
+    } else if (d.kind === 'rotate') {
+      let deg = d.r0 + (Math.atan2(p.y - d.cy, p.x - d.cx) * 180 / Math.PI - d.a0)
+      deg = ((deg + 180) % 360 + 360) % 360 - 180
+      // Shift: steps of 15°; otherwise it settles on the straight angles when close
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15
+      else { const q = Math.round(deg / 90) * 90; if (Math.abs(deg - q) < 3) deg = q }
+      setLayer(d.id, { rotation: Math.round(deg * 10) / 10 === -180 ? 180 : Math.round(deg * 10) / 10 })
     } else if (d.kind === 'pan') {
+      // a turned frame: the drag in its own axes
+      const pl = useStore.getState().doc.layers.find(x => x.id === d.id)
+      const ra = pl ? rotationOf(pl) * Math.PI / 180 : 0
+      if (ra) { const ddx = dx, ddy = dy; dx = ddx * Math.cos(ra) + ddy * Math.sin(ra); dy = -ddx * Math.sin(ra) + ddy * Math.cos(ra) }
       setLayer(d.id, {
         panX: d.ovx > 0 ? clamp(d.px + (2 * dx) / d.ovx, -1, 1) : 0,
         panY: d.ovy > 0 ? clamp(d.py + (2 * dy) / d.ovy, -1, 1) : 0,
       })
     } else {
       const l = useStore.getState().doc.layers.find(x => x.id === d.id)
-      if (l) setLayer(l.id, resizePatch(l, d as Resize, d.kind.slice(7) as Handle, dx, dy, e.shiftKey))
+      const deg = l ? rotationOf(l) : 0
+      if (l) setLayer(l.id, deg ? resizeTurned(l, d as Resize, d.kind.slice(7) as Handle, dx, dy, e.shiftKey, deg) : resizePatch(l, d as Resize, d.kind.slice(7) as Handle, dx, dy, e.shiftKey))
     }
   }
 
@@ -817,13 +853,15 @@ export function Stage() {
                     data-layer={l.id}
                     className={'layer' + (single ? ' sel' : isSel ? ' insel' : '') + (l.locked ? ' locked' : '') + (l.id === editing ? ' editing' : '') + (missing ? ' missing' : '')
                       + (panning ? ' panning' : '') + (l.id === dropFrame ? ' drop-into' : '')}
-                    style={{ left: layerX(l, W), top: layerY(l, H), width: l.w, height: layerHeight(l), zIndex: doc.layers.length - i }}
+                    style={{ left: layerX(l, W), top: layerY(l, H), width: l.w, height: layerHeight(l), zIndex: doc.layers.length - i, transform: rotationOf(l) ? `rotate(${rotationOf(l)}deg)` : undefined }}
                   >
                     {ghost && asset && <img className="frame-ghost" src={asset.url} alt="" style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
                     {single && (
-                      <span className={'badge' + (isAuto(l) ? ' auto' : '')}>
+                      // a turned layer: its label stays upright
+                      <span className={'badge' + (isAuto(l) ? ' auto' : '')} style={rotationOf(l) ? { transform: `rotate(${-rotationOf(l)}deg) scale(var(--inv))` } : undefined}>
                         {l.locked && <Icon.lock />}{layerX(l, W)}, {layerY(l, H)}{isAuto(l) ? ' · auto' : ''}
                         {l.kind !== 'text' && <span className="dim"> · {l.w}×{l.h}</span>}
+                        {rotationOf(l) !== 0 && <span className="dim"> · {rotationOf(l)}°</span>}
                         {panning && <span className="dim"> · drag to move the image</span>}
                       </span>
                     )}
@@ -837,6 +875,7 @@ export function Stage() {
                       <i className="handle h-e" data-handle="e" />
                       {l.kind !== 'text' && <i className="handle h-s" data-handle="s" />}
                       <i className="handle h-se" data-handle="se" />
+                      {(l.kind === 'image' || l.kind === 'frame') && <i className="handle h-rot" data-handle="rot" title="Drag to rotate (Shift: 15° steps)" />}
                     </>}
                   </div>
                 )

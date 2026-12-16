@@ -593,6 +593,31 @@ export function PositionSection({ l, children }: { l: Layer; children?: React.Re
   )
 }
 
+/** Turning a picture / frame around its centre: a slider, the exact angle, quarter turns and a reset. */
+function RotationSection({ l }: { l: ImageLayer | FrameLayer }) {
+  const { set, setNow } = usePatch(l.id)
+  const commit = useStore.getState().commit
+  const deg = l.rotation ?? 0
+  const norm = (v: number) => { const d = ((v + 180) % 360 + 360) % 360 - 180; return d === -180 ? 180 : Math.round(d * 10) / 10 }
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Rotation</span>{deg !== 0 && <button className="linkbtn" onClick={() => setNow({ rotation: 0 })}>Reset</button>}</div>
+      <div className="field">
+        <div className="range-row">
+          <input type="range" min={-180} max={180} step={1} value={deg} aria-label="Rotation" onChange={e => set({ rotation: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} />
+          <input className="in" type="number" min={-360} max={360} step={1} value={deg} aria-label="Rotation degrees" onChange={e => set({ rotation: norm(Number(e.target.value) || 0) })} onBlur={commit} />
+        </div>
+        <div className="rot-btns">
+          <button className="btn" title="Turn 90° left" onClick={() => setNow({ rotation: norm(deg - 90) })}>⟲ 90°</button>
+          <button className="btn" title="Turn 90° right" onClick={() => setNow({ rotation: norm(deg + 90) })}>⟳ 90°</button>
+          <button className="btn" title="Turn it upside down" onClick={() => setNow({ rotation: norm(deg + 180) })}>180°</button>
+        </div>
+        <p className="help sub">Or drag the round handle above it on the canvas (hold Shift for 15° steps).</p>
+      </div>
+    </div>
+  )
+}
+
 /** Glow, outline and looping effect of a picture / frame: they follow its shape, transparent parts included. */
 function ImageLookSection({ l }: { l: ImageLayer | FrameLayer }) {
   const { set, setNow } = usePatch(l.id)
@@ -689,6 +714,7 @@ function ImageInspector({ l }: { l: ImageLayer }) {
           </div>
         </div>
       </div>
+      <RotationSection l={l} />
       <ImageLookSection l={l} />
       <LayerKey l={l} />
       <AnimationSection l={l} />
@@ -772,6 +798,7 @@ function FrameInspector({ l }: { l: FrameLayer }) {
           </div>
         </div>
       </div>
+      <RotationSection l={l} />
       <ImageLookSection l={l} />
       <LayerKey l={l} />
       <AnimationSection l={l} />

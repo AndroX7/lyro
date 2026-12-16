@@ -33,6 +33,8 @@ export interface ImageLook {
   ifxOp: number
   /** how much of the effect: particles, drips, bolts, sparkles, motion (0.25..2, 1 = as designed) */
   ifxDen: number
+  /** degrees, clockwise around its centre (the picture, its glow and effects turn together) */
+  rotation: number
 }
 
 export type AnimType = 'fade' | 'fly-left' | 'fly-right' | 'fly-up' | 'fly-down' | 'zoom' | 'pop' | 'bounce' | 'wipe' | 'typewriter'

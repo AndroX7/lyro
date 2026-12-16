@@ -273,6 +273,7 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>Motion</b><span>Heartbeat, Float, Shake, Swing, Coin spin, Bounce, Glitch</span></div>
       </div>
       <p>Effects loop in the editor, in GIF / MP4 exports and live in OBS. The glow and outline are drawn once and then reused, so dragging and moving stay smooth. Only a change to the picture's size or style redraws them.</p>
+      <p><b>Rotation.</b> Every picture and frame can turn around its centre: drag the round handle above it on the canvas (hold <kbd>Shift</kbd> for 15° steps; it settles on straight angles when close), or use <b>Rotation</b> in the inspector (slider, exact degrees, ⟲ 90°, ⟳ 90°, 180°, Reset). Its glow, outline and effect turn with it, and resizing a turned picture keeps the opposite corner in place.</p>
     </>,
   },
   {

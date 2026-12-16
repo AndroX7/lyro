@@ -48,3 +48,6 @@ export function snapMove(r: Rect, exclude: Set<string>, doc: Doc, threshold: num
   }
   return { x: Math.round(nx), y: Math.round(ny), gx, gy }
 }
+
+/** a picture's / frame's turn in degrees (0 for every other layer, and for layers saved before rotation) */
+export const rotationOf = (l: Layer) => (l.kind === 'image' || l.kind === 'frame' ? (l.rotation ?? 0) % 360 : 0)
