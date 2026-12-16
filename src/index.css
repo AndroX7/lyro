@@ -1016,3 +1016,46 @@ button.gname{justify-content:center}
 .gfield-body{flex-wrap:wrap}
 @media (max-width:1280px){.sb-trans>span{display:none}.sb-trans .sel-in{min-width:140px;width:auto}}
 @media (max-width:1100px){.hintbar{justify-content:flex-start;overflow:hidden}}
+
+/* ---------- Add palette (bottom of the left panel) ---------- */
+.palette{flex:none;border-top:1px solid var(--line);padding:10px 10px 12px;background:var(--panel)}
+.pal-h{display:flex;align-items:center;justify-content:space-between;margin:0 2px 8px}
+.pal-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.pal-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:54px;padding:4px 2px;border-radius:9px;border:1px solid var(--line);background:var(--panel-2);color:var(--muted);min-width:0;transition:border-color .12s,background .12s,color .12s}
+.pal-tile:hover{border-color:var(--accent);color:var(--text);background:var(--field)}
+.pal-tile.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.pal-tile:disabled{opacity:.35;pointer-events:none}
+.pal-ico{display:grid;place-items:center;height:20px;color:var(--accent)}
+.pal-ico .ico{width:18px;height:18px}
+.pal-lbl{font-size:10.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.pal-img{width:20px;height:20px;border-radius:50%;object-fit:cover;background:#fff}
+.pal-fly{position:fixed;z-index:3000;width:340px;padding:12px;border-radius:14px;background:var(--panel);border:1px solid var(--line-2);box-shadow:0 18px 50px rgba(0,0,0,.5);animation:palFly .14s ease-out}
+.pal-chat{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pal-chat .btn{justify-content:center}
+@keyframes palFly{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+@media (max-width:1100px){.pal-grid{gap:4px}.pal-tile{height:50px}.pal-lbl{font-size:9.5px;letter-spacing:-.01em}}
+
+/* ---------- Slides tab (left panel): top to bottom, like PowerPoint ---------- */
+.side.left .tabs{gap:0;padding:6px 6px 0}
+.side.left .tab{flex:1 1 auto;padding:10px 4px 11px;font-size:12px;letter-spacing:0;text-transform:none;white-space:nowrap}
+.tab-air{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--danger);margin-left:5px;vertical-align:1px;box-shadow:0 0 6px var(--danger)}
+.slidebar{border-top:0;background:transparent;min-height:100%}
+.sb-head{position:sticky;top:0;z-index:5;flex-direction:column;align-items:stretch;gap:8px;padding:12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.sb-head .btn{height:32px}
+.sb-onair{font-size:12px}
+.sb-trans,.sb-trans{flex-direction:column;align-items:stretch;gap:5px;font-size:11px}
+.sb-trans>span{display:block}
+.sb-trans .sel-in,.sb-trans .sel-in{width:100%;min-width:0;max-width:none;height:32px}
+.sb-btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sb-btns .btn{justify-content:center;min-width:0}
+.take-btn{min-width:0}
+.sb-strip{flex-direction:column;align-items:stretch;gap:10px;overflow:visible;padding:12px 12px 14px 4px}
+.sb-row{display:flex;align-items:flex-start;gap:4px}
+.sb-idx{width:20px;flex:none;padding-top:5px;text-align:right;font:600 11px/1 var(--mono);color:var(--faint)}
+.sb-row:has(.sb-tile.editing) .sb-idx{color:var(--accent)}
+.sb-row .sb-tile{flex:1;width:auto;min-width:0}
+.sb-add{margin-left:24px}
+.sb-addbtn{width:100%;aspect-ratio:auto;height:42px;flex-direction:row;gap:8px}
+.sb-sep{align-self:stretch;border-left:0;border-top:1px solid var(--line-2);margin:4px 0 0 24px;padding:10px 0 0}
+.sb-sep span{writing-mode:horizontal-tb;transform:none}
+.sb-take{width:32px;height:32px}

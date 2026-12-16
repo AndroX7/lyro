@@ -56,7 +56,7 @@ export const SECTIONS: Section[] = [
       <Steps items={[
         { title: 'Log in', body: <>Use the username (or full email) and password you were given. See <A to="login">Logging in</A>.</> },
         { title: 'Bring in an overlay, or start blank', body: <>Drag a PNG, JPG, WebP, GIF or MP4 onto the page, use <b>Browse files</b>, or choose a canvas size to start blank. Also in <b>File</b> → <i>Import overlay image…</i></> },
-        { title: 'Add your elements', body: <>Press <Kbd>T</Kbd> and drag a box to place text, or open <b>+ Add</b> on the canvas toolbar for text, images, frames, shapes and widgets. Drop pictures straight onto the canvas.</> },
+        { title: 'Add your elements', body: <>Press <Kbd>T</Kbd> and drag a box to place text, or use the <b>Add</b> buttons at the bottom of the left panel (also under <b>+ Add</b> on the canvas toolbar) for text, images, frames, shapes and widgets. Drop pictures straight onto the canvas.</> },
         { title: 'Style and animate', body: <>Select an element and use the inspector on the right. Its tabs keep things apart: the content first, then <b>Style</b> (font, colours, glow, effects), <b>Motion</b> (animation) and <b>Layout</b> (position, size, rotation). Press <b>▶ Animations</b> on the toolbar to preview.</> },
         { title: 'Go live', body: <>Click <b>Go live</b> in the top bar, copy the <b>Browser Source</b> URL and add it to OBS. From now on every edit shows up on stream. See <A to="live">Live in OBS</A>.</> },
       ]} />
@@ -524,14 +524,14 @@ export const SECTIONS: Section[] = [
       <p>A project can hold several <b>slides</b> (Starting soon, BRB, Scoreboard, Ending…). OBS keeps <b>one Browser Source URL</b>; whoever runs the stream decides which slide is <b>on air</b>, in any order, and how it changes over.</p>
       <h3>Building slides</h3>
       <Steps items={[
-        { title: 'Add a slide', body: <>The <b>Slides</b> strip under the canvas: <b>+ Slide</b> → <i>Import image, GIF or video</i> (or drop a file on the strip; big files get the resize / compress choice), a blank canvas (same size, a preset or your own W × H), or <i>Duplicate this slide</i>. Click a slide to edit it; everything (text, frames, animations, undo) works per slide.</> },
-        { title: 'Name and order', body: <>Double-click a name to rename it. The <b>⋯</b> menu (or right-click) moves, duplicates or deletes a slide.</> },
+        { title: 'Add a slide', body: <>The <b>Slides</b> tab of the left panel lists them top to bottom, like PowerPoint: <b>+ New slide</b> → <i>Import image, GIF or video</i> (or drop a file on the list; big files get the resize / compress choice), a blank canvas (same size, a preset or your own W × H), or <i>Duplicate this slide</i>. Click a slide to edit it; everything (text, frames, animations, undo) works per slide.</> },
+        { title: 'Name and order', body: <>Double-click a name to rename it. The <b>⋯</b> menu (or right-click) moves it up or down, duplicates or deletes it.</> },
         { title: 'Go live once', body: <>One link for the whole project. Every slide and transition is uploaded, so switching never waits for a download.</> },
       ]} />
       <h3>Putting a slide on air</h3>
       <p>Hover a slide and press <b>▶</b>, press <b>Take</b> for the slide you are editing (<Kbd>{MOD} Enter</Kbd>), or <Kbd>Alt 1</Kbd>…<Kbd>Alt 9</Kbd> for slide 1–9. Editing a slide that isn't on air never shows up on stream until you take it.</p>
       <h3>Transitions</h3>
-      <p>Which transition a take uses: the one picked next to <b>Take</b>; else the slide's own <i>Transition into this slide</i> (slide menu); else the project default (★ in <b>Transitions…</b>).</p>
+      <p>Which transition a take uses: the one picked in <b>Next take</b> above the slides; else the slide's own <i>Transition into this slide</i> (slide menu); else the project default (★ in <b>Transitions…</b>).</p>
       <div className="fix-grid">
         <div className="fix reveal"><b>Like OBS</b><span>Cut, Fade, Fade to colour, Swipe, Slide, Luma wipe (straight, diagonal, iris, diamond, clock, blinds, checkerboard, dissolve).</span></div>
         <div className="fix reveal"><b>Effects</b><span>Zoom, Pixelate, Zoom blur, Glitch, Ripple, Burn and Spin, drawn on the GPU.</span></div>

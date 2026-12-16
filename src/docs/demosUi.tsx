@@ -6,7 +6,7 @@ import { MOD, useOnScreen } from './kit'
 
 const SPOTS: { id: string; n: number; title: string; body: ReactNode }[] = [
   { id: 'top', n: 1, title: 'Top bar', body: <>Project name, undo/redo, the <b>File</b> menu (open, save, new / reset project, import or replace the overlay, start a blank canvas, log out), <b>Docs</b>, <b>Go live</b> and <b>View result</b>.</> },
-  { id: 'left', n: 2, title: 'Left panel', body: <>What is in your project, in three tabs: <b>Replace</b> (quickly edit every text value and swap pictures), <b>Layers</b> (order, hide, group, rename) and <b>Templates</b> (save &amp; reuse).</> },
+  { id: 'left', n: 2, title: 'Left panel', body: <>What is in your project, in four tabs: <b>Slides</b> (every slide top to bottom like PowerPoint, with <b>Take</b> to put one on air), <b>Replace</b> (quickly edit every text value and swap pictures), <b>Layers</b> (order, hide, group, rename) and <b>Templates</b> (save &amp; reuse). The <b>Add</b> buttons below put text, media, frames, shapes, widgets, live chat and weather on the overlay.</> },
   { id: 'tools', n: 3, title: 'Toolbar', body: <>Select <Kbd>V</Kbd> and Text <Kbd>T</Kbd> tools, the <b>+ Add</b> menu (text, image or video, frame, weather, shapes, generator, hook counter, bracket, table, live chat), zoom and fit, the transparency grid and <b>▶ Animations</b> to preview every animation.</> },
   { id: 'stage', n: 4, title: 'Canvas', body: <>Your overlay. Drag to move, pull a corner to resize, drop images to add them. Dropping on the right edge replaces the background instead.</> },
   { id: 'insp', n: 5, title: 'Inspector', body: <>Settings of whatever is selected, in tabs: the content first (text, media, players…), then <b>Style</b>, <b>Motion</b> and <b>Layout</b> (position, size, rotation). A dot on a tab means something is set there. Nothing selected: the canvas's <b>Scene</b> (background, weather) and <b>Tips &amp; keys</b>.</> },
@@ -34,8 +34,9 @@ export function UiTour() {
           <span className="tz-live tb-btn w live" onClick={e => { e.stopPropagation(); pick(5) }}>● Go live</span><span className="tb-btn w primary">View result</span>
         </div>
         <div className="tz left" onClick={() => pick(1)}>
-          <div className="tl-tabs"><b>Replace</b><span>Layers</span><span>Templates</span></div>
+          <div className="tl-tabs"><span>Slides</span><b>Replace</b><span>Layers</span><span>Templates</span></div>
           {[70, 50, 62].map((w, i) => <div key={i} className="tl-card"><i /><span style={{ width: w + '%' }} /></div>)}
+          <div className="tl-foot"><span /><span /><span /><span /></div>
         </div>
         <div className="tz stage" onClick={() => pick(3)}>
           <div className="tz tools" onClick={e => { e.stopPropagation(); pick(2) }}><i /><i /><b /><i className="play" /><b /><i /><i /></div>

@@ -108,3 +108,84 @@ export function AddMenu() {
     </div>
   )
 }
+
+type Fly = { kind: 'shape' | 'chat'; left: number; top: number }
+
+/** a palette tile: icon on top, short name under it */
+function PTile({ icon, label, title, onClick, disabled, on }: { icon: ReactNode; label: string; title: string; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; disabled: boolean; on?: boolean }) {
+  return (
+    <button className={'pal-tile' + (on ? ' on' : '')} disabled={disabled} title={title} onClick={onClick} aria-pressed={on}>
+      <span className="pal-ico">{icon}</span><span className="pal-lbl">{label}</span>
+    </button>
+  )
+}
+
+/**
+ * The same choices as the + Add menu, always in view at the bottom of the left panel: one tap to add.
+ * Shapes and live chat open a small flyout next to their tile.
+ */
+export function AddPalette() {
+  const hasBg = useStore(s => !!s.bg)
+  const tool = useStore(s => s.tool)
+  const [fly, setFly] = useState<Fly | null>(null)
+  useEffect(() => {
+    if (!fly) return
+    const close = (e: PointerEvent) => { if (!(e.target as Element).closest?.('.pal-fly, .pal-tile.on')) setFly(null) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setFly(null) } }
+    addEventListener('pointerdown', close, true)
+    addEventListener('keydown', esc, true)
+    return () => { removeEventListener('pointerdown', close, true); removeEventListener('keydown', esc, true) }
+  }, [fly])
+  const open = (kind: Fly['kind'], h: number) => (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (fly?.kind === kind) return setFly(null)
+    // beside the panel, level with the tile, so it never covers the other tiles
+    const r = e.currentTarget.getBoundingClientRect()
+    const side = e.currentTarget.closest('aside')?.getBoundingClientRect().right ?? r.right
+    setFly({ kind, left: side + 8, top: Math.max(8, Math.min(r.top, innerHeight - h - 8)) })
+  }
+  const run = (fn: () => unknown) => () => { setFly(null); fn() }
+  const off = !hasBg
+  return (
+    <div className="palette" role="group" aria-label="Add to the overlay">
+      <div className="pal-h"><span className="eyebrow">Add</span>{off && <span className="rmeta">Import an overlay first</span>}</div>
+      <div className="pal-grid">
+        <PTile disabled={off} icon={<Icon.plus />} label="Text" title="A text layer in the centre of the canvas" onClick={run(addText)} />
+        <PTile disabled={off} icon={<Icon.text />} label="Draw box" title="Drag a box on the image to place text (T)" on={tool === 'text'}
+          onClick={() => useStore.getState().setTool(tool === 'text' ? 'select' : 'text')} />
+        <PTile disabled={off} icon={<Icon.image />} label="Media" title="A logo, sticker, GIF or video (or drop / paste a file)" onClick={run(pickAndAddImage)} />
+        <PTile disabled={off} icon={<Icon.frame />} label="Frame" title="A shaped slot: drop a photo on it and it fits the shape" onClick={run(addFrame)} />
+        <PTile disabled={off} icon={<Icon.shape />} label="Shape" title="Rectangle, circle, star, arrow, line…" on={fly?.kind === 'shape'} onClick={open('shape', 190)} />
+        <PTile disabled={off} icon={<img className="pal-img" src={generatorUrl} alt="" />} label="Generator" title="A generator icon with a linked count (5 → 0)" onClick={run(() => void addGenerator())} />
+        <PTile disabled={off} icon={<Icon.hook />} label="Hook" title="Your picture with a hook count shown as claw marks (I → III)" onClick={run(() => void addHookCounter())} />
+        <PTile disabled={off} icon={<Icon.bracket />} label="Bracket" title="A tournament bracket: single or double elimination" onClick={run(openBracketDialog)} />
+        <PTile disabled={off} icon={<Icon.table />} label="Table" title="Donors, top supporters, a leaderboard… with templates" onClick={run(openTableDialog)} />
+        <PTile disabled={off} icon={<Icon.chat />} label="Chat" title="Your live comments on the overlay: TikTok, YouTube, Twitch, Kick" on={fly?.kind === 'chat'} onClick={open('chat', 200)} />
+        <PTile disabled={off} icon={<span className="add-wx" aria-hidden="true">🌦</span>} label="Weather" title="Snow, leaves, mist, aurora, storm over the overlay" onClick={run(openWeatherSettings)} />
+      </div>
+      {fly && (
+        <div className="pal-fly" role="menu" style={{ left: fly.left, top: fly.top }}>
+          {fly.kind === 'shape' ? <>
+            <div className="add-h">Add a shape</div>
+            <div className="add-forms">
+              {SHAPE_FORMS.map(f => (
+                <button key={f} role="menuitem" className="form-btn" title={FORM_LABELS[f]} onClick={run(() => addShape(f))}>
+                  <FormThumb form={f} look={{ ...SHAPE_DEFAULTS, form: f }} /><span>{FORM_LABELS[f]}</span>
+                </button>
+              ))}
+            </div>
+          </> : <>
+            <div className="add-h">Live chat from</div>
+            <div className="pal-chat">
+              {CHAT_SOURCES.map(p => (
+                <button key={p} role="menuitem" className="btn" onClick={run(() => addChatBox(p))}
+                  title={`Show your ${sourceLabel(p)} live comments on the overlay (via Social Stream Ninja). With a chat box already on the slide, ${sourceLabel(p)} is added to it.`}>
+                  <Icon.chat />{sourceLabel(p)}
+                </button>
+              ))}
+            </div>
+          </>}
+        </div>
+      )}
+    </div>
+  )
+}

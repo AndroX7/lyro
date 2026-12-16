@@ -1,6 +1,9 @@
 import { FormThumb } from './ShapeInspector'
+import { AddPalette } from './AddMenu'
+import { SlideBar } from './SlideBar'
+import { setTab, subscribeTabs, tabOf, tabsVersion } from '../lib/inspectorTab'
 import { FORM_LABELS } from '../lib/shapeDraw'
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useStore } from '../store'
 import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
@@ -311,21 +314,26 @@ function TemplateList() {
   )
 }
 
-type Tab = 'replace' | 'layers' | 'templates'
-const TABS: [Tab, string][] = [['replace', 'Replace'], ['layers', 'Layers'], ['templates', 'Templates']]
+type Tab = 'slides' | 'replace' | 'layers' | 'templates'
+const TABS: [Tab, string][] = [['slides', 'Slides'], ['replace', 'Replace'], ['layers', 'Layers'], ['templates', 'Templates']]
 
 export function LeftPanel() {
-  const [tab, setTab] = useState<Tab>('replace')
+  // the tab is remembered across visits (Replace the first time)
+  useSyncExternalStore(subscribeTabs, tabsVersion)
+  const tab = (TABS.find(([t]) => t === tabOf('left'))?.[0] ?? 'replace') as Tab
   const count = useStore(s => s.doc.layers.length)
+  const onAir = useStore(s => !!s.onAir)
   return (
     <aside className="side left">
       <div className="tabs" role="tablist">
         {TABS.map(([t, label]) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}>{label}</button>
+          <button key={t} role="tab" aria-selected={tab === t} className={'tab' + (tab === t ? ' on' : '')} onClick={() => setTab('left', t)}>
+            {label}{t === 'slides' && onAir && <i className="tab-air" title="A slide is on air" />}
+          </button>
         ))}
       </div>
       <div className="scroll">
-        {tab === 'replace' ? (
+        {tab === 'slides' ? <SlideBar /> : tab === 'replace' ? (
           <div className="pane">
             <div className="pane-head"><span className="eyebrow">Live fields</span>{count > 0 && <span className="rmeta">{count} fields</span>}</div>
             <p className="help">Type new text, swap images, or hide what you don't need. The layout stays where you placed it.</p>
@@ -345,6 +353,7 @@ export function LeftPanel() {
           </div>
         )}
       </div>
+      <AddPalette />
     </aside>
   )
 }

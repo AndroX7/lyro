@@ -9,8 +9,9 @@ import { BACKGROUND_TYPES, sniffType } from '../lib/background'
 import { BlankStart } from './BlankStart'
 
 /**
- * Slides strip under the canvas: click a slide to edit it, ▶ (or Ctrl+Enter for the edited one)
- * puts it on air in OBS with the transition picked on the left (Auto = the slide's own, else the default).
+ * The slides, top to bottom like PowerPoint (the Slides tab of the left panel): click a slide to edit it,
+ * ▶ (or Ctrl+Enter for the edited one) puts it on air in OBS with the transition picked above it
+ * (the slide's own, else the default).
  */
 export function SlideBar() {
   const all = useAllSlides()
@@ -60,11 +61,9 @@ export function SlideBar() {
   return (
     <div className="slidebar" aria-label="Slides">
       <div className="sb-head">
-        <span className="eyebrow">Slides</span>
         <span className={'sb-onair' + (onAir ? ' on' : '')} title={by ? `Last switched by ${by}` : undefined}>
           <i />{onAirName ? <>On air: <b>{onAirName}</b></> : 'Nothing on air'}{!liveOn && onAir && <span className="dim"> (OBS: go live)</span>}
         </span>
-        <div className="spacer" />
         <label className="sb-trans" title="Overrides the slides' own transitions for the next take only, then goes back to the slide's own">
           <span>Next take</span>
           <select className={'sel-in' + (takeTransition ? ' override' : '')} value={takeTransition ?? ''} onChange={e => setTakeTransition(e.target.value || null)}>
@@ -74,16 +73,23 @@ export function SlideBar() {
             </optgroup>
           </select>
         </label>
-        <button className="btn" onClick={() => setTransitionsOpen(true)} title="Edit transitions, stingers and the default"><Icon.transition /><span className="hide-md">Transitions…</span></button>
+        <div className="sb-btns">
+        <button className="btn" onClick={() => setTransitionsOpen(true)} title="Edit transitions, stingers and the default"><Icon.transition />Transitions…</button>
         <button className="btn primary take-btn" disabled={editing?.role !== 'slide' || (onAir === slideId)}
           onClick={() => take(slideId)} title="Put the slide you are editing on air (Ctrl+Enter)">
           <Icon.play />Take
         </button>
+        </div>
       </div>
       <div className={'sb-strip' + (dropping ? ' dropping' : '')} {...dropProps}>
-        {air.map((x, i) => <SlideTile key={x.id} slide={x} index={i + 1} editing={x.id === slideId} onAir={x.id === onAir} />)}
+        {air.map((x, i) => (
+          <div key={x.id} className="sb-row">
+            <span className="sb-idx" title={i < 9 ? `Alt+${i + 1} takes this slide` : undefined}>{i + 1}</span>
+            <SlideTile slide={x} editing={x.id === slideId} onAir={x.id === onAir} />
+          </div>
+        ))}
         <div className="menu-wrap sb-add" ref={addRef}>
-          <button className="sb-addbtn" onClick={e => { const st = anchorStyle(e.currentTarget, 380); setAddOpen(o => (o ? null : st)) }} aria-haspopup="dialog" aria-expanded={!!addOpen} title="Add a slide: import a file or start blank (or drop a file on the strip)"><Icon.plus /><span>Slide</span></button>
+          <button className="sb-addbtn" onClick={e => { const st = anchorStyle(e.currentTarget, 380); setAddOpen(o => (o ? null : st)) }} aria-haspopup="dialog" aria-expanded={!!addOpen} title="Add a slide: import a file or start blank (or drop a file on the list)"><Icon.plus /><span>New slide</span></button>
           {addOpen && (
             <div className="menu sb-new" role="dialog" aria-label="New slide" style={addOpen}>
               <div className="eyebrow">New slide</div>
@@ -106,18 +112,25 @@ export function SlideBar() {
         </div>
         {designed.length > 0 && <>
           <div className="sb-sep" title="Transitions designed in Lyro (used by &quot;Designed in Lyro&quot; transitions, never on air by themselves)"><span>Designed transitions</span></div>
-          {designed.map(x => <SlideTile key={x.id} slide={x} editing={x.id === slideId} onAir={false} />)}
+          {designed.map(x => <div key={x.id} className="sb-row"><span className="sb-idx" /><SlideTile slide={x} editing={x.id === slideId} onAir={false} /></div>)}
         </>}
       </div>
     </div>
   )
 }
 
-/** Menus open above their button with fixed positioning: the strip scrolls sideways and would clip them. */
+/**
+ * Menus open beside the panel, level with their slide, with fixed positioning: the list scrolls and would
+ * clip them. Low on the screen they grow upwards from the slide's bottom instead.
+ */
 function anchorStyle(el: Element | null, width = 240): React.CSSProperties {
   const r = el?.getBoundingClientRect()
   if (!r) return {}
-  return { position: 'fixed', left: Math.max(8, Math.min(r.left, innerWidth - width - 8)), bottom: innerHeight - r.top + 6, top: 'auto', right: 'auto' }
+  const side = el?.closest('aside')?.getBoundingClientRect().right ?? r.right
+  const left = Math.max(8, Math.min(side + 6, innerWidth - width - 8))
+  return r.top > innerHeight * 0.5
+    ? { position: 'fixed', left, bottom: Math.max(8, innerHeight - r.bottom), top: 'auto', right: 'auto' }
+    : { position: 'fixed', left, top: Math.max(8, r.top), bottom: 'auto', right: 'auto' }
 }
 
 function useClickAway(ref: React.RefObject<HTMLElement | null>, open: boolean, close: () => void) {
@@ -129,7 +142,7 @@ function useClickAway(ref: React.RefObject<HTMLElement | null>, open: boolean, c
   }, [open, ref, close])
 }
 
-const SlideTile = memo(function SlideTile({ slide, index, editing, onAir }: { slide: ParkedSlide; index?: number; editing: boolean; onAir: boolean }) {
+const SlideTile = memo(function SlideTile({ slide, editing, onAir }: { slide: ParkedSlide; editing: boolean; onAir: boolean }) {
   const transitions = useStore(s => s.transitions)
   const [menu, setMenu] = useState<React.CSSProperties | null>(null)
   const [renaming, setRenaming] = useState(false)
@@ -149,7 +162,6 @@ const SlideTile = memo(function SlideTile({ slide, index, editing, onAir }: { sl
       <div className="sb-thumb">
         <Thumb slide={slide} live={editing} />
         {onAir && <span className="sb-badge air">ON AIR</span>}
-        {index != null && index <= 9 && <span className="sb-num" title={`Alt+${index} takes this slide`}>{index}</span>}
         {isAir && !onAir && (
           <button className="sb-take" onClick={e => { e.stopPropagation(); take(slide.id) }} title="Take: put this slide on air"><Icon.play /></button>
         )}
@@ -164,7 +176,7 @@ const SlideTile = memo(function SlideTile({ slide, index, editing, onAir }: { sl
       </div>
       {isAir && (
         <button className="sb-tin" title="This slide's transitions: when it starts (goes on air) and when it ends (is replaced). Click to change."
-          onClick={e => { e.stopPropagation(); const r = (e.currentTarget.closest('.sb-tile') as HTMLElement).getBoundingClientRect(); setMenu({ position: 'fixed', left: Math.max(8, Math.min(r.left, innerWidth - 248)), bottom: innerHeight - r.top + 6, top: 'auto', right: 'auto' }) }}>
+          onClick={e => { e.stopPropagation(); setMenu(anchorStyle(e.currentTarget.closest('.sb-tile'))) }}>
           <span className={tIn ? 'on' : ''} title={`On start: ${tIn ? tIn.name : `default (${defName})`}`}><b>▶</b>{tIn ? tIn.name : 'default'}</span>
           <span className={tOut ? 'on' : ''} title={`On end: ${tOut ? tOut.name : 'none'}`}><b>■</b>{tOut ? tOut.name : '—'}</span>
         </button>
@@ -188,8 +200,8 @@ const SlideTile = memo(function SlideTile({ slide, index, editing, onAir }: { sl
             <p className="menu-note">Only takes into or out of this slide use these. The next slide's “on start” wins over this “on end”.</p>
           </>}
           <div className="menu-sep" />
-          <button role="menuitem" onClick={run(() => s.moveSlide(slide.id, -1))}><Icon.back />Move left</button>
-          <button role="menuitem" onClick={run(() => s.moveSlide(slide.id, 1))}><Icon.forward />Move right</button>
+          <button role="menuitem" onClick={run(() => s.moveSlide(slide.id, -1))}><Icon.up />Move up</button>
+          <button role="menuitem" onClick={run(() => s.moveSlide(slide.id, 1))}><Icon.down />Move down</button>
           <div className="menu-sep" />
           <button role="menuitem" className="danger" onClick={run(() => deleteSlide(slide.id))}><Icon.trash />Delete slide</button>
         </div>
