@@ -27,7 +27,7 @@ import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
 import { DEFAULT_STYLE, bracketSize, championOf, matchCount, matchInfo, resolve, roundTitle, type Match } from '../lib/bracket'
 import { clearResults, parsePlayers, pickTeamLogo, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
-import { bracketHeightFor } from '../lib/bracketDraw'
+import { bracketHeightFor, bracketLoopLength } from '../lib/bracketDraw'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -1027,14 +1027,22 @@ function RunningTextSection({ l }: { l: TextLayer }) {
   )
 }
 
-const BRACKET_THEMES: { name: string; style: Omit<BracketStyle, 'font' | 'nameFont' | 'win'> }[] = [
+const BRACKET_THEMES: { name: string; style: Omit<BracketStyle, 'font' | 'nameFont' | 'win' | 'cardFill' | 'card2' | 'cardAngle'> }[] = [
   { name: 'Dark', style: { card: DEFAULT_STYLE.card, text: DEFAULT_STYLE.text, muted: DEFAULT_STYLE.muted, accent: DEFAULT_STYLE.accent, line: DEFAULT_STYLE.line } },
   { name: 'Light', style: { card: '#ffffff', text: '#1d2230', muted: '#8a93a3', accent: '#2f6bff', line: '#c9d0dc' } },
   { name: 'Blood', style: { card: '#140c0d', text: '#f4e9e9', muted: '#8f6f72', accent: '#c4121f', line: '#4a2226' } },
   { name: 'Neon', style: { card: '#0e1020', text: '#eaf6ff', muted: '#6f7aa8', accent: '#19e3ff', line: '#2a3160' } },
 ]
 
-const STYLE_SWATCHES: [keyof Omit<BracketStyle, 'font' | 'nameFont' | 'win'>, string][] = [['card', 'Card'], ['text', 'Names'], ['muted', 'Seeds & titles'], ['accent', 'Accent'], ['line', 'Lines']]
+/** gradient presets for the match cards: from → to */
+const CARD_GRADIENTS: [string, string, string][] = [
+  ['Night', '#1b1f27', '#3a2350'], ['Ocean', '#0f2a44', '#1b6b8f'], ['Sunset', '#5a1a2e', '#c2491d'],
+  ['Neon', '#2a0f4a', '#0f6b6b'], ['Gold', '#3a2a0a', '#8a6a1a'], ['Ember', '#2b0b0b', '#7a1f10'],
+]
+/** gradient directions: degrees, arrow */
+const CARD_ANGLES: [number, string, string][] = [[0, '→', 'Left to right'], [90, '↓', 'Top to bottom'], [45, '↘', 'Diagonal down'], [315, '↗', 'Diagonal up']]
+
+const STYLE_SWATCHES: [keyof Omit<BracketStyle, 'font' | 'nameFont' | 'win' | 'cardFill' | 'card2' | 'cardAngle'>, string][] = [['card', 'Card'], ['text', 'Names'], ['muted', 'Seeds & titles'], ['accent', 'Accent'], ['line', 'Lines']]
 
 /** a team's logo: thumbnail, upload / replace, remove */
 function TeamLogoRow({ l, team }: { l: BracketLayer; team: string }) {
@@ -1268,9 +1276,51 @@ function BracketInspector({ l }: { l: BracketLayer }) {
         <div className="bk-swatches">
           {STYLE_SWATCHES.map(([key, label]) => <div key={key}><div className="lbl">{label}</div><Swatch label={label} value={l.style[key]} onChange={v => setStyle({ [key]: v })} /></div>)}
         </div>
+        <div className="field bk-fill">
+          <div className="lbl">Card fill</div>
+          <div className="seg">
+            <button className={l.style.cardFill !== 'gradient' ? 'on' : ''} onClick={() => setStyle({ cardFill: 'solid' }, true)}>Solid</button>
+            <button className={l.style.cardFill === 'gradient' ? 'on' : ''} onClick={() => setStyle({ cardFill: 'gradient' }, true)}>Gradient</button>
+          </div>
+          {l.style.cardFill === 'gradient' && <>
+            <div className="bk-grads">
+              {CARD_GRADIENTS.map(([name, a, b]) => (
+                <button key={name} className={l.style.card === a && l.style.card2 === b ? 'on' : ''} title={name} aria-label={`${name} gradient`}
+                  style={{ background: `linear-gradient(${(l.style.cardAngle + 90) % 360}deg, ${a}, ${b})` }} onClick={() => setStyle({ card: a, card2: b }, true)}><span>{name}</span></button>
+              ))}
+            </div>
+            <div className="grid2 subfx">
+              <div><div className="lbl">From</div><Swatch label="Gradient start" value={l.style.card} onChange={v => setStyle({ card: v })} /></div>
+              <div><div className="lbl">To</div><Swatch label="Gradient end" value={l.style.card2} onChange={v => setStyle({ card2: v })} /></div>
+            </div>
+            <div className="bk-dir subfx">
+              <div className="seg">
+                {CARD_ANGLES.map(([deg, arrow, label]) => <button key={deg} className={l.style.cardAngle === deg ? 'on' : ''} title={label} aria-label={label} onClick={() => setStyle({ cardAngle: deg }, true)}>{arrow}</button>)}
+              </div>
+              <button className="btn" title="Swap the two colours" onClick={() => setStyle({ card: l.style.card2, card2: l.style.card }, true)}>⇄ Swap</button>
+            </div>
+          </>}
+        </div>
+        <div className="field">
+          <div className="lbl fx"><span title="Replays the results over and over: round by round the winners travel on and the losers dim, then it starts again">Replay results in a loop</span><Toggle label="Replay results in a loop" on={l.loop} onClick={() => updateBracket(l.id, { loop: !l.loop }, true)} /></div>
+          {l.loop && <>
+            <div className="grid2 subfx">
+              <div><div className="lbl">Pause at the end</div><SecondsIn label="Pause at the end" min={0} max={15} value={l.loopHold} onChange={loopHold => updateBracket(l.id, { loopHold })} /></div>
+              <div><div className="lbl">One replay</div><div className="bk-loop-len mono">{played ? `${bracketLoopLength(l).toFixed(1)} s` : 'no results yet'}</div></div>
+            </div>
+            <p className="help sub">Loops in the editor, in OBS and in GIF / MP4 exports.</p>
+          </>}
+        </div>
         <div className="field bk-gap">
           <div className="lbl">Width <span className="dim">height follows the bracket</span></div>
           <NumIn k="W" label="Width" min={200} max={20000} value={l.w} onChange={v => v != null && v >= 50 && useStore.getState().setLayer(l.id, { w: Math.round(v), h: bracketHeightFor(l, Math.round(v)) })} />
+          <p className="help sub">Drag a side of the bracket on the canvas to stretch it only wider or taller (the rounds and matches spread out, text keeps its size); drag the corner to scale it all.</p>
+          {(l.sx > 1.001 || l.sy > 1.001) && (
+            <div className="bk-stretch">
+              <span className="mono dim">↔ {l.sx.toFixed(2)}× · ↕ {l.sy.toFixed(2)}×</span>
+              <button className="linkbtn" onClick={() => updateBracket(l.id, { sx: 1, sy: 1 }, true)}>Reset stretch</button>
+            </div>
+          )}
         </div>
       </div>
       <PositionSection l={l} />

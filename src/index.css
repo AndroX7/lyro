@@ -949,3 +949,15 @@ button.gname{justify-content:center}
 .gfx-chips.gears{margin:0;justify-content:flex-end;height:34px}
 .gfx-chip.gear{border-radius:30%}
 @media (prefers-reduced-motion:reduce){.gfx-orb,.gfx-orb i,.gfx-si-a,.gfx-si-b{animation:none!important}}
+
+/* bracket: card gradient presets, direction, stretch */
+.bk-fill .seg{margin-bottom:0}
+.bk-grads{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.bk-grads button{position:relative;height:30px;border-radius:7px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);overflow:hidden;transition:box-shadow .15s,transform .15s}
+.bk-grads button span{position:absolute;left:7px;bottom:4px;font-size:10.5px;font-weight:700;color:rgba(255,255,255,.85);text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.bk-grads button:hover{transform:translateY(-1px)}
+.bk-grads button.on{box-shadow:inset 0 0 0 2px var(--accent),0 0 10px -3px var(--accent)}
+.bk-dir{display:flex;gap:8px;align-items:center}
+.bk-dir .seg{flex:1;margin:0}
+.bk-loop-len{height:34px;display:flex;align-items:center;font-size:12px;color:var(--muted)}
+.bk-stretch{display:flex;align-items:center;justify-content:space-between;margin-top:6px}

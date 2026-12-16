@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { SlideBar } from './SlideBar'
 import { BlankStart } from './BlankStart'
 import { groupMembers, useStore } from '../store'
-import type { FrameLayer, ImageLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
+import type { BracketLayer, FrameLayer, ImageLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
 import { quadOk } from '../lib/screens'
 import { Icon } from './icons'
 import { drawScene, frameImageRect } from '../lib/render'
@@ -18,7 +18,7 @@ import { hasEndlessLoops, hasSmoothMotion } from '../lib/loops'
 import { marksAnimating } from '../lib/marks'
 import { onElimPreview } from '../lib/elimFx'
 import { onFxReady } from '../lib/gl3d'
-import { bracketHit } from '../lib/bracketDraw'
+import { bracketHit, bracketStretch } from '../lib/bracketDraw'
 import { pickWinner } from '../lib/bracketActions'
 import { onChat } from '../lib/chatFeed'
 import { chatAnimating } from '../lib/chatDraw'
@@ -26,7 +26,7 @@ import { bracketsAnimating } from '../lib/bracketAnim'
 import { MAX_ROW_H, MIN_ROW_H, rowHForHeight, tableHeightFor, tableLines, tablesAnimating } from '../lib/tableDraw'
 
 type Handle = 'w' | 'e' | 's' | 'se'
-type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean; ounit?: number }
+type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean; ounit?: number; obracket?: BracketLayer }
 type Drag =
   | { kind: 'draw'; sx: number; sy: number }
   | Resize
@@ -73,7 +73,12 @@ function resizePatch(l: Layer, d: Resize, h: Handle, dx: number, dy: number, fre
     const k = Math.max(0.1, (ow + dx) / ow)
     return { w: Math.round(ow * k), size: Math.max(6, Math.round(d.osize * k)), x: ox, y: oy }
   }
-  // Shift temporarily flips the aspect lock; a bracket always keeps its proportions (its layout decides them)
+  // a bracket: a side stretches it along that axis only (its rounds / matches spread out), a corner scales it all
+  if (l.kind === 'bracket' && d.obracket && h !== 'se') {
+    const p = bracketStretch(d.obracket, h === 's' ? 'y' : 'x', h === 'e' ? ow + dx : h === 'w' ? ow - dx : oh + dy)
+    return { ...p, x: h === 'w' ? Math.round(ox + ow - (p.w ?? ow)) : ox, y: oy }
+  }
+  // Shift temporarily flips the aspect lock; a bracket's corner keeps its proportions (its layout decides them)
   const keep = l.kind === 'bracket' || l.lockAspect !== free
   const ratio = ow / oh
   let w = ow, hgt = oh, x = ox
@@ -594,7 +599,7 @@ export function Stage() {
     const h = target.dataset.handle as Handle | undefined
     if (h && ids.length === 1) {
       if (l.locked) { showToast('This layer is locked. Unlock it to resize.'); return }
-      return startDrag(e, { kind: `resize-${h}`, id: l.id, sx: p.x, sy: p.y, ox: layerX(l, W), oy: layerY(l, H), ow: l.w, oh: layerHeight(l), osize: l.kind === 'text' ? l.size : 0, moved: false, ounit: l.kind === 'table' ? l.unit : undefined })
+      return startDrag(e, { kind: `resize-${h}`, id: l.id, sx: p.x, sy: p.y, ox: layerX(l, W), oy: layerY(l, H), ow: l.w, oh: layerHeight(l), osize: l.kind === 'text' ? l.size : 0, moved: false, ounit: l.kind === 'table' ? l.unit : undefined, obracket: l.kind === 'bracket' ? l : undefined })
     }
     const moving = s.doc.layers.filter(x => ids.includes(x.id) && !x.locked)
     if (!moving.length) { showToast(ids.length > 1 ? 'These layers are locked. Unlock them to move.' : 'This layer is locked. Unlock it to move.'); return }

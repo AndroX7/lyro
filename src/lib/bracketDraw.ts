@@ -4,6 +4,33 @@ import { layerX, layerY } from './geometry'
 import { assetFrame } from './media'
 import { DIM, REVEAL, TRAVEL, clamp01, easeInOut, pathUpTo, pointAlong, sinceChange } from './bracketAnim'
 
+/* ---------- replay loop ---------- */
+
+/** seconds between one column of results and the next in the replay */
+const STEP = TRAVEL + REVEAL + 0.25
+
+const decided = (m: Match) => typeof m.winner === 'number' && !m.unused && !m.walkover
+
+/** One replay of the bracket in seconds (0 when it has no results to replay). */
+export function bracketLoopLength(l: BracketLayer) {
+  if (!l.loop || !l.visible) return 0
+  const lay = layoutOf(l)
+  let last = -1
+  for (const c of lay.cards) if (decided(c.m)) last = Math.max(last, lay.depth.get(c.m.id) ?? 0)
+  return last < 0 ? 0 : (last + 1) * STEP + DIM + Math.max(0, l.loopHold)
+}
+
+/**
+ * Replay: seconds since each match got its winner, the first column of results first, the next one
+ * STEP later… then everything resets and it plays again. Negative = not played yet in this replay.
+ * A pure function of the clock, so the editor, OBS and exports agree and exports loop seamlessly.
+ */
+function loopAges(l: BracketLayer, lay: BracketLayout, clock: number) {
+  const P = bracketLoopLength(l)
+  const t = P > 0 ? ((clock % P) + P) % P : Infinity
+  return new Map(lay.cards.map(c => [c.m.id, decided(c.m) ? t - (lay.depth.get(c.m.id) ?? 0) * STEP : Infinity]))
+}
+
 /**
  * Laying out and drawing a bracket. Everything is laid out in design units and drawn scaled to fit
  * the layer's box, so resizing the layer scales it like a picture.
@@ -45,7 +72,7 @@ interface Metrics {
   gapCross: number
 }
 
-function metricsOf(l: BracketLayer): Metrics {
+function metricsOf(l: BracketLayer, dm = 0, dc = 0): Metrics {
   const infos = Object.values(l.info)
   const anyTime = infos.some(i => i.time)
   const anyInfo = l.bestOf > 0 || infos.some(i => i.date || i.time || i.bo)
@@ -55,12 +82,12 @@ function metricsOf(l: BracketLayer): Metrics {
     return {
       design: 'esports', rowH, rowGap: 6, logo, nameW, scoreGap, scoreW, logos,
       cw: logo + 2 + nameW + scoreGap + scoreW, ch: rowH * 2 + 6, head: 30, left: anyTime ? 30 : 0,
-      gapMain: 64, gapCross: 34,
+      gapMain: 64 + dm, gapCross: 34 + dc,
     }
   }
   return {
     design: 'classic', rowH: 28, rowGap: 0, logo: 0, nameW: 0, scoreGap: 0, scoreW: 36, logos,
-    cw: 220, ch: 56, head: anyInfo ? 18 : 0, left: 0, gapMain: 56, gapCross: 18,
+    cw: 220, ch: 56, head: anyInfo ? 18 : 0, left: 0, gapMain: 56 + dm, gapCross: 18 + dc,
   }
 }
 
@@ -80,14 +107,72 @@ export interface BracketLayout {
   finalId: string
   nums: Map<string, number>
   mx: Metrics
+  /** per match: its column along the rounds (0 = first), for the replay loop */
+  depth: Map<string, number>
 }
 
 const layouts = new WeakMap<BracketLayer, BracketLayout>()
 
+/**
+ * The bracket's layout. Stretched (sx / sy > 1), the gaps between rounds and between matches grow until it
+ * fills the wider / taller shape; cards and text keep their size. Sizes are linear in the two gaps, so two
+ * probe layouts give the gaps to use (and one more step absorbs what is not quite linear: labels, 3rd place).
+ */
 export function layoutOf(l: BracketLayer): BracketLayout {
   const hit = layouts.get(l)
   if (hit) return hit
-  const mx = metricsOf(l)
+  const sx = l.sx ?? 1, sy = l.sy ?? 1
+  const base = baseOf(l)
+  let out = base.lay
+  if (sx > 1.001 || sy > 1.001) {
+    const tw = out.w * sx, th = out.h * sy
+    const { wm, wc, hm, hc } = base.slopes()
+    let dm = 0, dc = 0, cur = out
+    for (let i = 0; i < 2; i++) {
+      const ew = tw - cur.w, eh = th - cur.h
+      // close enough: no second pass
+      if (i && Math.abs(ew) < 0.5 && Math.abs(eh) < 0.5) break
+      const det = wm * hc - wc * hm
+      if (Math.abs(det) < 1e-6) break
+      dm = Math.max(0, dm + (ew * hc - wc * eh) / det)
+      dc = Math.max(0, dc + (wm * eh - ew * hm) / det)
+      cur = build(l, dm, dc)
+    }
+    out = cur
+  }
+  layouts.set(l, out)
+  return out
+}
+
+/**
+ * The unstretched layout and (on demand) how its size changes with the gaps. Dragging a side only changes
+ * sx / sy, so the last one is kept while everything else that shapes the layout stays the very same objects.
+ */
+let lastBase: { key: unknown[]; lay: BracketLayout; slopes: () => { wm: number; wc: number; hm: number; hc: number } } | null = null
+function baseOf(l: BracketLayer) {
+  const key = [l.players, l.results, l.info, l.logos, l.format, l.view, l.third, l.reset, l.design, l.orient, l.title, l.bestOf]
+  if (lastBase && lastBase.key.every((v, i) => v === key[i])) return lastBase
+  const lay = build(l, 0, 0)
+  let sl: { wm: number; wc: number; hm: number; hc: number } | null = null
+  const slopes = () => {
+    if (!sl) {
+      const a = build(l, 100, 0), b = build(l, 0, 100)
+      sl = { wm: (a.w - lay.w) / 100, wc: (b.w - lay.w) / 100, hm: (a.h - lay.h) / 100, hc: (b.h - lay.h) / 100 }
+    }
+    return sl
+  }
+  lastBase = { key, lay, slopes }
+  return lastBase
+}
+
+/** the unstretched layout's size */
+export function naturalSize(l: BracketLayer) {
+  const n = baseOf(l).lay
+  return { w: n.w, h: n.h }
+}
+
+function build(l: BracketLayer, dm: number, dc: number): BracketLayout {
+  const mx = metricsOf(l, dm, dc)
   const vertical = l.orient === 'vertical'
   const bw = mx.left + mx.cw, bh = mx.head + mx.ch
   // a block's extent along the main axis (rounds) and the cross axis (matches of a round)
@@ -229,9 +314,32 @@ export function layoutOf(l: BracketLayer): BracketLayout {
   // the match that decided the tournament (where the champion gets the crown)
   const gf2 = byId.get('GF2')
   const finalId = double ? (gf2 && !gf2.unused ? 'GF2' : 'GF1') : `W${k}-0`
-  const out = { w: Math.max(w + PAD, 300), h: h + PAD, cards, links, vertical, labels, champion: championOf(ms), finalId, nums: new Map(ms.map(m => [m.id, m.num])), mx }
-  layouts.set(l, out)
-  return out
+  // columns along the rounds (bottom → top when vertical)
+  const mains = [...new Set(cards.map(c => (vertical ? -c.y : c.x)))].sort((p, q) => p - q)
+  const depth = new Map(cards.map(c => [c.m.id, mains.indexOf(vertical ? -c.y : c.x)]))
+  return { w: Math.max(w + PAD, 300), h: h + PAD, cards, links, vertical, labels, champion: championOf(ms), finalId, nums: new Map(ms.map(m => [m.id, m.num])), mx, depth }
+}
+
+/**
+ * Resize a bracket by one side only: wider / taller than it is, the extra room spreads it along that axis
+ * (cards and text keep their size); narrower / shorter than its natural shape, it scales down as a whole.
+ * `l` is the bracket as it was when the drag started.
+ */
+export function bracketStretch(l: BracketLayer, axis: 'x' | 'y', size: number): Partial<BracketLayer> {
+  const lay = layoutOf(l)
+  const k = Math.min(l.w / lay.w, l.h / lay.h)
+  const nat = naturalSize(l)
+  size = Math.max(40, Math.round(size))
+  if (axis === 'x') {
+    const sx = size / (k * nat.w)
+    if (sx >= 1) return { sx: Math.min(6, sx), w: size, h: l.h }
+    const next = layoutOf({ ...l, sx: 1 })
+    return { sx: 1, w: size, h: Math.max(40, Math.round(size * next.h / next.w)) }
+  }
+  const sy = size / (k * nat.h)
+  if (sy >= 1) return { sy: Math.min(6, sy), h: size, w: l.w }
+  const next = layoutOf({ ...l, sy: 1 })
+  return { sy: 1, h: size, w: Math.max(40, Math.round(size * next.w / next.h)) }
 }
 
 /** height of a bracket layer drawn `w` px wide */
@@ -265,8 +373,124 @@ function shade(hex: string, amt: number) {
 
 type Font = (size: number, weight?: number, family?: string) => string
 
+/* ---------- glows and shadows, drawn once ----------
+ * Canvas shadows (shadowBlur) and filters are blurred on the GPU every time they are drawn: fine for a
+ * bracket that sits still, but a replay redraws every card, line and name 60 times a second, and the blurs
+ * alone dropped frames. So each glow / shadow is rendered once into a small bitmap and copied after that.
+ */
+
+interface Sprite { c: HTMLCanvasElement; ox: number; oy: number; w: number; h: number }
+const sprites = new Map<string, Sprite | null>()
+/** sprite resolution per design unit (they are blurry anyway) */
+const SPR = 1.5
+const FAR = 4000
+
+/** a blur of `shape` (drawn in its own units, w × h) in `color`: the shadow only, the shape itself left out */
+function blurSprite(key: string, w: number, h: number, blur: number, color: string, shape: (g: CanvasRenderingContext2D) => void): Sprite | null {
+  let sp = sprites.get(key)
+  if (sp !== undefined) return sp
+  if (sprites.size > 600) sprites.clear()
+  const pad = blur * 2 + 2
+  const c = document.createElement('canvas')
+  c.width = Math.max(1, Math.ceil((w + pad * 2) * SPR))
+  c.height = Math.max(1, Math.ceil((h + pad * 2) * SPR))
+  const g = c.getContext('2d')
+  if (!g) { sprites.set(key, null); return null }
+  g.scale(SPR, SPR)
+  // the shape far off to the left, its shadow thrown back into view (shadow offsets and blur are in pixels)
+  g.shadowColor = color
+  g.shadowBlur = blur * SPR
+  g.shadowOffsetX = FAR * SPR
+  g.translate(pad - FAR, pad)
+  shape(g)
+  sp = { c, ox: pad, oy: pad, w: w + pad * 2, h: h + pad * 2 }
+  sprites.set(key, sp)
+  return sp
+}
+
+const putSprite = (ctx: CanvasRenderingContext2D, sp: Sprite | null, x: number, y: number, alpha = 1) => {
+  if (!sp || alpha <= 0.01) return
+  const a = ctx.globalAlpha
+  ctx.globalAlpha = a * Math.min(1, alpha)
+  ctx.drawImage(sp.c, x - sp.ox, y - sp.oy, sp.w, sp.h)
+  ctx.globalAlpha = a
+}
+
+/** the glow behind a text at (x, y), with the context's current font and alignment (baseline: middle) */
+function glowText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color: string, blur: number, alpha: number) {
+  if (!text || alpha <= 0.01) return
+  const font = ctx.font, tw = ctx.measureText(text).width, h = size * 1.4
+  const sp = blurSprite(`t|${font}|${color}|${blur}|${text}`, tw, h, blur, color, g => {
+    g.font = font
+    g.textBaseline = 'middle'
+    g.fillStyle = '#000'
+    g.fillText(text, 0, h / 2)
+  })
+  const ax = ctx.textAlign === 'center' ? tw / 2 : ctx.textAlign === 'right' || ctx.textAlign === 'end' ? tw : 0
+  putSprite(ctx, sp, x - ax, y - h / 2, alpha)
+  // just after winning (alpha > 1): brighter
+  if (alpha > 1) putSprite(ctx, sp, x - ax, y - h / 2, alpha - 1)
+}
+
+/** the glow around a logo drawn in the box (x, y, w, h) */
+function glowLogo(ctx: CanvasRenderingContext2D, a: Asset | undefined, x: number, y: number, w: number, h: number, color: string, blur: number, alpha: number) {
+  // (a picture still loading is not cached as an empty glow)
+  if (!a || alpha <= 0.01 || !a.img.naturalWidth) return
+  const sp = blurSprite(`l|${a.id}|${w}x${h}|${color}|${blur}`, w, h, blur, color, g => drawLogo(g, still(a), 0, 0, w, h))
+  putSprite(ctx, sp, x, y, alpha)
+  if (alpha > 1) putSprite(ctx, sp, x, y, alpha - 1)
+}
+
+/** the logo's still picture (a video / GIF logo's first frame) */
+const still = (a: Asset): Asset => (a.media ? { ...a, media: undefined } : a)
+
+/** a logo in grey (the loser's), drawn once */
+function greyLogo(a: Asset, w: number, h: number): Sprite | null {
+  const key = `g|${a.id}|${w}x${h}`
+  if (!a.img.naturalWidth) return null
+  let sp = sprites.get(key)
+  if (sp !== undefined) return sp
+  const c = document.createElement('canvas')
+  c.width = Math.max(1, Math.ceil(w * SPR * 1.5)); c.height = Math.max(1, Math.ceil(h * SPR * 1.5))
+  const g = c.getContext('2d')
+  if (!g) { sprites.set(key, null); return null }
+  g.filter = 'grayscale(1)'
+  g.scale(c.width / w, c.height / h)
+  drawLogo(g, still(a), 0, 0, w, h)
+  sp = { c, ox: 0, oy: 0, w, h }
+  sprites.set(key, sp)
+  return sp
+}
+
+/** a team logo, turning grey as it dims (`grey` 0..1) without a per-frame filter */
+function drawLogoDim(ctx: CanvasRenderingContext2D, a: Asset | undefined, x: number, y: number, w: number, h: number, grey: number) {
+  if (!a) return false
+  const gs = grey > 0 ? greyLogo(a, w, h) : null
+  if (!gs) return drawLogo(ctx, a, x, y, w, h)
+  const base = ctx.globalAlpha
+  if (grey < 1) { ctx.globalAlpha = base * (1 - grey); drawLogo(ctx, a, x, y, w, h); ctx.globalAlpha = base }
+  putSprite(ctx, gs, x, y, grey)
+  return true
+}
+
+/**
+ * The match card's fill over the rectangle (x, y, w, h): its colour, or its gradient (lifted by `lift`,
+ * -1..1, for the esports name panels). One gradient spans a whole card, so its panels read as one piece.
+ */
+function cardFill(ctx: CanvasRenderingContext2D, st: BracketLayer['style'], x: number, y: number, w: number, h: number, lift = 0): string | CanvasGradient {
+  const c1 = lift ? shade(st.card, lift) : st.card
+  if (st.cardFill !== 'gradient') return c1
+  const a = (st.cardAngle ?? 90) * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a)
+  // the gradient line through the centre, long enough to reach the far corners
+  const half = (Math.abs(dx) * w + Math.abs(dy) * h) / 2, cx = x + w / 2, cy = y + h / 2
+  const g = ctx.createLinearGradient(cx - dx * half, cy - dy * half, cx + dx * half, cy + dy * half)
+  g.addColorStop(0, c1)
+  g.addColorStop(1, lift ? shade(st.card2, lift) : st.card2)
+  return g
+}
+
 /** Draw a bracket layer at its place on the overlay. */
-export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer, W: number, H: number, assets: Record<string, Asset> = {}, instant = false) {
+export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer, W: number, H: number, assets: Record<string, Asset> = {}, instant = false, clock = 0) {
   const lay = layoutOf(l)
   const X = layerX(l, W), Y = layerY(l, H)
   const k = Math.min(l.w / lay.w, l.h / lay.h)
@@ -278,8 +502,8 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
   ctx.scale(k, k)
   ctx.textBaseline = 'middle'
 
-  // seconds since each match got its winner (Infinity = settled); drives every animation below
-  const ages = new Map(lay.cards.map(c => [c.m.id, sinceChange(`${l.id}:${c.m.id}`, String(c.m.winner ?? ''), instant)]))
+  // seconds since each match got its winner (Infinity = settled, negative = not yet, in a replay); drives every animation below
+  const ages = l.loop ? loopAges(l, lay, clock) : new Map(lay.cards.map(c => [c.m.id, sinceChange(`${l.id}:${c.m.id}`, String(c.m.winner ?? ''), instant)]))
   const glowC = esports ? st.win : st.accent
   const neutral = esports ? rgba(st.line, 0.45) : st.line
   const radius = esports ? 3 : 8
@@ -290,20 +514,20 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
   const tokens: { link: Link; pts: Pt[]; u: number }[] = []
   for (const link of lay.links) {
     const m = link.from.m
-    const decided = typeof m.winner === 'number' && !m.unused
+    const age = ages.get(m.id) ?? Infinity
+    const decided = typeof m.winner === 'number' && !m.unused && age >= 0
     const wr = decided ? (m.winner === m.p1 ? 0 : 1) : null
     const pts = linkPath(lay, link, wr)
-    const age = ages.get(m.id) ?? Infinity
     const u = !decided ? 0 : age < TRAVEL ? easeInOut(age / TRAVEL) : 1
     // the plain line (all of it until the winner has travelled it)
     if (u < 1) stroke(ctx, pts, neutral, esports ? 2 : 2, radius)
     if (decided) {
       // the winner's way, lit, growing behind the travelling token
-      ctx.save()
-      ctx.shadowColor = rgba(glowC, 0.75)
-      ctx.shadowBlur = 10
-      stroke(ctx, pathUpTo(pts, u), glowC, 2.6, radius)
-      ctx.restore()
+      // its glow: wide, faint strokes under it (no per-frame blur)
+      const lit = pathUpTo(pts, u)
+      stroke(ctx, lit, rgba(glowC, 0.12), 10, radius)
+      stroke(ctx, lit, rgba(glowC, 0.22), 6, radius)
+      stroke(ctx, lit, glowC, 2.6, radius)
       if (u < 1) tokens.push({ link, pts, u })
       // the loser's way stops short, dimmed
       if (!lay.vertical) {
@@ -322,7 +546,7 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
   }
 
   for (const c of lay.cards) {
-    const crowned = c.m.id === lay.finalId ? lay.champion : null
+    const crowned = c.m.id === lay.finalId && (ages.get(c.m.id) ?? Infinity) >= 0 ? lay.champion : null
     if (esports) drawEsportsCard(ctx, l, lay, c, crowned, assets, f, ages)
     else drawClassicCard(ctx, l, lay, c, crowned, assets, f, ages)
   }
@@ -381,13 +605,12 @@ function drawToken(ctx: CanvasRenderingContext2D, l: BracketLayer, team: string,
   ctx.scale(s, s)
   ctx.globalAlpha *= Math.min(1, s * 1.4)
   // a glowing pill
-  ctx.shadowColor = rgba(glow, 0.9)
-  ctx.shadowBlur = 18
+  const pw = Math.round(w)
+  putSprite(ctx, blurSprite(`p|${pw}x${h}|${glow}`, pw, h, 18, rgba(glow, 0.9), g => { g.beginPath(); g.roundRect(0, 0, pw, h, h / 2); g.fill() }), -pw / 2, -h / 2)
   ctx.fillStyle = rgba(l.style.card, 0.96)
   ctx.beginPath()
   ctx.roundRect(-w / 2, -h / 2, w, h, h / 2)
   ctx.fill()
-  ctx.shadowBlur = 0
   ctx.strokeStyle = glow
   ctx.lineWidth = 2
   ctx.stroke()
@@ -400,9 +623,9 @@ function drawToken(ctx: CanvasRenderingContext2D, l: BracketLayer, team: string,
   if (!drawLogo(ctx, logo, lx, -d / 2, d, d)) { ctx.fillStyle = rgba(glow, 0.85); ctx.fillRect(lx, -d / 2, d, d) }
   ctx.restore()
   ctx.fillStyle = glow
-  ctx.shadowColor = rgba(glow, 0.8)
-  ctx.shadowBlur = 8
-  ctx.fillText(fit(ctx, label, tw), lx + d + h * 0.25, esports ? 2 : 0.5)
+  const shown = fit(ctx, label, tw), tx = lx + d + h * 0.25, ty = esports ? 2 : 0.5
+  glowText(ctx, shown, tx, ty, esports ? Math.round(h * 0.62) : 13, rgba(glow, 0.8), 8, 1)
+  ctx.fillText(shown, tx, ty)
   ctx.restore()
 }
 
@@ -440,9 +663,11 @@ function drawLogo(ctx: CanvasRenderingContext2D, a: Asset | undefined, x: number
  * just after winning), and a row whose team is still on its way here fades it in on arrival.
  */
 function rowState(m: Match, slot: 'a' | 'b', p: Who, ages: Map<string, number>) {
-  const won = m.winner !== null && m.winner === p && typeof p === 'number'
-  const lost = m.winner !== null && !won
   const age = ages.get(m.id) ?? Infinity
+  // replay: this result has not come in yet
+  const pending = age < 0
+  const won = !pending && m.winner !== null && m.winner === p && typeof p === 'number'
+  const lost = !pending && m.winner !== null && !won
   const dim = lost ? clamp01(age / DIM) : 0
   const glow = won ? 1 + (age < 1.4 ? 0.9 * (1 - age / 1.4) : 0) : 0
   const src = m[slot]
@@ -450,7 +675,7 @@ function rowState(m: Match, slot: 'a' | 'b', p: Who, ages: Map<string, number>) 
   const srcAge = from ? ages.get(from) ?? Infinity : Infinity
   // a winner arrives at the end of its trip; a loser dropping to the lower bracket once it has dimmed
   const reveal = typeof p === 'number' && from ? clamp01((srcAge - ('win' in src ? TRAVEL : DIM)) / REVEAL) : 1
-  return { won, lost, dim, glow, reveal }
+  return { won, lost, dim, glow, reveal, pending }
 }
 
 function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: BracketLayout, c: Card, crowned: number | null, assets: Record<string, Asset>, f: Font, ages: Map<string, number>) {
@@ -470,14 +695,11 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     ctx.textAlign = 'left'
   }
   // card with a soft shadow
-  ctx.shadowColor = 'rgba(0,0,0,.35)'
-  ctx.shadowBlur = 10
-  ctx.shadowOffsetY = 3
-  ctx.fillStyle = st.card
+  putSprite(ctx, blurSprite(`c|${CW}x${CH}`, CW, CH, 10, 'rgba(0,0,0,.35)', g => { g.beginPath(); g.roundRect(0, 0, CW, CH, 7); g.fill() }), x, y + 3)
+  ctx.fillStyle = cardFill(ctx, st, x, y, CW, CH)
   ctx.beginPath()
   ctx.roundRect(x, y, CW, CH, 7)
   ctx.fill()
-  ctx.shadowColor = 'transparent'
   // match number to the left (when there is no header showing it)
   if (!mx.head) {
     ctx.font = f(11, 600)
@@ -499,7 +721,7 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
 
   for (const [row, p, score, slot] of [[0, m.p1, m.res.s1, 'a'], [1, m.p2, m.res.s2, 'b']] as const) {
     const ry = y + row * ROW, cy = ry + ROW / 2
-    const { won, lost, dim, glow, reveal } = rowState(m, slot, p, ages)
+    const { won, lost, dim, glow, reveal, pending } = rowState(m, slot, p, ages)
     const fade = 1 - 0.65 * dim
     if (won) {
       // the winner's row, lit
@@ -521,9 +743,9 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     if (mx.logos) {
       const a = typeof p === 'number' ? assets[logoOf(l, l.players[p]) ?? ''] : undefined
       ctx.save()
-      if (lost) { ctx.globalAlpha *= 1 - 0.6 * dim; if (dim > 0) ctx.filter = `grayscale(${dim})` }
-      if (won) { ctx.shadowColor = rgba(st.accent, 0.8); ctx.shadowBlur = 8 * glow }
-      drawLogo(ctx, a, nx, ry + 4, ROW - 8, ROW - 8)
+      if (lost) ctx.globalAlpha *= 1 - 0.6 * dim
+      if (won) glowLogo(ctx, a, nx, ry + 4, ROW - 8, ROW - 8, rgba(st.accent, 0.8), 8, glow)
+      drawLogoDim(ctx, a, nx, ry + 4, ROW - 8, ROW - 8, lost ? dim : 0)
       ctx.restore()
       nx += ROW - 2
     }
@@ -534,9 +756,8 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     const label = known ? name(l, p) : fromText(c, slot, lay.nums)
     const crown = won && p === crowned
     const shownName = fit(ctx, label, x + CW - 36 - nx - (crown ? 18 : 0))
-    if (won) { ctx.shadowColor = rgba(st.accent, 0.7); ctx.shadowBlur = 6 * glow }
+    if (won) glowText(ctx, shownName, nx, cy + 0.5, 13.5, rgba(st.accent, 0.7), 6, glow)
     ctx.fillText(shownName, nx, cy + 0.5)
-    ctx.shadowBlur = 0
     // the champion's crown, in the deciding final
     if (crown) drawCrown(ctx, nx + ctx.measureText(shownName).width + 12, cy, st.accent)
     ctx.restore()
@@ -551,7 +772,7 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     ctx.beginPath()
     ctx.roundRect(x + CW - 36, ry, 36, ROW, row === 0 ? [0, 7, 0, 0] : [0, 0, 7, 0])
     ctx.fill()
-    if (score != null || m.winner !== null) {
+    if (!pending && (score != null || m.winner !== null)) {
       ctx.font = f(13.5, 800)
       ctx.textAlign = 'center'
       ctx.fillStyle = won ? '#ffffff' : lost ? rgba(st.text, 0.9 * fade) : st.text
@@ -617,11 +838,11 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     ctx.fillRect(x0 - 5, y0, 3, mx.ch)
   }
 
-  const panel = st.card, panelHi = shade(st.card, 0.06)
+  const panel = cardFill(ctx, st, x0, y0, mx.cw, mx.ch), panelHi = cardFill(ctx, st, x0, y0, mx.cw, mx.ch, 0.06)
   for (const [row, p, score, slot] of [[0, m.p1, m.res.s1, 'a'], [1, m.p2, m.res.s2, 'b']] as const) {
     const ry = y0 + row * (mx.rowH + mx.rowGap)
     const H = mx.rowH
-    const { won, lost, dim, glow, reveal } = rowState(m, slot, p, ages)
+    const { won, lost, dim, glow, reveal, pending } = rowState(m, slot, p, ages)
     const fade = 1 - 0.7 * dim
     const known = typeof p === 'number' || p === 'bye'
     // logo panel: the loser's logo greys out and dims, the winner's glows
@@ -630,9 +851,9 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     const team = typeof p === 'number' ? l.players[p] : undefined
     ctx.save()
     ctx.globalAlpha *= reveal * (lost ? 1 - 0.65 * dim : 1)
-    if (lost && dim > 0) ctx.filter = `grayscale(${dim})`
-    if (won) { ctx.shadowColor = rgba(st.win, 0.75); ctx.shadowBlur = 12 * glow }
-    const drew = drawLogo(ctx, assets[logoOf(l, team) ?? ''], x0 + 6, ry + 6, mx.logo - 12, H - 12)
+    const logo = assets[logoOf(l, team) ?? '']
+    if (won) glowLogo(ctx, logo, x0 + 6, ry + 6, mx.logo - 12, H - 12, rgba(st.win, 0.75), 12, glow)
+    const drew = drawLogoDim(ctx, logo, x0 + 6, ry + 6, mx.logo - 12, H - 12, lost ? dim : 0)
     if (!drew && team) {
       // no logo: the team's initials
       ctx.font = f(18, 800)
@@ -661,15 +882,14 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
       ctx.globalAlpha *= reveal
       ctx.font = f(Math.round(H * 0.68), 400, st.nameFont)
       ctx.fillStyle = p === 'bye' ? rgba(st.muted, 0.8) : won ? st.win : lost ? rgba(st.text, fade) : st.text
-      if (won) { ctx.shadowColor = rgba(st.win, 0.85); ctx.shadowBlur = 12 * glow }
     } else {
       ctx.font = f(14, 600)
       ctx.fillStyle = rgba(st.muted, 0.9)
     }
     const text = known ? name(l, p).toUpperCase() : fromText(c, slot, lay.nums)
     const shownName = fit(ctx, text, mx.nameW - 24 - (crown ? 20 : 0))
+    if (won && known) glowText(ctx, shownName, nx + 12, ry + H / 2 + 2, Math.round(H * 0.68), rgba(st.win, 0.85), 12, glow)
     ctx.fillText(shownName, nx + 12, ry + H / 2 + (known ? 2 : 0))
-    ctx.shadowBlur = 0
     if (crown) drawCrown(ctx, nx + 12 + ctx.measureText(shownName).width + 14, ry + H / 2, st.win)
     ctx.restore()
     // still on its way here: where it comes from, fading out
@@ -682,13 +902,14 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     const sx = nx + mx.nameW + mx.scoreGap
     ctx.fillStyle = panel
     ctx.fillRect(sx, ry, mx.scoreW, H)
-    if (score != null || m.winner !== null) {
+    if (!pending && (score != null || m.winner !== null)) {
       ctx.save()
       ctx.font = f(Math.round(H * 0.72), 400, st.nameFont)
       ctx.fillStyle = lost ? rgba(st.text, fade) : st.text
-      if (won) { ctx.shadowColor = rgba(st.win, 0.6); ctx.shadowBlur = 8 * glow }
       ctx.textAlign = 'center'
-      ctx.fillText(score != null ? String(score) : won ? 'W' : '–', sx + mx.scoreW / 2, ry + H / 2 + 2)
+      const sc = score != null ? String(score) : won ? 'W' : '–'
+      if (won) glowText(ctx, sc, sx + mx.scoreW / 2, ry + H / 2 + 2, Math.round(H * 0.72), rgba(st.win, 0.6), 8, glow)
+      ctx.fillText(sc, sx + mx.scoreW / 2, ry + H / 2 + 2)
       ctx.restore()
     }
   }

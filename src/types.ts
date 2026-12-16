@@ -253,7 +253,14 @@ export interface BracketStyle {
   nameFont: string
   /** the winner's name (esports design) */
   win: string
+  /** match cards: one colour, or a gradient from `card` to `card2` */
+  cardFill: BracketFill
+  card2: string
+  /** gradient direction in degrees (0 = left → right, 90 = top → bottom) */
+  cardAngle: number
 }
+
+export type BracketFill = 'solid' | 'gradient'
 
 /** classic: compact cards; esports: logo, big team name and a separate score box, with the match label and date above */
 export type BracketDesign = 'classic' | 'esports'
@@ -297,6 +304,13 @@ export interface BracketLayer extends LayerBase {
   info: Record<string, MatchInfo>
   /** best of N shown on every match ("M1 - BO5"); 0 = not shown */
   bestOf: number
+  /** stretched wider / taller than its natural shape (≥ 1): the extra room spreads the rounds and matches apart */
+  sx: number
+  sy: number
+  /** replay the results over and over: round by round, winners travel on and losers dim, then it starts again */
+  loop: boolean
+  /** seconds the finished bracket stays before the replay starts again */
+  loopHold: number
 }
 
 /** how a new comment arrives */

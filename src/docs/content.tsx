@@ -314,7 +314,7 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'bracket', title: 'Tournament bracket', group: 'Effects', keywords: 'bracket tournament single double elimination upper lower grand final reset seed bye challonge esports cup playoff knockout 3rd place logo team date time schedule best of bo5 vertical horizontal design',
+    id: 'bracket', title: 'Tournament bracket', group: 'Effects', keywords: 'bracket tournament single double elimination upper lower grand final reset seed bye challonge esports cup playoff knockout 3rd place logo team date time schedule best of bo5 vertical horizontal design gradient loop replay stretch wider taller',
     summary: 'A live tournament bracket: single or double elimination, any number of players, results set with a click.',
     body: () => <>
       <p><b>Create bracket</b> (bottom of the left panel) asks for a name, the format and the players, one per line in seed order. Byes are added for the top seeds when the count is not a power of two, and those players simply wait for the next round.</p>
@@ -325,6 +325,9 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>Team logos</b><span><i>Team logos</i> in the inspector: click a slot to import a PNG (GIFs and videos animate). Logos follow the team name, so shuffling keeps them.</span></div>
         <div className="fix reveal"><b>Dates &amp; best of</b><span>Every match in <i>Matches</i> has a date, a time and its own best-of; <i>Best of</i> under Layout sets the default for all.</span></div>
         <div className="fix reveal"><b>Results animate</b><span>Pick a winner and their logo and name travel along the bracket line into the next match, the line lighting up behind them; the loser's logo greys out and their name and line dim. OBS plays it too (exports show the end state).</span></div>
+        <div className="fix reveal"><b>Replay in a loop</b><span>Turn on <b>Replay results in a loop</b> (Look) and the whole tournament plays back over and over: round by round the winners travel on and the losers dim, the champion gets the crown, then after a pause it starts again. Loops in the editor, OBS and GIF / MP4 exports.</span></div>
+        <div className="fix reveal"><b>Stretch one way</b><span>Drag a side of the bracket on the canvas to make it only wider or only taller: the rounds and matches spread out while the cards and text keep their size. The corner still scales it all. <b>Reset stretch</b> in the inspector brings back its own shape.</span></div>
+        <div className="fix reveal"><b>Gradient cards</b><span>Under <b>Card fill</b>, pick <b>Gradient</b>: a preset (Night, Ocean, Sunset, Neon, Gold, Ember) or your own two colours, its direction, and swap. One gradient runs across each whole card.</span></div>
         <div className="fix reveal"><b>Your text and colours</b><span>Team name font, label font, the winner's name colour, card, lines and accent under <i>Look</i>.</span></div>
       </div>
       <div className="method-grid">

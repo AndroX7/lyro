@@ -3,7 +3,7 @@ import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import { ALIGNS } from './textAlign'
 import type { ElimFx, ElimKeyMode, GenFx } from '../types'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, TableTextRole, TextLook, RowIntro } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
 
@@ -39,7 +39,7 @@ const FRAME_DEFAULTS: Omit<FrameLayer, 'id' | 'name' | 'dot'> = {
 const BRACKET_DEFAULTS: Omit<BracketLayer, 'id' | 'name' | 'dot'> = {
   kind: 'bracket', x: null, y: null, w: 1200, h: 600, lockAspect: true, visible: true, locked: false, group: null, anim: null,
   title: '', format: 'single', view: 'all', players: [], results: {}, third: false, reset: true, style: DEFAULT_STYLE,
-  design: 'classic', orient: 'horizontal', logos: {}, info: {}, bestOf: 0,
+  design: 'classic', orient: 'horizontal', logos: {}, info: {}, bestOf: 0, sx: 1, sy: 1, loop: false, loopHold: 2.5,
 }
 
 export const CHAT_DEFAULTS: Omit<ChatLayer, 'id' | 'name' | 'dot'> = {
@@ -325,7 +325,10 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
         font: str(st.font, DEFAULT_STYLE.font), card: color(st.card, DEFAULT_STYLE.card), text: color(st.text, DEFAULT_STYLE.text),
         muted: color(st.muted, DEFAULT_STYLE.muted), accent: color(st.accent, DEFAULT_STYLE.accent), line: color(st.line, DEFAULT_STYLE.line),
         nameFont: str(st.nameFont, DEFAULT_STYLE.nameFont), win: color(st.win, DEFAULT_STYLE.win),
+        cardFill: oneOf<BracketFill>(st.cardFill, ['solid', 'gradient'], DEFAULT_STYLE.cardFill), card2: color(st.card2, DEFAULT_STYLE.card2),
+        cardAngle: num(st.cardAngle, DEFAULT_STYLE.cardAngle, 0, 360),
       },
+      sx: num(r.sx, d.sx, 1, 6), sy: num(r.sy, d.sy, 1, 6), loop: bool(r.loop, d.loop), loopHold: num(r.loopHold, d.loopHold, 0, 15),
       design: oneOf<BracketDesign>(r.design, ['classic', 'esports'], d.design),
       orient: oneOf<BracketOrient>(r.orient, ['horizontal', 'vertical'], d.orient),
       logos: Object.fromEntries(Object.entries(r.logos && typeof r.logos === 'object' ? r.logos as Record<string, unknown> : {})
