@@ -629,9 +629,28 @@ function ImageLookSection({ l }: { l: ImageLayer | FrameLayer }) {
             <div><div className="lbl">Seconds per cycle</div><SecondsIn label="Seconds per cycle" min={0.3} max={20} value={l.ifxSpeed} onChange={ifxSpeed => set({ ifxSpeed })} /></div>
             {info.color && <div><div className="lbl">Effect colour</div><Swatch label="Effect colour" value={l.ifxC || info.color} onChange={ifxC => set({ ifxC })} /></div>}
           </div>
+          {!info.noOp && <FxSlider label="Effect opacity" hint="How see-through the effect is. The picture itself keeps its own opacity." min={0} max={100}
+            value={Math.round((l.ifxOp ?? 1) * 100)} onChange={v => set({ ifxOp: v / 100 })} />}
+          {!info.noDen && <FxSlider label="Density" hint={info.reach && !info.spots ? 'How strong the motion is. 100% is as designed.' : 'How much of the effect: flames, drips, sparks, glints… 100% is as designed.'} min={25} max={200}
+            value={Math.round((l.ifxDen ?? 1) * 100)} onChange={v => set({ ifxDen: v / 100 })} />}
         </>}
       </div>
       <p className="help sub">Follows the picture's own shape: a transparent PNG glows around its outline, not its box.</p>
+    </div>
+  )
+}
+
+/** a percent slider with a number box (effect opacity, density) */
+function FxSlider({ label, hint, min, max, value, onChange }: { label: string; hint: string; min: number; max: number; value: number; onChange: (v: number) => void }) {
+  const commit = useStore.getState().commit
+  return (
+    <div className="field subfx">
+      <div className="lbl" title={hint}>{label}</div>
+      <div className="range-row">
+        <input type="range" min={min} max={max} value={value} aria-label={label} title={hint} onChange={e => onChange(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} />
+        <input className="in" type="number" min={min} max={max} value={value} aria-label={`${label} percent`}
+          onChange={e => onChange(clamp(Number(e.target.value) || min, min, max))} onBlur={commit} />
+      </div>
     </div>
   )
 }

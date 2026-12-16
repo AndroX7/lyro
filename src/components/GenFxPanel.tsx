@@ -1,8 +1,8 @@
 import { useStore } from '../store'
-import type { GenFx, TextLayer } from '../types'
+import type { GenFx, GenFxStyle, TextLayer } from '../types'
 import { NumIn, Swatch, Toggle } from './Inspector'
 import { DEFAULT_COUNT, countOf, setGenFx, toggleGenFx } from '../lib/generator'
-import { isFixed, testGlowUp } from '../lib/genFx'
+import { gearPhase, isFixed, testGlowUp } from '../lib/genFx'
 import { DEFAULT_GEN_FX } from '../lib/layers'
 
 /**
@@ -12,6 +12,12 @@ import { DEFAULT_GEN_FX } from '../lib/layers'
 
 const GLOWS = ['#39ff7a', '#00ffd0', '#7dff3a', '#38b6ff', '#ffd23a']
 const SPARKS = ['#ffb02e', '#ff6a1f', '#ffe066', '#7fd4ff']
+const GEARS = ['#9aa4b4', '#c9a25a', '#b87333', '#5a6270']
+
+const STYLES: { id: GenFxStyle; label: string; hint: string }[] = [
+  { id: 'glow', label: 'Glow-up', hint: 'Smoke and sparks while broken, a bright glow-up once fixed.' },
+  { id: 'gears', label: 'Gears', hint: 'Three jammed gears in front of the icon, with smoke and sparks. They start turning slowly as the count nears the target, and run smoothly once fixed.' },
+]
 
 export function GenFxSection({ link, text }: { link: string; text: TextLayer }) {
   const commit = useStore.getState().commit
@@ -33,6 +39,14 @@ export function GenFxSection({ link, text }: { link: string; text: TextLayer }) 
       </div>
       {!fx && <p className="help sub">Sparks and smoke while the generator is broken, a bright green glow-up once its count reaches the target.</p>}
       {fx && <>
+        <div className="gfx-styles" role="radiogroup" aria-label="Repair effect style">
+          {STYLES.map(x => (
+            <button key={x.id} role="radio" aria-checked={fx.style === x.id} className={'gfx-style' + (fx.style === x.id ? ' on' : '')} title={x.hint} onClick={() => set({ style: x.id }, true)}>
+              <StyleIcon style={x.id} />
+              <span>{x.label}</span>
+            </button>
+          ))}
+        </div>
         <Status text={text} fx={fx} start={start} />
         <div className="field grid2">
           <div>
@@ -53,6 +67,14 @@ export function GenFxSection({ link, text }: { link: string; text: TextLayer }) 
           <div><div className="lbl">Glow</div><Swatch label="Glow colour" value={fx.glowC} onChange={glowC => set({ glowC })} /></div>
           <div><div className="lbl">Sparks</div><Swatch label="Spark colour" value={fx.sparkC} onChange={sparkC => set({ sparkC })} /></div>
         </div>
+        {fx.style === 'gears' && (
+          <div className="field grid2 gfx-gearc">
+            <div><div className="lbl">Gears</div><Swatch label="Gear colour" value={fx.gearC} onChange={gearC => set({ gearC })} /></div>
+            <div className="gfx-chips gears">
+              {GEARS.map(c => <button key={c} className={'gfx-chip gear' + (fx.gearC === c ? ' on' : '')} style={{ '--c': c } as React.CSSProperties} title={`Gears ${c}`} aria-label={`Gears ${c}`} onClick={() => set({ gearC: c }, true)} />)}
+            </div>
+          </div>
+        )}
         <div className="gfx-chips">
           {GLOWS.map(c => <button key={c} className={'gfx-chip' + (fx.glowC === c ? ' on' : '')} style={{ '--c': c } as React.CSSProperties} title={`Glow ${c}`} aria-label={`Glow ${c}`} onClick={() => set({ glowC: c }, true)} />)}
           <i />
@@ -61,7 +83,7 @@ export function GenFxSection({ link, text }: { link: string; text: TextLayer }) 
         {slider('Sparks', 'sparks', 0, 1, v => `${Math.round(v * 100)}%`, 'How many sparks burst out while it is broken')}
         {slider('Smoke', 'smoke', 0, 1, v => `${Math.round(v * 100)}%`, 'How much smoke rises off it while it is broken')}
         {slider('Size', 'size', 0.5, 2, v => `${v.toFixed(1)}×`, 'How far the effects reach around the icon')}
-        <button className="linkbtn" onClick={() => set({ ...DEFAULT_GEN_FX, fixAt: fx.fixAt }, true)}>Reset effects</button>
+        <button className="linkbtn" onClick={() => set({ ...DEFAULT_GEN_FX, fixAt: fx.fixAt, style: fx.style }, true)}>Reset effects</button>
       </>}
     </div>
   )
@@ -79,7 +101,9 @@ function Status({ text, fx, start }: { text: TextLayer; fx: GenFx; start: number
       <span className="gfx-orb" aria-hidden="true"><i /><i /><i /></span>
       <div className="gfx-st-text">
         <b>{fixed ? 'Fixed' : 'Broken'}</b>
-        <span>{fixed ? 'Glowing green' : `${left} to go · sparks & smoke`}</span>
+        <span>{fx.style === 'gears'
+          ? { running: 'Gears running smoothly', starting: `${left} to go · gears starting to turn`, jammed: `${left} to go · gears jammed` }[gearPhase(text, fx)]
+          : fixed ? 'Glowing green' : `${left} to go · sparks & smoke`}</span>
       </div>
       {total > 0 && total <= 24 && (
         <div className="gfx-pips" aria-label={`${done} of ${total}`}>
@@ -87,5 +111,26 @@ function Status({ text, fx, start }: { text: TextLayer; fx: GenFx; start: number
         </div>
       )}
     </div>
+  )
+}
+
+/** a little picture of each style for its button */
+function StyleIcon({ style }: { style: GenFxStyle }) {
+  if (style === 'glow') return (
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" className="gfx-si-halo" /><circle cx="16" cy="16" r="7" className="gfx-si-core" /></svg>
+  )
+  const cog = (cx: number, cy: number, r: number, n: number, cls: string) => {
+    const d: string[] = []
+    for (let i = 0; i < n * 2; i++) {
+      const a0 = (i / (n * 2)) * Math.PI * 2, a1 = ((i + 1) / (n * 2)) * Math.PI * 2, rr = i % 2 ? r * 0.78 : r
+      d.push(`${i ? 'L' : 'M'}${(cx + Math.cos(a0) * rr).toFixed(2)} ${(cy + Math.sin(a0) * rr).toFixed(2)}L${(cx + Math.cos(a1) * rr).toFixed(2)} ${(cy + Math.sin(a1) * rr).toFixed(2)}`)
+    }
+    return <g className={cls} style={{ transformOrigin: `${cx}px ${cy}px` }}><path d={d.join('') + 'Z'} /><circle cx={cx} cy={cy} r={r * 0.3} className="gfx-si-hole" /></g>
+  }
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      {cog(12, 18, 9, 8, 'gfx-si-a')}
+      {cog(23.5, 10, 6, 6, 'gfx-si-b')}
+    </svg>
   )
 }

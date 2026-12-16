@@ -38,17 +38,21 @@ export interface ImageFxInfo {
   spots?: boolean
   /** how far particles / motion reach outside the box, × the picture's smaller side */
   reach?: number
+  /** no own opacity (pure motion: it moves the picture, draws nothing of its own) */
+  noOp?: boolean
+  /** no density (nothing to have more or less of) */
+  noDen?: boolean
 }
 
 export const IMAGE_FX: ImageFxInfo[] = [
   { fx: 'none', label: 'None', group: '', hint: '' },
-  { fx: 'pulse', label: 'Glow pulse', group: 'Glow', hint: 'The glow swells up, then fades out.' },
+  { fx: 'pulse', label: 'Glow pulse', group: 'Glow', hint: 'The glow swells up, then fades out.', noDen: true },
   { fx: 'flicker', label: 'Neon flicker', group: 'Glow', hint: 'Stutters off and on like a neon sign.' },
-  { fx: 'rainbow', label: 'Rainbow glow', group: 'Glow', hint: 'The glow cycles through every colour.' },
+  { fx: 'rainbow', label: 'Rainbow glow', group: 'Glow', hint: 'The glow cycles through every colour.', noDen: true },
   { fx: 'shine', label: 'Diamond shine', group: 'Shine', hint: 'A glint sweeps across the picture and sparkles twinkle on it.', spots: true },
   { fx: 'glitter', label: 'Glitter', group: 'Shine', hint: 'Dozens of tiny glints twinkling all over the picture.', color: '#ffd84a', spots: true },
-  { fx: 'prism', label: 'Prism', group: 'Shine', hint: 'A rainbow of colour flows through the picture.' },
-  { fx: 'scan', label: 'Scanner', group: 'Shine', hint: 'A beam of light scans down the picture, sci-fi style.', color: '#5ef2ff', aura: true },
+  { fx: 'prism', label: 'Prism', group: 'Shine', hint: 'A rainbow of colour flows through the picture.', noDen: true },
+  { fx: 'scan', label: 'Scanner', group: 'Shine', hint: 'A beam of light scans down the picture, sci-fi style.', color: '#5ef2ff', aura: true, noDen: true },
   { fx: 'burning', label: 'Burning', group: 'Elements', hint: 'Flames rise from the picture, which glows with heat.', color: '#ff6a00', aura: true, spots: true, reach: 0.6 },
   { fx: 'burned', label: 'Burned', group: 'Elements', hint: 'Charred and smouldering: embers crackle and smoke drifts up.', color: '#ff5a1f', aura: true, spots: true, reach: 0.8 },
   { fx: 'blood', label: 'Blood drip', group: 'Elements', hint: 'Soaked in blood that runs down and drips off.', color: '#b0001a', spots: true, reach: 0.9 },
@@ -62,11 +66,11 @@ export const IMAGE_FX: ImageFxInfo[] = [
   { fx: 'shadow', label: 'Dark aura', group: 'Magic', hint: 'A cursed, dark aura with wisps of shadow.', color: '#7a2cff', aura: true, spots: true, reach: 0.8 },
   { fx: 'ripple', label: 'Shockwave', group: 'Magic', hint: 'Rings of light ripple out from the picture.', color: '#ff3df0', reach: 0.5 },
   { fx: 'heartbeat', label: 'Heartbeat', group: 'Motion', hint: 'Beats twice, glow included, then rests.', reach: 0.05 },
-  { fx: 'float', label: 'Float', group: 'Motion', hint: 'Bobs gently up and down.', reach: 0.08 },
-  { fx: 'shake', label: 'Shake', group: 'Motion', hint: 'A nervous tremble (horror, hype, alerts).', reach: 0.05 },
-  { fx: 'swing', label: 'Swing', group: 'Motion', hint: 'Swings from its top like a hanging sign.', reach: 0.35 },
-  { fx: 'spin', label: 'Coin spin', group: 'Motion', hint: 'Turns around like a spinning coin.' },
-  { fx: 'bounce', label: 'Bounce', group: 'Motion', hint: 'Jumps and lands with a squash.', reach: 0.3 },
+  { fx: 'float', label: 'Float', group: 'Motion', hint: 'Bobs gently up and down.', reach: 0.08, noOp: true },
+  { fx: 'shake', label: 'Shake', group: 'Motion', hint: 'A nervous tremble (horror, hype, alerts).', reach: 0.05, noOp: true },
+  { fx: 'swing', label: 'Swing', group: 'Motion', hint: 'Swings from its top like a hanging sign.', reach: 0.35, noOp: true },
+  { fx: 'spin', label: 'Coin spin', group: 'Motion', hint: 'Turns around like a spinning coin.', noOp: true, noDen: true },
+  { fx: 'bounce', label: 'Bounce', group: 'Motion', hint: 'Jumps and lands with a squash.', reach: 0.3, noOp: true },
   { fx: 'glitch', label: 'Glitch', group: 'Motion', hint: 'Digital glitches: colour split and sliced picture.', reach: 0.15 },
 ]
 
@@ -103,7 +107,7 @@ const haloPad = (l: LookLayer) => {
 }
 
 /** how far everything drawn for the layer (halo, particles, motion) reaches outside its box */
-export const lookPad = (l: LookLayer) => haloPad(l) + Math.ceil(Math.min(l.w, l.h) * (activeFx(l)?.reach ?? 0))
+export const lookPad = (l: LookLayer) => haloPad(l) + Math.ceil(Math.min(l.w, l.h) * (activeFx(l)?.reach ?? 0) * Math.max(1, l.ifxDen ?? 1))
 
 /* ---------- helpers ---------- */
 
@@ -435,6 +439,11 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
   const cycle = Math.floor(pos), p = pos - cycle
   const u = Math.min(l.w, l.h)
   const op = l.opacity
+  // the effect's own opacity and density (older saves / live scenes may not have them)
+  const eo = op * clamp(l.ifxOp ?? 1, 0, 1)
+  const den = clamp(l.ifxDen ?? 1, 0.25, 2)
+  /** a count scaled by the density (at least one) */
+  const dn = (n: number) => Math.max(1, Math.round(n * den))
   const a0 = ctx.globalAlpha
   const dx = X - h.pad, dy = Y - h.pad, dw = h.cw / h.s, dh = h.ch / h.s
   const cx = X + l.w / 2, cy = Y + l.h / 2
@@ -450,21 +459,21 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
     case 'pulse': glowA = Math.sin(Math.PI * p) ** 2; break
     case 'flicker': {
       const r = hash(Math.floor(p * 16) + cycle * 16 + seed)
-      glowA = r < 0.18 ? 0.04 : r < 0.32 ? 0.45 : 1
+      glowA = r < 0.18 * den ? 0.04 : r < 0.32 * den ? 0.45 : 1
       picA = 0.7 + 0.3 * glowA
       break
     }
     case 'rainbow': hue = Math.floor(p * 360); break
     case 'heartbeat': {
       const b = Math.max(bump(p / 0.14), 0.7 * bump((p - 0.2) / 0.14))
-      sx = sy = 1 + 0.06 * b
+      sx = sy = 1 + 0.06 * den * b
       glowA = 0.45 + 0.55 * b
       break
     }
-    case 'float': ty = -Math.sin(p * TAU) * u * 0.06; break
+    case 'float': ty = -Math.sin(p * TAU) * u * 0.06 * den; break
     case 'shake': {
       const tick = Math.floor(clock * 30)
-      const amp = u * 0.03 * (0.55 + 0.45 * Math.sin(p * TAU) ** 2)
+      const amp = u * 0.03 * den * (0.55 + 0.45 * Math.sin(p * TAU) ** 2)
       // whole-pixel moves: sub-pixel offsets would resample the picture every frame
       tx = Math.round((hash(tick * 1.1 + seed) - 0.5) * 2 * amp)
       ty = Math.round((hash(tick * 2.3 + seed) - 0.5) * 2 * amp)
@@ -473,11 +482,11 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
     case 'gore': {
       // blood drip 2: the picture jolts as a splash hits it (whole pixels, so it is never resampled)
       const j = goreJolt(clock, speed, seed, u)
-      tx = Math.round(j.dx)
-      ty = Math.round(j.dy)
+      tx = Math.round(j.dx * den)
+      ty = Math.round(j.dy * den)
       break
     }
-    case 'swing': rot = Math.sin(p * TAU) * 0.2; py = Y; break
+    case 'swing': rot = Math.sin(p * TAU) * 0.2 * Math.min(den, 1.5); py = Y; break
     case 'spin': {
       // never exactly edge-on (a zero scale would make the picture vanish for a frame)
       const c = Math.cos(p * TAU)
@@ -486,17 +495,18 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
     }
     case 'bounce': {
       py = Y + l.h
-      ty = -(bump(p / 0.8) ** 0.8) * u * 0.28
+      ty = -(bump(p / 0.8) ** 0.8) * u * 0.28 * den
       // squash on landing
       const land = p > 0.8 ? bump((p - 0.8) / 0.2) : 0
-      sx = 1 + 0.12 * land
-      sy = 1 - 0.12 * land
+      sx = 1 + 0.12 * Math.min(den, 1.5) * land
+      sy = 1 - 0.12 * Math.min(den, 1.5) * land
       break
     }
   }
 
   /** soft particles (ember sprites): about `life` seconds each, born at `pts`, rising by `vy` × the picture size */
   const particles = (pts: P[], n: number, life: number, vy: number, wob: number, r0: number, r1: number, alpha: number, col: (age: number) => string, stretch = 1, add = true) => {
+    n = dn(n)
     if (!pts.length || n <= 0) return
     ctx.save()
     if (add) ctx.globalCompositeOperation = 'lighter'
@@ -509,16 +519,17 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       const x = hx(s.x) + Math.sin(age * 6 + hi * 20) * u * wob * age
       const y = hy(s.y) - age * u * vy * (0.6 + 0.6 * hash(i * 2.1 + gen * 0.7))
       const r = u * (r0 + (r1 - r0) * age) * (0.7 + 0.6 * hi)
-      ctx.globalAlpha = a0 * op * alpha * (age < 0.06 ? age / 0.06 : (1 - age) ** 1.2)
+      ctx.globalAlpha = a0 * eo * alpha * (age < 0.06 ? age / 0.06 : (1 - age) ** 1.2)
       ctx.drawImage(ember(col(age)), x - r, y - r * stretch, r * 2, r * 2 * stretch)
     }
     ctx.restore()
   }
   const glints = (pts: P[], n: number, rate: number, r: number, col: string) => {
     if (!pts.length) return
+    n = dn(n)
     ctx.save()
     ctx.globalCompositeOperation = 'lighter'
-    ctx.globalAlpha = a0 * op
+    ctx.globalAlpha = a0 * eo
     for (let i = 0; i < n; i++) {
       const off = hash(i * 3.9 + seed)
       const v = p * rate + off
@@ -530,11 +541,11 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
     ctx.restore()
   }
   /** a cached halo bitmap over the whole halo area */
-  const layer = (c: HTMLCanvasElement | null, alpha: number, mode: GlobalCompositeOperation = 'source-over') => {
+  const layer = (c: HTMLCanvasElement | null, alpha: number, mode: GlobalCompositeOperation = 'source-over', own = true) => {
     if (!c || alpha <= 0.005) return
     ctx.save()
     ctx.globalCompositeOperation = mode
-    ctx.globalAlpha = a0 * op * Math.min(1, alpha)
+    ctx.globalAlpha = a0 * (own ? eo : op) * Math.min(1, alpha)
     ctx.drawImage(c, dx, dy, dw, dh)
     ctx.restore()
   }
@@ -592,7 +603,7 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       // rays fanning out from the centre, slowly turning
       ctx.save()
       ctx.globalCompositeOperation = 'lighter'
-      ctx.globalAlpha = a0 * op * (0.35 + 0.15 * Math.sin(p * TAU))
+      ctx.globalAlpha = a0 * eo * (0.35 + 0.15 * Math.sin(p * TAU))
       const R = u * 1.05
       const g = ctx.createRadialGradient(cx, cy, u * 0.2, cx, cy, R)
       g.addColorStop(0, rgba(color, 0.9))
@@ -600,8 +611,8 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       ctx.fillStyle = g
       ctx.beginPath()
       const turn = p * TAU / 6
-      for (let i = 0; i < 12; i++) {
-        const a = turn + i / 12 * TAU, wd = 0.09 + 0.05 * hash(seed + i)
+      for (let i = 0, n = Math.min(24, dn(12)); i < n; i++) {
+        const a = turn + i / n * TAU, wd = (0.09 + 0.05 * hash(seed + i)) * Math.min(1, 12 / n)
         ctx.moveTo(cx, cy)
         ctx.lineTo(cx + Math.cos(a - wd) * R, cy + Math.sin(a - wd) * R)
         ctx.lineTo(cx + Math.cos(a + wd) * R, cy + Math.sin(a + wd) * R)
@@ -618,8 +629,8 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       break
     }
     case 'ripple': {
-      for (let k = 0; k < 3; k++) {
-        const q = (p + k / 3) % 1
+      for (let k = 0, n = Math.min(6, dn(3)); k < n; k++) {
+        const q = (p + k / n) % 1
         const sc = 1 + 0.55 * q
         ctx.save()
         ctx.translate(cx, cy)
@@ -646,15 +657,16 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       t.globalCompositeOperation = 'source-over'
       src = h.tmp
     }
-    layer(src, glowA * picA)
+    // glow effects (pulse, flicker, rainbow, heartbeat) are the glow: their opacity is its opacity
+    layer(src, glowA * picA, 'source-over', imageFxNeedsGlow(fx) || fx === 'heartbeat')
   }
-  layer(h.line, picA)
+  layer(h.line, picA, 'source-over', false)
 
   /* ---- the picture ---- */
-  const glitchBurst = fx === 'glitch' && (hash(Math.floor(clock * 12) * 1.3 + seed) < 0.28 || p < 0.06)
+  const glitchBurst = fx === 'glitch' && (hash(Math.floor(clock * 12) * 1.3 + seed) < 0.28 * den || p < 0.06)
   if (glitchBurst) {
     const tick = Math.floor(clock * 12)
-    const amp = u * 0.05 * (0.5 + hash(tick * 2.7 + seed))
+    const amp = u * 0.05 * Math.min(den, 1.5) * (0.5 + hash(tick * 2.7 + seed))
     for (const [c, off] of [['#ff0040', -amp], ['#00e5ff', amp]] as const) {
       ctx.save()
       ctx.translate(off, 0)
@@ -729,12 +741,12 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       if (pts.length) {
         ctx.save()
         ctx.globalCompositeOperation = 'lighter'
-        const n = clamp(Math.round(nTop / 2), 8, 24)
+        const n = dn(clamp(Math.round(nTop / 2), 8, 24))
         for (let i = 0; i < n; i++) {
           const s = pts[Math.floor(hash(i * 5.7 + seed) * pts.length)]
           const heat = 0.35 + 0.65 * Math.max(0, Math.sin(clock * (2 + 3 * hash(i + seed)) + i * 1.7)) * (hash(tick14 * 0.3 + i + seed) > 0.15 ? 1 : 0.4)
           const r = u * (0.025 + 0.03 * hash(i * 2.3 + seed))
-          ctx.globalAlpha = a0 * op * heat
+          ctx.globalAlpha = a0 * eo * heat
           ctx.drawImage(ember(heat > 0.7 ? mix(color, '#ffd23f', 0.3) : color), hx(s.x) - r, hy(s.y) - r, r * 2, r * 2)
         }
         ctx.restore()
@@ -746,7 +758,7 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       layer(h.over, 0.75)
       const pts = sp.bottom
       if (!pts.length) break
-      const k = clamp(Math.round(l.w / (u * 0.22)), 3, 12)
+      const k = dn(clamp(Math.round(l.w / (u * 0.22)), 3, 12))
       const dark = mix(color, '#000000', 0.35), shine = mix(color, '#ffffff', 0.45)
       const size = u * 0.35
       ctx.save()
@@ -761,7 +773,7 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
         const fall = q < 0.72 ? 0 : (q - 0.72) / 0.28
         const len = maxLen * grow
         const x = hx(s.x), y0 = hy(s.y) - wd * 0.6
-        ctx.globalAlpha = a0 * op * (1 - fall * 0.5)
+        ctx.globalAlpha = a0 * eo * (1 - fall * 0.5)
         ctx.fillStyle = dark
         ctx.beginPath()
         ctx.moveTo(x - wd * 0.6, y0)
@@ -771,13 +783,13 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
         ctx.fill()
         const r = wd * (0.45 + 0.35 * grow) * (1 - fall * 0.3)
         const ddy = y0 + len + fall * fall * size * 1.6
-        ctx.globalAlpha = a0 * op * (1 - fall)
+        ctx.globalAlpha = a0 * eo * (1 - fall)
         ctx.fillStyle = color
         ctx.beginPath()
         ctx.arc(x, ddy, r, 0, TAU)
         ctx.fill()
         ctx.fillStyle = shine
-        ctx.globalAlpha = a0 * op * (1 - fall) * 0.5
+        ctx.globalAlpha = a0 * eo * (1 - fall) * 0.5
         ctx.beginPath()
         ctx.arc(x - r * 0.35, ddy - r * 0.35, r * 0.25, 0, TAU)
         ctx.fill()
@@ -786,14 +798,17 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       break
     }
     case 'gore': {
+      ctx.save()
+      ctx.globalAlpha = a0 * eo
       drawGore(ctx, { mask: h.sil, sw: h.cw, sh: h.ch, mx: dx, my: dy, mw: dw, mh: dh, edge: sp.edge, bottom: sp.bottom, key: `i${l.id}|${h.part}|${h.ver}|${h.cw}x${h.ch}`, unit: u * 0.5, color, clock, speed, seed })
+      ctx.restore()
       break
     }
     case 'splatter': {
       const pts = sp.inside.length > 4 ? sp.inside : sp.edge
       if (!pts.length) break
       ctx.save()
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0, n = dn(6); i < n; i++) {
         // each splat hits at its own moment of the cycle, stays, and fades out at the cycle's end
         const at = 0.05 + 0.6 * hash(i * 2.7 + cycle * 1.3 + seed)
         if (p < at) continue
@@ -803,7 +818,7 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
         const s = pts[Math.floor(hash(i * 9.3 + cycle * 3.1 + seed) * pts.length)]
         const r = u * (0.05 + 0.06 * hash(i * 4.4 + cycle + seed)) * k * pop
         const sd = seed + i * 31 + cycle * 7
-        ctx.globalAlpha = a0 * op * fade * 0.95
+        ctx.globalAlpha = a0 * eo * fade * 0.95
         // the 3D splatter art, turned / mirrored per splat; the 2D splat until it has loaded
         const rest = u * (0.05 + 0.06 * hash(i * 4.4 + cycle + seed)) * 6
         if (!drawSplatArt(ctx, hx(s.x), hy(s.y), rest, k * pop, color, Math.floor(hash(sd + 99) * 16))) splat3d(ctx, hx(s.x), hy(s.y), r, color, j => hash(sd + j))
@@ -816,7 +831,7 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       const pts = sp.edge
       if (!pts.length) break
       const size = u * 0.4
-      const nb = clamp(Math.round(Math.max(l.w, l.h) / (u * 0.6)), 2, 6)
+      const nb = dn(clamp(Math.round(Math.max(l.w, l.h) / (u * 0.6)), 2, 6))
       ctx.save()
       ctx.globalCompositeOperation = 'lighter'
       ctx.lineJoin = 'round'
@@ -831,11 +846,11 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
         const path = bolt(a, { x: a.x + Math.cos(ang) * len, y: a.y + Math.sin(ang) * len }, tick14 * 13 + b * 101 + seed)
         ctx.beginPath()
         path.forEach((pt, i) => (i ? ctx.lineTo(pt.x, pt.y) : ctx.moveTo(pt.x, pt.y)))
-        ctx.globalAlpha = a0 * op * 0.35
+        ctx.globalAlpha = a0 * eo * 0.35
         ctx.strokeStyle = color
         ctx.lineWidth = Math.max(2, size * 0.07)
         ctx.stroke()
-        ctx.globalAlpha = a0 * op * 0.95
+        ctx.globalAlpha = a0 * eo * 0.95
         ctx.strokeStyle = '#ffffff'
         ctx.lineWidth = Math.max(1, size * 0.022)
         ctx.stroke()
@@ -856,7 +871,7 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
       ctx.strokeStyle = mix(color, '#ffffff', 0.3)
       ctx.fillStyle = rgba(color, 0.25)
       ctx.lineWidth = Math.max(1, u * 0.008)
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0, n = dn(16); i < n; i++) {
         const hi = hash(i * 3.17 + seed)
         const lf = speed * (0.6 + 0.6 * hi)
         const tt = clock + hi * 23
@@ -865,7 +880,7 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
         const x = hx(s.x) + Math.sin(age * 9 + hi * 20) * u * 0.03
         const y = hy(s.y) - age * u * 0.55
         const r = u * (0.015 + 0.03 * hi) * (0.6 + 0.6 * age)
-        ctx.globalAlpha = a0 * op * (age < 0.1 ? age / 0.1 : age > 0.9 ? (1 - age) / 0.1 : 1)
+        ctx.globalAlpha = a0 * eo * (age < 0.1 ? age / 0.1 : age > 0.9 ? (1 - age) / 0.1 : 1)
         ctx.beginPath()
         ctx.arc(x, y, r, 0, TAU)
         ctx.fill()

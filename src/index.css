@@ -932,4 +932,20 @@ button.gname{justify-content:center}
 .gfx-chip:hover{transform:scale(1.15)}
 .gfx-chip.on{box-shadow:0 0 0 2px var(--bg,#0e0f13),0 0 0 3.5px var(--c),0 0 10px var(--c)}
 .gfx-chip.spark{border-radius:4px}
-@media (prefers-reduced-motion:reduce){.gfx-orb,.gfx-orb i{animation:none!important}}
+.gfx-styles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.gfx-style{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:10px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line);color:var(--muted);font-weight:600;font-size:12.5px;transition:box-shadow .15s,color .15s,background .15s}
+.gfx-style:hover{color:var(--text);box-shadow:inset 0 0 0 1px color-mix(in srgb,#39ff7a 35%,var(--line))}
+.gfx-style.on{color:var(--text);background:linear-gradient(135deg,color-mix(in srgb,#39ff7a 14%,var(--field)),var(--field));box-shadow:inset 0 0 0 1px #39ff7a,0 0 14px -6px #39ff7a}
+.gfx-style svg{flex:none;width:28px;height:28px}
+.gfx-si-halo{fill:color-mix(in srgb,#39ff7a 25%,transparent)}
+.gfx-si-core{fill:#39ff7a}
+.gfx-style:not(.on) .gfx-si-halo{fill:#2a2b33}.gfx-style:not(.on) .gfx-si-core{fill:#6b6f7c}
+.gfx-si-a path,.gfx-si-b path{fill:#8e97a6}
+.gfx-si-hole{fill:var(--field)}
+.gfx-style.on .gfx-si-a{animation:gfx-cog 3s linear infinite}
+.gfx-style.on .gfx-si-b{animation:gfx-cog 2s linear infinite reverse}
+@keyframes gfx-cog{to{transform:rotate(360deg)}}
+.gfx-gearc{align-items:end}
+.gfx-chips.gears{margin:0;justify-content:flex-end;height:34px}
+.gfx-chip.gear{border-radius:30%}
+@media (prefers-reduced-motion:reduce){.gfx-orb,.gfx-orb i,.gfx-si-a,.gfx-si-b{animation:none!important}}

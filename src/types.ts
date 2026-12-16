@@ -29,6 +29,10 @@ export interface ImageLook {
   ifxSpeed: number
   /** colour used by effects that have one (fire, blood, frost…) */
   ifxC: string
+  /** the effect's own opacity 0..1 (the picture keeps the layer's opacity) */
+  ifxOp: number
+  /** how much of the effect: particles, drips, bolts, sparkles, motion (0.25..2, 1 = as designed) */
+  ifxDen: number
 }
 
 export type AnimType = 'fade' | 'fly-left' | 'fly-right' | 'fly-up' | 'fly-down' | 'zoom' | 'pop' | 'bounce' | 'wipe' | 'typewriter'
@@ -80,9 +84,15 @@ interface LayerBase {
  * A generator's repair effects, drawn around its icon: until the count reaches `fixAt` the machine is
  * broken (sparks and smoke); once it does, it glows up bright green.
  */
+/** generator repair effect: smoke & sparks then a glow-up, or the same with three jammed gears that start turning */
+export type GenFxStyle = 'glow' | 'gears'
+
 export interface GenFx {
   /** the count at which the generator is fixed (counting down from a higher start, or up from a lower one) */
   fixAt: number
+  style: GenFxStyle
+  /** the gears' metal (style 'gears') */
+  gearC: string
   /** the glow when fixed */
   glowC: string
   /** the sparks while broken */

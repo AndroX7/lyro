@@ -586,7 +586,7 @@ export function drawScene(
   const weather = hasWeather(doc) ? doc.weather! : null
   if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'back', !!opts.instantMarks)
   // generators' repair effects (sparks and smoke, or the green glow-up), around their icons
-  const gens = genFxFrame(doc, !!opts.instantMarks)
+  const gens = genFxFrame(doc, !!opts.instantMarks, clock)
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue

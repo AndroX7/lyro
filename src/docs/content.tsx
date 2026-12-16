@@ -263,6 +263,7 @@ export const SECTIONS: Section[] = [
         { title: 'Select a picture or frame', body: <>Any still image, GIF, video, frame photo, or the icon of a generator / hook counter.</> },
         { title: 'Turn on Glow and / or Outline', body: <>Pick a colour, a glow size and an outline width.</> },
         { title: 'Pick an effect (optional)', body: <>25 looping effects, with the seconds per cycle and, where it has one, the effect colour. Glow pulse, neon flicker and rainbow glow switch the glow on for you.</> },
+        { title: 'Tune it (optional)', body: <><b>Effect opacity</b> makes the effect more see-through while the picture stays solid. <b>Density</b> (25–200%) sets how much of it there is: more flames, drips, sparks, glints or rays, or a stronger float, shake or bounce. Pure motion effects have no opacity of their own.</> },
       ]} />
       <div className="fix-grid">
         <div className="fix reveal"><b>Glow</b><span>Glow pulse, Neon flicker, Rainbow glow</span></div>
@@ -275,7 +276,7 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'generator', title: 'Generator counter', group: 'Effects', keywords: 'generator counter count down countdown number icon linked 5 0 objective dead by daylight repair fixed target sparks smoke broken glow green glow-up webgl',
+    id: 'generator', title: 'Generator counter', group: 'Effects', keywords: 'generator counter count down countdown number icon linked 5 0 objective dead by daylight repair fixed target sparks smoke broken glow green glow-up webgl gears gear jammed',
     summary: 'A round generator icon and a linked number that counts down from 5 to 0, with sparks and smoke until it is fixed, then a green glow-up.',
     body: () => <>
       <p><b>Generator</b> (bottom of the left panel) places a round generator icon and its number, 5. They are linked but separate: put the icon in one corner and the number anywhere else.</p>
@@ -289,6 +290,7 @@ export const SECTIONS: Section[] = [
         <li>The count is the last number in the text, so the number is a normal text layer: change its font, colour, glow or effect, or word it ("GEN 5").</li>
         <li>Deleting the icon or the number removes both. Copying both gives a new, separate generator. Every change shows up live in OBS.</li>
         <li><b>Repair effects</b> (on for new generators): until the count reaches <b>Fixed at</b> (0 by default) the icon is a broken machine, with smoke curling up, sparks bursting out of its edge and an ember glow flickering behind. The moment it reaches the target it <b>glows up</b>: a white-green flash, a shockwave and a burst of rays, then a breathing green aura with light motes rising. Counting up works too: start at 0 and set Fixed at to 5. Pick the glow and spark colours, how many sparks, how much smoke and the size; <b>Test glow-up</b> plays it without changing the count. Drawn with WebGL, smooth in the editor, OBS and exports.</li>
+        <li><b>Gears</b> style (pick it at the top of Repair effects): the same smoke, sparks and glow-up, plus three meshed metal gears in front of the icon. While broken they are rusty and <b>jammed</b>: they strain, shudder and snap back, glowing hot where the teeth grind, and the sparks fly out there. From half way to the target they <b>start creeping round</b>, catching now and then, faster with every step. Once fixed they spin up and <b>run smoothly</b>, lit by the glow. Pick the gear metal under <b>Gears</b>.</li>
       </ul>
     </>,
   },

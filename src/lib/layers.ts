@@ -22,7 +22,7 @@ const TEXT_DEFAULTS: Omit<TextLayer, 'id' | 'name' | 'dot'> = {
 }
 
 const LOOK_DEFAULTS: ImageLook = {
-  glow: false, glowC: '#ffb547', glowB: 24, stroke: false, strokeC: '#ffffff', strokeW: 4, ifx: 'none', ifxSpeed: 2, ifxC: '#ff6a00',
+  glow: false, glowC: '#ffb547', glowB: 24, stroke: false, strokeC: '#ffffff', strokeW: 4, ifx: 'none', ifxSpeed: 2, ifxC: '#ff6a00', ifxOp: 1, ifxDen: 1,
 }
 
 const IMAGE_DEFAULTS: Omit<ImageLayer, 'id' | 'name' | 'dot' | 'assetId'> = {
@@ -131,7 +131,7 @@ export function normalizeKey(raw: unknown): ChromaKey | null {
 }
 
 /** the eliminated effect, or null when there is none / no media for it */
-export const DEFAULT_GEN_FX: GenFx = { fixAt: 0, glowC: '#39ff7a', sparkC: '#ffb02e', smoke: 0.7, sparks: 0.7, size: 1 }
+export const DEFAULT_GEN_FX: GenFx = { fixAt: 0, style: 'glow', gearC: '#9aa4b4', glowC: '#39ff7a', sparkC: '#ffb02e', smoke: 0.7, sparks: 0.7, size: 1 }
 
 export function normalizeGenFx(raw: unknown): GenFx {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -139,7 +139,7 @@ export function normalizeGenFx(raw: unknown): GenFx {
   const num = (v: unknown, def: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def)
   const col = (v: unknown, def: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : def)
   return {
-    fixAt: Math.round(num(r.fixAt, d.fixAt, 0, 999)), glowC: col(r.glowC, d.glowC), sparkC: col(r.sparkC, d.sparkC),
+    fixAt: Math.round(num(r.fixAt, d.fixAt, 0, 999)), style: r.style === 'gears' ? 'gears' : 'glow', gearC: col(r.gearC, d.gearC), glowC: col(r.glowC, d.glowC), sparkC: col(r.sparkC, d.sparkC),
     smoke: num(r.smoke, d.smoke, 0, 1), sparks: num(r.sparks, d.sparks, 0, 1), size: num(r.size, d.size, 0.5, 2),
   }
 }
@@ -262,6 +262,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       glow: bool(r.glow, d.glow), glowC: color(r.glowC, d.glowC), glowB: num(r.glowB, d.glowB, 0, 200),
       stroke: bool(r.stroke, d.stroke), strokeC: color(r.strokeC, d.strokeC), strokeW: num(r.strokeW, d.strokeW, 0, 100),
       ifx: oneOf<ImageFx>(r.ifx, IMAGE_FX_IDS, d.ifx), ifxSpeed: num(r.ifxSpeed, d.ifxSpeed, 0.3, 20), ifxC: color(r.ifxC, d.ifxC),
+      ifxOp: num(r.ifxOp, d.ifxOp, 0, 1), ifxDen: num(r.ifxDen, d.ifxDen, 0.25, 2),
     }
   }
   if (r.kind === 'shape') {

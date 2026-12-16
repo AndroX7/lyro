@@ -9,6 +9,11 @@ import { layerX, layerY } from './geometry'
  *    a shockwave ring and a burst of rays; then a breathing aura, slowly turning rays, a bright rim and
  *    light motes floating up. The smoke clears over a second.
  *
+ * Style 'gears' adds three meshed gears in front of the icon. While broken they are jammed: they strain,
+ * shudder and snap back, their teeth glowing hot where they grind (the sparks burst out there). As the
+ * count nears the target they start creeping round, catching now and then, faster with every step;
+ * once fixed they spin up and run smoothly, lit by the glow.
+ *
  * Drawn with WebGL: every particle's position is a pure function of the clock and a few random numbers
  * fixed per particle (nothing simulated), so the editor, OBS and exports show the same frame; it all
  * repeats every GEN_LOOP seconds, so exports loop seamlessly. One small fixed-size GL canvas is shared
@@ -73,6 +78,85 @@ function stateOf(link: string, fixed: boolean, instant: boolean) {
   return { fixed, age: fixed ? (now - s.at) / 1000 : 1e3 }
 }
 
+/* ---------- the gears ---------- */
+
+const TAU = Math.PI * 2
+/** teeth of gears A, B, C (A drives B, B drives C) and their module (pitch radius = module × teeth / 2), in icon radii */
+const ZA = 12, ZB = 8, ZC = 6, MOD = 0.065
+const RA = MOD * ZA / 2, RB = MOD * ZB / 2, RC = MOD * ZC / 2
+/** directions A → B and B → C */
+const ALPHA = 25 / 180 * Math.PI, BETA = -70 / 180 * Math.PI
+const GA: [number, number] = [-0.32, -0.32]
+const GB: [number, number] = [GA[0] + (RA + RB) * Math.cos(ALPHA), GA[1] + (RA + RB) * Math.sin(ALPHA)]
+const GC: [number, number] = [GB[0] + (RB + RC) * Math.cos(BETA), GB[1] + (RB + RC) * Math.sin(BETA)]
+/** starting phases that put a tooth of one gear into a gap of the next (stays meshed whatever the rotation) */
+const PB = ALPHA + Math.PI - (Math.PI - ALPHA * ZA) / ZB
+const PC = BETA + Math.PI - (Math.PI - (BETA - PB) * ZB) / ZC
+/** where the teeth grind (sparks burst out here while jammed) */
+const MESH_AB: [number, number] = [GA[0] + RA * Math.cos(ALPHA), GA[1] + RA * Math.sin(ALPHA)]
+const MESH_BC: [number, number] = [GB[0] + RB * Math.cos(BETA), GB[1] + RB * Math.sin(BETA)]
+/** the square the gears are drawn in: centre and half size, in icon radii */
+const GVIEW = { x: -0.045, y: -0.25, half: 0.86 }
+/** gear A's speed when running smoothly: a turn every 4 s (two per GEN_LOOP, so exports loop) */
+const FULL = TAU / 4
+
+const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+
+/** 0 jammed … 1 running smoothly. They start creeping once half way to the target, faster with every step. */
+function driveOf(k: number, fixed: boolean) {
+  if (fixed) return 1
+  return k < 0.5 ? 0 : 0.08 + 0.3 * ((k - 0.5) / 0.5) ** 1.2
+}
+
+/** a jammed gear trying to turn: strains forward with a shudder, then snaps back (period 2 s); 0..1 is how hard */
+function strain(t: number) {
+  const u = ((t / 2) % 1 + 1) % 1
+  if (u < 0.55) { const s = smooth(0, 0.55, u); return { off: 0.1 * s + 0.012 * Math.sin(t * TAU * 14) * smooth(0.1, 0.55, u), heat: s } }
+  if (u < 0.85) { const v = u - 0.55; return { off: 0.1 * Math.exp(-v * 22) * Math.cos(v * 55), heat: Math.exp(-v * 14) } }
+  return { off: 0, heat: 0 }
+}
+
+/** per generator in the editor / OBS: gear A's angle and speed, eased so speed changes never jump */
+const runs = new Map<string, { rot: number; spd: number; jam: number; at: number }>()
+
+/**
+ * Gear A's angle. Live, it is integrated (the speed eases to the new one when the count changes); in exports
+ * it is a pure function of the clock that turns a whole number of teeth per GEN_LOOP, so the loop is seamless.
+ */
+function gearRot(link: string, drive: number, jam: number, instant: boolean, clock: number) {
+  if (instant) {
+    const n = drive > 0 ? Math.max(1, Math.round(24 * drive)) : 0
+    return { rot: n * (TAU / ZA) * (((clock % GEN_LOOP) + GEN_LOOP) % GEN_LOOP) / GEN_LOOP, jam, drive }
+  }
+  const now = performance.now()
+  const target = FULL * drive
+  let r = runs.get(link)
+  if (!r) { r = { rot: 0, spd: target, jam, at: now }; runs.set(link, r) }
+  const dt = Math.min(0.1, Math.max(0, (now - r.at) / 1000))
+  r.at = now
+  // the jamming eases off (or back in) too, so a count change never makes the gears jump
+  r.jam += (jam - r.jam) * (1 - Math.exp(-dt / 0.4))
+  // spinning up takes a while, slowing down less
+  r.spd += (target - r.spd) * (1 - Math.exp(-dt / (target > r.spd ? 1.2 : 0.5)))
+  if (Math.abs(target - r.spd) < 1e-4) r.spd = target
+  // 4π: a whole number of turns of every gear (B turns 1.5×, C 2× as fast)
+  r.rot = (r.rot + r.spd * dt) % (TAU * 2)
+  return { rot: r.rot, jam: r.jam, drive: Math.min(1, r.spd / FULL) }
+}
+
+export interface GearState { a: number; b: number; c: number; heat: number; jam: number; drive: number }
+
+function gearState(link: string, k: number, fixed: boolean, instant: boolean, clock: number): GearState {
+  const target = driveOf(k, fixed)
+  const { rot: base, jam, drive } = gearRot(link, target, fixed ? 0 : Math.max(0, 1 - target / 0.3), instant, clock)
+  const seed = (link.charCodeAt(0) + link.length * 7) % 10 / 10
+  const st = strain(clock + seed * 2)
+  // creeping along: catches now and then, less as it speeds up (none jammed or at full speed)
+  const hitch = -0.05 * Math.min(1, drive * 8) * (1 - drive) * Math.max(0, Math.sin((clock + seed) * TAU)) ** 6
+  const rot = base + st.off * jam + hitch
+  return { a: rot, b: PB - rot * ZA / ZB, c: PC + rot * ZA / ZC, heat: st.heat * jam, jam, drive: target }
+}
+
 /* ---------- shaders ---------- */
 
 const COMMON = `
@@ -81,11 +165,15 @@ const float TAU = 6.28318530718;
 uniform float u_t, u_E, u_size, u_broken, u_fixed, u_age, u_pass, u_smoke, u_sparks;
 uniform vec2 u_box;
 uniform float u_round;
+/** gears style: where the teeth grind (the sparks burst out there instead of the icon's edge) */
+uniform vec4 u_mesh;
+uniform float u_gears;
 float h(float n) { return fract(sin(n) * 43758.5453); }
 /** where the k-th burst of channel ch bursts out of the icon's edge (shared by the sparks and their flash) */
 vec2 burstAt(float k, float ch, out float skip) {
   float bs = k * 13.7 + ch * 5.1;
   skip = h(bs) < 0.2 ? 1.0 : 0.0;
+  if (u_gears > 0.5) return ch < 0.5 ? u_mesh.xy : u_mesh.zw;
   float th = mix(0.1, 0.9, h(bs + 1.0)) * 3.14159;
   return vec2(cos(th) * u_box.x, sin(th) * u_box.y) * 0.96;
 }
@@ -267,6 +355,101 @@ void main() {
   gl_FragColor = vec4(col, max(col.r, max(col.g, col.b)));
 }`
 
+const GEAR_VS = `
+attribute vec2 a_pos;
+uniform vec3 u_view;
+varying vec2 v_p;
+void main() { v_p = u_view.xy + a_pos * u_view.z; gl_Position = vec4(a_pos, 0.0, 1.0); }`
+
+const GEAR_FS = `
+precision highp float;
+const float TAU = 6.28318530718;
+varying vec2 v_p;
+/** angles of gears A, B, C */
+uniform vec3 u_ph;
+uniform vec2 u_ca, u_cb, u_cc;
+uniform vec4 u_mesh;
+uniform vec3 u_gear, u_glow, u_spark;
+uniform float u_px, u_broken, u_fixed, u_heat, u_t;
+float hh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hh(i), hh(i + vec2(1.0, 0.0)), f.x), mix(hh(i + vec2(0.0, 1.0)), hh(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+/** signed distance to a gear: trapezoid teeth on a rim, spokes, a hub and its axle hole */
+float gear(vec2 q, float r, float z, float ph) {
+  const float ADD = 0.055, DED = 0.05;
+  float L = length(q);
+  float a = atan(q.y, q.x) - ph;
+  float f = fract(a * z / TAU + 0.5) - 0.5;
+  // a tooth: wider at its root than its tip (as a fraction of the pitch), measured along the arc
+  float fw = mix(0.29, 0.19, clamp((L - r + DED) / (ADD + DED), 0.0, 1.0));
+  float tooth = max(L - r - ADD, (abs(f) - fw) * TAU * L / z);
+  float d = min(tooth, L - r + DED);
+  // the face: a rim, then spokes out to a hub (small gears are solid)
+  float rin = r - DED - max(0.07, r * 0.2), hub = max(0.085, r * 0.33);
+  float ns = z > 10.0 ? 5.0 : 4.0;
+  float ds = (fract(a * ns / TAU + 0.5) - 0.5) * TAU / ns;
+  float spoke = L * abs(sin(ds)) - r * 0.1;
+  if (rin > hub + 0.02) d = max(d, -max(max(hub - L, L - rin), -spoke));
+  return max(d, r * 0.12 - L);
+}
+vec4 shade(vec2 p, vec2 c, float r, float z, float ph) {
+  vec2 q = p - c;
+  if (length(q) > r + 0.08) return vec4(0.0);
+  float d = gear(q, r, z, ph);
+  float e = u_px;
+  vec2 g = vec2(gear(q + vec2(e, 0.0), r, z, ph) - d, gear(q + vec2(0.0, e), r, z, ph) - d) / e;
+  float gl = length(g);
+  float dn = d / max(gl, 1.0);
+  float cov = clamp(0.5 - dn / u_px, 0.0, 1.0);
+  if (cov <= 0.0) return vec4(0.0);
+  // a bevelled edge: the surface tilts outwards over the last few hundredths
+  float hgt = clamp(-dn / 0.032, 0.0, 1.0);
+  vec2 gd = g / max(gl, 1e-4);
+  vec3 n = normalize(vec3(gd * (1.0 - hgt) * 1.7, 1.0));
+  vec3 Ld = normalize(vec3(-0.5, 0.65, 0.75));
+  float dif = max(dot(n, Ld), 0.0);
+  float spec = pow(max(dot(n, normalize(Ld + vec3(0.0, 0.0, 1.0))), 0.0), 36.0);
+  float L = length(q);
+  // machined rings and a brushed sheen that stays facing the light as the gear turns
+  float rings = 0.5 + 0.5 * sin(L * 300.0);
+  float sheen = pow(abs(sin(atan(q.y, q.x) - 2.25)), 6.0);
+  // rust while broken: it turns with the gear
+  float cs = cos(ph), sn = sin(ph);
+  vec2 lq = vec2(cs * q.x + sn * q.y, -sn * q.x + cs * q.y);
+  float rn = noise(lq * 10.0 + c * 17.0) * 0.65 + noise(lq * 23.0 - c * 5.0) * 0.35;
+  float rust = smoothstep(0.42, 0.78, rn) * 0.75 * u_broken;
+  vec3 base = mix(u_gear, vec3(0.4, 0.19, 0.08), rust);
+  // (the rings only on the flat face: on the bevel they would stripe the teeth)
+  float face = smoothstep(0.6, 1.0, hgt);
+  vec3 col = base * (0.24 + 0.9 * dif) + base * sheen * (0.28 + 0.08 * rings * face) * (1.0 - rust)
+    + vec3(1.0) * spec * 0.75 * (1.0 - rust) + rings * face * 0.015;
+  // fixed: the glow lights the edges and teeth
+  float pulse = 0.8 + 0.2 * sin(u_t * TAU / 2.0);
+  col += u_glow * u_fixed * ((1.0 - hgt) * 0.85 * pulse + 0.07);
+  // jammed: hot where the teeth grind
+  float hot = exp(-length(p - u_mesh.xy) * 14.0) + exp(-length(p - u_mesh.zw) * 14.0);
+  col += mix(vec3(1.0, 0.25, 0.04), u_spark, 0.5) * hot * u_heat * 1.6;
+  return vec4(min(col, vec3(1.0)) * cov, cov);
+}
+float shadowOf(vec2 p, vec2 c, float r, float z, float ph) {
+  vec2 q = p - c;
+  if (length(q) > r + 0.13) return 0.0;
+  return 1.0 - smoothstep(-0.03, 0.05, gear(q, r, z, ph));
+}
+void main() {
+  vec2 p = v_p;
+  vec2 o = p - vec2(0.03, -0.045);
+  float sh = max(max(shadowOf(o, u_ca, ${RA.toFixed(4)}, ${ZA}.0, u_ph.x), shadowOf(o, u_cb, ${RB.toFixed(4)}, ${ZB}.0, u_ph.y)), shadowOf(o, u_cc, ${RC.toFixed(4)}, ${ZC}.0, u_ph.z));
+  vec4 col = vec4(0.0, 0.0, 0.0, sh * 0.5);
+  vec4 c = shade(p, u_cc, ${RC.toFixed(4)}, ${ZC}.0, u_ph.z); col = c + col * (1.0 - c.a);
+  c = shade(p, u_cb, ${RB.toFixed(4)}, ${ZB}.0, u_ph.y); col = c + col * (1.0 - c.a);
+  c = shade(p, u_ca, ${RA.toFixed(4)}, ${ZA}.0, u_ph.x); col = c + col * (1.0 - c.a);
+  gl_FragColor = col;
+}`
+
 /* ---------- the engine ---------- */
 
 interface Prog { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null>; a: Record<string, number> }
@@ -274,7 +457,7 @@ interface Prog { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null>
 let canvas: HTMLCanvasElement | null = null
 let gl: WebGLRenderingContext | null = null
 let failed = false
-let part: Prog, field: Prog
+let part: Prog, field: Prog, gearP: Prog | null = null
 let seeds: WebGLBuffer, corners: WebGLBuffer, quad: WebGLBuffer
 
 function program(g: WebGLRenderingContext, vs: string, fs: string): Prog {
@@ -340,8 +523,44 @@ function outline(l: FrameLayer, R: number): [number, number, number] {
   return [hx, hy, round]
 }
 
+let gearFailed = false
+
+/**
+ * The three gears, in front of the icon. Rendered on their own into a corner of the GL canvas sized to how
+ * big they show on screen (128–512 px: crisp on a big icon, cheap on a small one), then copied over.
+ */
+function drawGears(ctx: CanvasRenderingContext2D, l: FrameLayer, x: number, y: number, R: number, fx: GenFx, gs: GearState, broken: number, fixed: number, t: number) {
+  const g = gl!
+  if (!gearP) {
+    if (gearFailed) return
+    try { gearP = program(g, GEAR_VS, GEAR_FS) } catch (e) { console.warn('[lyro] gear shader', e); gearFailed = true; return }
+  }
+  const m = ctx.getTransform()
+  const side = GVIEW.half * 2 * R
+  const v = Math.min(PX, Math.max(128, Math.ceil(side * Math.hypot(m.a, m.b) / 64) * 64))
+  g.viewport(0, 0, v, v)
+  g.clearColor(0, 0, 0, 0)
+  g.clear(g.COLOR_BUFFER_BIT)
+  g.disable(g.BLEND)
+  const P = gearP, u = P.u
+  g.useProgram(P.p)
+  g.uniform3f(u.u_view, GVIEW.x, GVIEW.y, GVIEW.half)
+  g.uniform3f(u.u_ph, gs.a, gs.b, gs.c)
+  g.uniform2f(u.u_ca, GA[0], GA[1]); g.uniform2f(u.u_cb, GB[0], GB[1]); g.uniform2f(u.u_cc, GC[0], GC[1])
+  g.uniform4f(u.u_mesh, MESH_AB[0], MESH_AB[1], MESH_BC[0], MESH_BC[1])
+  g.uniform3f(u.u_gear, ...rgb(fx.gearC)); g.uniform3f(u.u_glow, ...rgb(fx.glowC)); g.uniform3f(u.u_spark, ...rgb(fx.sparkC))
+  g.uniform1f(u.u_px, GVIEW.half * 2 / v)
+  g.uniform1f(u.u_broken, broken); g.uniform1f(u.u_fixed, fixed); g.uniform1f(u.u_heat, gs.heat * broken * fx.sparks); g.uniform1f(u.u_t, t)
+  g.bindBuffer(g.ARRAY_BUFFER, quad)
+  g.enableVertexAttribArray(P.a.a_pos)
+  g.vertexAttribPointer(P.a.a_pos, 2, g.FLOAT, false, 0, 0)
+  g.drawArrays(g.TRIANGLE_STRIP, 0, 4)
+  const cx = x + l.w / 2, cy = y + l.h / 2
+  ctx.drawImage(canvas!, 0, PX - v, v, v, cx + (GVIEW.x - GVIEW.half) * R, cy - (GVIEW.y + GVIEW.half) * R, side, side)
+}
+
 /** Draw one pass (behind the icon or in front of it) of this icon's effects onto ctx. */
-function drawPass(ctx: CanvasRenderingContext2D, l: FrameLayer, x: number, y: number, fx: GenFx, st: { fixed: boolean; age: number }, clock: number, pass: 0 | 1) {
+function drawPass(ctx: CanvasRenderingContext2D, l: FrameLayer, x: number, y: number, fx: GenFx, st: { fixed: boolean; age: number }, gs: GearState | null, clock: number, pass: 0 | 1) {
   const g = init()
   if (!g || !canvas) return
   const R = Math.max(l.w, l.h) / 2
@@ -351,12 +570,15 @@ function drawPass(ctx: CanvasRenderingContext2D, l: FrameLayer, x: number, y: nu
   // the smoke thins away over a second once fixed (and the glow fades in)
   const broken = st.fixed ? Math.max(0, 1 - st.age / 1.1) : 1
   const fixed = st.fixed ? Math.min(1, st.age / 0.25 + (st.age > 50 ? 1 : 0)) : 0
+  // gears: in front of the icon, under the smoke and sparks
+  if (gs && pass === 1) drawGears(ctx, l, x, y, R, fx, gs, broken, fixed, t)
   if (broken <= 0 && fixed <= 0) return
   if (!st.fixed && fx.smoke <= 0 && fx.sparks <= 0 && pass === 1) return
   const [hx, hy, round] = outline(l, R)
   g.viewport(0, 0, PX, PX)
   g.clearColor(0, 0, 0, 0)
   g.clear(g.COLOR_BUFFER_BIT)
+  // (the gears leave the quad buffer bound and blending off)
   g.enable(g.BLEND)
   g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA)
   const set = (P: Prog) => {
@@ -366,6 +588,8 @@ function drawPass(ctx: CanvasRenderingContext2D, l: FrameLayer, x: number, y: nu
     g.uniform1f(u.u_broken, broken); g.uniform1f(u.u_fixed, fixed); g.uniform1f(u.u_age, Math.min(st.age, 1e3))
     g.uniform1f(u.u_pass, pass); g.uniform1f(u.u_smoke, fx.smoke); g.uniform1f(u.u_sparks, fx.sparks)
     g.uniform2f(u.u_box, hx, hy); g.uniform1f(u.u_round, round)
+    g.uniform1f(u.u_gears, gs ? 1 : 0)
+    if (gs) g.uniform4f(u.u_mesh, MESH_AB[0], MESH_AB[1], MESH_BC[0], MESH_BC[1])
     if (u.u_glow) g.uniform3f(u.u_glow, ...rgb(fx.glowC))
     if (u.u_spark) g.uniform3f(u.u_spark, ...rgb(fx.sparkC))
   }
@@ -388,12 +612,32 @@ function drawPass(ctx: CanvasRenderingContext2D, l: FrameLayer, x: number, y: nu
 }
 
 /** Per frame: the repair effects of each generator icon in the doc (null when there are none). */
-export function genFxFrame(doc: Doc, instant: boolean) {
+export function genFxFrame(doc: Doc, instant: boolean, clock = 0) {
   const texts = fxTexts(doc)
   if (!texts) return null
-  const out = new Map<string, { fx: GenFx; st: { fixed: boolean; age: number } }>()
-  for (const [link, t] of texts) out.set(link, { fx: t.genFx!, st: stateOf(link, isFixed(t, t.genFx!), instant) })
+  const out = new Map<string, { fx: GenFx; st: { fixed: boolean; age: number }; gs: GearState | null }>()
+  for (const [link, t] of texts) {
+    const fx = t.genFx!
+    const st = stateOf(link, isFixed(t, fx), instant)
+    out.set(link, { fx, st, gs: fx.style === 'gears' ? gearState(link, progressOf(t, fx), st.fixed, instant, clock) : null })
+  }
   return out
+}
+
+/** how far the count has come from its start towards the target, 0..1 */
+export function progressOf(t: TextLayer, fx: GenFx) {
+  const start = t.countFrom ?? 5
+  const m = t.text.match(LAST_NUMBER)
+  const n = m ? Number(m[1]) : start
+  const total = Math.abs(start - fx.fixAt)
+  if (!total) return 1
+  return Math.max(0, Math.min(1, (start > fx.fixAt ? start - n : n - start) / total))
+}
+
+/** for the inspector: 'jammed', 'starting' (creeping round) or 'running' */
+export function gearPhase(t: TextLayer, fx: GenFx) {
+  const d = driveOf(progressOf(t, fx), isFixed(t, fx))
+  return d >= 1 ? 'running' : d > 0 ? 'starting' : 'jammed'
 }
 
 /** Draw the effects of icon `l` (a generator's frame), behind it (pass 0) or in front of it (pass 1). */
@@ -401,5 +645,5 @@ export function drawGenFx(ctx: CanvasRenderingContext2D, l: Layer, W: number, H:
   if (!frame || l.kind !== 'frame' || !l.link) return
   const g = frame.get(l.link)
   if (!g) return
-  drawPass(ctx, l, layerX(l, W), layerY(l, H), g.fx, g.st, clock, pass)
+  drawPass(ctx, l, layerX(l, W), layerY(l, H), g.fx, g.st, g.gs, clock, pass)
 }
