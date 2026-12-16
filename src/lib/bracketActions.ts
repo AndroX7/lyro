@@ -3,7 +3,8 @@ import type { BracketDesign, BracketLayer, BracketOrient, BracketResult, MatchIn
 import { DEFAULT_STYLE, ESPORTS_STYLE, EMPTY_INFO, MAX_PLAYERS, resolve, setResult } from './bracket'
 import { bracketHeightFor } from './bracketDraw'
 import { newBracketLayer, uid } from './layers'
-import { pickFile } from './files'
+import { PLAIN_IMAGE_TYPES, pickFile, toPng } from './files'
+import { VIDEO_TYPES, sniffType } from './background'
 import { loadAsset } from './media'
 
 /**
@@ -30,7 +31,7 @@ export interface NewBracket {
 
 /** the colours that go with a design (fonts kept) */
 const designStyle = (l: Pick<BracketLayer, 'style'>, design: BracketDesign) =>
-  design === 'esports' ? { ...l.style, ...ESPORTS_STYLE } : { ...l.style, card: DEFAULT_STYLE.card, text: DEFAULT_STYLE.text, muted: DEFAULT_STYLE.muted, accent: DEFAULT_STYLE.accent, line: DEFAULT_STYLE.line }
+  design === 'esports' ? { ...l.style, ...ESPORTS_STYLE } : { ...l.style, card: DEFAULT_STYLE.card, text: DEFAULT_STYLE.text, muted: DEFAULT_STYLE.muted, accent: DEFAULT_STYLE.accent, line: DEFAULT_STYLE.line, lose: DEFAULT_STYLE.lose }
 
 /** as wide as it may be (`maxW`), but no taller than the canvas allows */
 function fitted(l: BracketLayer, maxW: number, maxH: number): BracketLayer {
@@ -131,11 +132,22 @@ export function setMatchInfo(id: string, matchId: string, patch: Partial<MatchIn
 }
 
 /** Import (or replace) a team's logo: any picture, GIF or video. */
+/** the longest side a converted logo gets (logos show small; enough for a big esports card) */
+const LOGO_PX = 512
+
+/** A logo the live storage and OBS can take: SVG, AVIF, BMP… become a PNG; common formats pass through. */
+async function logoFile(f: File): Promise<{ blob: Blob; name: string }> {
+  const type = sniffType(f, f.name)
+  if (PLAIN_IMAGE_TYPES.includes(type) || VIDEO_TYPES.includes(type)) return { blob: f, name: f.name }
+  return toPng(f, type, f.name, LOGO_PX)
+}
+
 export async function pickTeamLogo(id: string, team: string) {
-  const f = await pickFile('image/png,image/jpeg,image/webp,image/gif,image/svg+xml,video/mp4,video/webm,.png,.jpg,.jpeg,.webp,.gif,.svg,.webm,.mp4')
+  const f = await pickFile('image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,image/bmp,video/mp4,video/webm,.png,.jpg,.jpeg,.webp,.gif,.svg,.avif,.bmp,.webm,.mp4')
   if (!f) return
   try {
-    const asset = await loadAsset(f, f.name, uid('A'))
+    const { blob, name } = await logoFile(f)
+    const asset = await loadAsset(blob, name, uid('A'))
     const l = current(id)
     if (!l) return
     useStore.getState().addAsset(asset)

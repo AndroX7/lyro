@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { currentSlides, useStore } from '../store'
 import { VIDEO_TYPES, sniffType } from './background'
-import { slug } from './files'
+import { PLAIN_IMAGE_TYPES, slug, toPng } from './files'
 import { docAssetIds, layerFonts } from './layers'
 import { userId } from './live'
 import type { DeckScene, SceneFile, SlideScene, Take } from './scene'
@@ -91,6 +91,16 @@ async function putMedia(uid: string, blob: Blob, name: string, type: string): Pr
   const known = mediaFiles.get(blob)
   if (known) return known
   let file: SceneFile | null = null
+  // pictures in a format the storage refuses (SVG, AVIF, BMP… from projects made before logos were converted): as PNG
+  if (type.startsWith('image/') && !PLAIN_IMAGE_TYPES.includes(type)) {
+    const sha = await sha256(await readBytes(blob, name))
+    const png = name.replace(/\.[^.]*$/, '') + '.png'
+    const path = `${uid}/blobs/${sha}.obs.png`
+    await upload(path, async () => (await toPng(blob, type, name, 1024)).blob, png, 'image/png')
+    file = { name: png, path }
+    mediaFiles.set(blob, file)
+    return file
+  }
   // video tools load only when a project has a video
   const meta = VIDEO_TYPES.includes(type) ? await (await import('./stinger')).stingerMeta(blob) : null
   if (meta?.codec === 'hevc' && meta.decodable) {
@@ -121,6 +131,15 @@ async function putMedia(uid: string, blob: Blob, name: string, type: string): Pr
 
 /* ---------- publishing ---------- */
 
+/** files left out of the live scene, told once each */
+const toldSkipped = new Set<string>()
+function skippedFile(name: string, e: unknown) {
+  console.warn(`[lyro] "${name}" was left out of the live scene`, e)
+  if (toldSkipped.has(name)) return
+  toldSkipped.add(name)
+  useStore.getState().showToast(`"${name}" could not be sent to OBS (${e instanceof Error ? e.message : 'upload failed'}); everything else is live.`)
+}
+
 let lastSent = ''
 /** set by replayLive(); the OBS page restarts the on-air slide's animations when this changes */
 let replay: number | undefined
@@ -138,7 +157,13 @@ async function publishScene() {
     const { doc, bg } = x
     const sceneAssets: Record<string, SceneFile> = {}
     for (const a of docAssetIds(doc).map(id => assets[id])) {
-      if (a && !sceneAssets[a.id]) sceneAssets[a.id] = await putMedia(uid, a.blob, a.name, a.blob.type || sniffType(a.blob, a.name))
+      if (!a || sceneAssets[a.id]) continue
+      // one file the storage refuses leaves just that picture out of OBS, not the whole update
+      try {
+        sceneAssets[a.id] = await putMedia(uid, a.blob, a.name, a.blob.type || sniffType(a.blob, a.name))
+      } catch (e) {
+        skippedFile(a.name, e)
+      }
     }
     const families = new Set(doc.layers.flatMap(layerFonts))
     const sceneFonts: SlideScene['fonts'] = []

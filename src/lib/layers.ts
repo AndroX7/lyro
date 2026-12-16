@@ -327,6 +327,10 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
         nameFont: str(st.nameFont, DEFAULT_STYLE.nameFont), win: color(st.win, DEFAULT_STYLE.win),
         cardFill: oneOf<BracketFill>(st.cardFill, ['solid', 'gradient'], DEFAULT_STYLE.cardFill), card2: color(st.card2, DEFAULT_STYLE.card2),
         cardAngle: num(st.cardAngle, DEFAULT_STYLE.cardAngle, 0, 360),
+        // older brackets: the losers' names were the names' colour, dimmed
+        lose: color(st.lose, color(st.text, DEFAULT_STYLE.text)),
+        outlineW: num(st.outlineW, DEFAULT_STYLE.outlineW, 0, 12), outlineC: color(st.outlineC, DEFAULT_STYLE.outlineC), winOutlineC: color(st.winOutlineC, DEFAULT_STYLE.winOutlineC),
+        lineW: num(st.lineW, DEFAULT_STYLE.lineW, 0.5, 16), pathW: num(st.pathW, DEFAULT_STYLE.pathW, 0.5, 20),
       },
       sx: num(r.sx, d.sx, 1, 6), sy: num(r.sy, d.sy, 1, 6), loop: bool(r.loop, d.loop), loopHold: num(r.loopHold, d.loopHold, 0, 15),
       design: oneOf<BracketDesign>(r.design, ['classic', 'esports'], d.design),

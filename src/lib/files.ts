@@ -43,3 +43,25 @@ export function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality = 
     canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Could not encode the image.'))), type, quality),
   )
 }
+
+/** image formats browsers, OBS and the live storage all take as they are */
+export const PLAIN_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+
+/**
+ * Draw a picture in another format (SVG, AVIF, BMP…) once into a PNG, its longest side `maxSide` px at most
+ * (an SVG with no size of its own gets exactly that). `name` gets the .png extension.
+ */
+export async function toPng(blob: Blob, type: string, name: string, maxSide: number): Promise<{ blob: Blob; name: string }> {
+  const { img, url } = await loadImage(new Blob([await blob.arrayBuffer()], { type }))
+  try {
+    const w0 = img.naturalWidth || maxSide, h0 = img.naturalHeight || maxSide
+    const k = type === 'image/svg+xml' ? maxSide / Math.max(w0, h0) : Math.min(1, maxSide / Math.max(w0, h0))
+    const c = document.createElement('canvas')
+    c.width = Math.max(1, Math.round(w0 * k))
+    c.height = Math.max(1, Math.round(h0 * k))
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+    return { blob: await canvasToBlob(c, 'image/png'), name: name.replace(/\.[^.]*$/, '') + '.png' }
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}

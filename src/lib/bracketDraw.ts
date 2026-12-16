@@ -416,6 +416,21 @@ const putSprite = (ctx: CanvasRenderingContext2D, sp: Sprite | null, x: number, 
   ctx.globalAlpha = a
 }
 
+/** a team name's outline (under its fill), when the style has one */
+function outlineText(ctx: CanvasRenderingContext2D, st: BracketLayer['style'], text: string, x: number, y: number, won: boolean, alpha = 1) {
+  const w = st.outlineW ?? 0
+  if (w <= 0 || !text) return
+  ctx.save()
+  ctx.globalAlpha *= alpha
+  ctx.lineJoin = 'round'
+  ctx.miterLimit = 2
+  // twice as wide: the fill drawn over it covers the inner half
+  ctx.lineWidth = w * 2
+  ctx.strokeStyle = won ? st.winOutlineC : st.outlineC
+  ctx.strokeText(text, x, y)
+  ctx.restore()
+}
+
 /** the glow behind a text at (x, y), with the context's current font and alignment (baseline: middle) */
 function glowText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color: string, blur: number, alpha: number) {
   if (!text || alpha <= 0.01) return
@@ -520,20 +535,21 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
     const pts = linkPath(lay, link, wr)
     const u = !decided ? 0 : age < TRAVEL ? easeInOut(age / TRAVEL) : 1
     // the plain line (all of it until the winner has travelled it)
-    if (u < 1) stroke(ctx, pts, neutral, esports ? 2 : 2, radius)
+    const lw = st.lineW ?? 2, pw = st.pathW ?? 2.6
+    if (u < 1) stroke(ctx, pts, neutral, lw, radius)
     if (decided) {
       // the winner's way, lit, growing behind the travelling token
       // its glow: wide, faint strokes under it (no per-frame blur)
       const lit = pathUpTo(pts, u)
-      stroke(ctx, lit, rgba(glowC, 0.12), 10, radius)
-      stroke(ctx, lit, rgba(glowC, 0.22), 6, radius)
-      stroke(ctx, lit, glowC, 2.6, radius)
+      stroke(ctx, lit, rgba(glowC, 0.12), pw + 7.4, radius)
+      stroke(ctx, lit, rgba(glowC, 0.22), pw + 3.4, radius)
+      stroke(ctx, lit, glowC, pw, radius)
       if (u < 1) tokens.push({ link, pts, u })
       // the loser's way stops short, dimmed
       if (!lay.vertical) {
         const [x0] = pts[0], mid = pts[1][0]
         const y = rowMid(lay, link.from, wr === 0 ? 1 : 0)
-        stroke(ctx, [[x0, y], [x0 + (mid - x0) * 0.55, y]], rgba(st.line, 0.18 * clamp01(age / DIM)), 2, 0)
+        stroke(ctx, [[x0, y], [x0 + (mid - x0) * 0.55, y]], rgba(st.line, 0.18 * clamp01(age / DIM)), lw, 0)
       }
     }
   }
@@ -752,11 +768,12 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     // name
     const known = typeof p === 'number' || p === 'bye'
     ctx.font = known ? f(13.5, won ? 800 : 600) : f(12, 500)
-    ctx.fillStyle = !known || p === 'bye' ? rgba(st.muted, 0.8) : lost ? rgba(st.text, 0.9 * fade) : st.text
+    ctx.fillStyle = !known || p === 'bye' ? rgba(st.muted, 0.8) : lost ? rgba(st.lose, 0.9 * fade) : st.text
     const label = known ? name(l, p) : fromText(c, slot, lay.nums)
     const crown = won && p === crowned
     const shownName = fit(ctx, label, x + CW - 36 - nx - (crown ? 18 : 0))
     if (won) glowText(ctx, shownName, nx, cy + 0.5, 13.5, rgba(st.accent, 0.7), 6, glow)
+    if (typeof p === 'number') outlineText(ctx, st, shownName, nx, cy + 0.5, won, lost ? 0.9 * fade : 1)
     ctx.fillText(shownName, nx, cy + 0.5)
     // the champion's crown, in the deciding final
     if (crown) drawCrown(ctx, nx + ctx.measureText(shownName).width + 12, cy, st.accent)
@@ -775,7 +792,7 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     if (!pending && (score != null || m.winner !== null)) {
       ctx.font = f(13.5, 800)
       ctx.textAlign = 'center'
-      ctx.fillStyle = won ? '#ffffff' : lost ? rgba(st.text, 0.9 * fade) : st.text
+      ctx.fillStyle = won ? '#ffffff' : lost ? rgba(st.lose, 0.9 * fade) : st.text
       ctx.fillText(score != null ? String(score) : won ? 'W' : '–', x + CW - 18, cy + 0.5)
       ctx.textAlign = 'left'
     }
@@ -881,7 +898,7 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     if (known) {
       ctx.globalAlpha *= reveal
       ctx.font = f(Math.round(H * 0.68), 400, st.nameFont)
-      ctx.fillStyle = p === 'bye' ? rgba(st.muted, 0.8) : won ? st.win : lost ? rgba(st.text, fade) : st.text
+      ctx.fillStyle = p === 'bye' ? rgba(st.muted, 0.8) : won ? st.win : lost ? rgba(st.lose, fade) : st.text
     } else {
       ctx.font = f(14, 600)
       ctx.fillStyle = rgba(st.muted, 0.9)
@@ -889,6 +906,7 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     const text = known ? name(l, p).toUpperCase() : fromText(c, slot, lay.nums)
     const shownName = fit(ctx, text, mx.nameW - 24 - (crown ? 20 : 0))
     if (won && known) glowText(ctx, shownName, nx + 12, ry + H / 2 + 2, Math.round(H * 0.68), rgba(st.win, 0.85), 12, glow)
+    if (typeof p === 'number') outlineText(ctx, st, shownName, nx + 12, ry + H / 2 + 2, won, lost ? fade : 1)
     ctx.fillText(shownName, nx + 12, ry + H / 2 + (known ? 2 : 0))
     if (crown) drawCrown(ctx, nx + 12 + ctx.measureText(shownName).width + 14, ry + H / 2, st.win)
     ctx.restore()
@@ -905,7 +923,7 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     if (!pending && (score != null || m.winner !== null)) {
       ctx.save()
       ctx.font = f(Math.round(H * 0.72), 400, st.nameFont)
-      ctx.fillStyle = lost ? rgba(st.text, fade) : st.text
+      ctx.fillStyle = lost ? rgba(st.lose, fade) : st.text
       ctx.textAlign = 'center'
       const sc = score != null ? String(score) : won ? 'W' : '–'
       if (won) glowText(ctx, sc, sx + mx.scoreW / 2, ry + H / 2 + 2, Math.round(H * 0.72), rgba(st.win, 0.6), 8, glow)

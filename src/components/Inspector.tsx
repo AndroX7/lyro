@@ -1027,7 +1027,7 @@ function RunningTextSection({ l }: { l: TextLayer }) {
   )
 }
 
-const BRACKET_THEMES: { name: string; style: Omit<BracketStyle, 'font' | 'nameFont' | 'win' | 'cardFill' | 'card2' | 'cardAngle'> }[] = [
+const BRACKET_THEMES: { name: string; style: Omit<BracketStyle, 'font' | 'nameFont' | 'win' | 'lose' | 'cardFill' | 'card2' | 'cardAngle' | 'outlineW' | 'outlineC' | 'winOutlineC' | 'lineW' | 'pathW'> }[] = [
   { name: 'Dark', style: { card: DEFAULT_STYLE.card, text: DEFAULT_STYLE.text, muted: DEFAULT_STYLE.muted, accent: DEFAULT_STYLE.accent, line: DEFAULT_STYLE.line } },
   { name: 'Light', style: { card: '#ffffff', text: '#1d2230', muted: '#8a93a3', accent: '#2f6bff', line: '#c9d0dc' } },
   { name: 'Blood', style: { card: '#140c0d', text: '#f4e9e9', muted: '#8f6f72', accent: '#c4121f', line: '#4a2226' } },
@@ -1042,7 +1042,7 @@ const CARD_GRADIENTS: [string, string, string][] = [
 /** gradient directions: degrees, arrow */
 const CARD_ANGLES: [number, string, string][] = [[0, '→', 'Left to right'], [90, '↓', 'Top to bottom'], [45, '↘', 'Diagonal down'], [315, '↗', 'Diagonal up']]
 
-const STYLE_SWATCHES: [keyof Omit<BracketStyle, 'font' | 'nameFont' | 'win' | 'cardFill' | 'card2' | 'cardAngle'>, string][] = [['card', 'Card'], ['text', 'Names'], ['muted', 'Seeds & titles'], ['accent', 'Accent'], ['line', 'Lines']]
+const STYLE_SWATCHES: [keyof Omit<BracketStyle, 'font' | 'nameFont' | 'win' | 'lose' | 'cardFill' | 'card2' | 'cardAngle' | 'outlineW' | 'outlineC' | 'winOutlineC' | 'lineW' | 'pathW'>, string][] = [['card', 'Card'], ['text', 'Names'], ['muted', 'Seeds & titles'], ['accent', 'Accent'], ['line', 'Lines']]
 
 /** a team's logo: thumbnail, upload / replace, remove */
 function TeamLogoRow({ l, team }: { l: BracketLayer; team: string }) {
@@ -1259,7 +1259,7 @@ function BracketInspector({ l }: { l: BracketLayer }) {
             <option value="__upload">Upload font…</option>
           </select>
         </div>
-        {l.design === 'esports' && <div className="field grid2">
+        {l.design === 'esports' && <div className="field">
           <div>
             <div className="lbl">Team name font</div>
             <select className="sel-in" value={l.style.nameFont} aria-label="Team name font" onChange={e => {
@@ -1271,10 +1271,29 @@ function BracketInspector({ l }: { l: BracketLayer }) {
               <option value="__upload">Upload font…</option>
             </select>
           </div>
-          <div><div className="lbl">Winner's name</div><Swatch label="Winner's name" value={l.style.win} onChange={v => setStyle({ win: v })} /></div>
         </div>}
         <div className="bk-swatches">
           {STYLE_SWATCHES.map(([key, label]) => <div key={key}><div className="lbl">{label}</div><Swatch label={label} value={l.style[key]} onChange={v => setStyle({ [key]: v })} /></div>)}
+        </div>
+        <div className="field grid2 bk-names">
+          {l.design !== 'esports' && <div><div className="lbl">Winner's name</div><div className="help sub bk-note">Names colour, on the accent row</div></div>}
+          {l.design === 'esports' && <div><div className="lbl">Winner's name</div><Swatch label="Winner's name colour" value={l.style.win} onChange={v => setStyle({ win: v })} /></div>}
+          <div><div className="lbl">Loser's name</div><Swatch label="Loser's name colour" value={l.style.lose} onChange={v => setStyle({ lose: v })} /></div>
+        </div>
+        <div className="field">
+          <div className="lbl">Name outline <span className="dim">team names in the cards</span></div>
+          <div className="range-row">
+            <input type="range" min={0} max={12} step={0.5} value={l.style.outlineW} aria-label="Name outline width" onChange={e => setStyle({ outlineW: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} />
+            <input className="in" type="number" min={0} max={12} step={0.5} value={l.style.outlineW} aria-label="Name outline width value" onChange={e => setStyle({ outlineW: clamp(Number(e.target.value) || 0, 0, 12) })} onBlur={commit} />
+          </div>
+          {l.style.outlineW > 0 && <div className="grid2 subfx">
+            <div><div className="lbl">Outline</div><Swatch label="Name outline colour" value={l.style.outlineC} onChange={v => setStyle({ outlineC: v })} /></div>
+            <div><div className="lbl">Winner's outline</div><Swatch label="Winner's name outline colour" value={l.style.winOutlineC} onChange={v => setStyle({ winOutlineC: v })} /></div>
+          </div>}
+        </div>
+        <div className="field grid2">
+          <div><div className="lbl" title="Thickness of the bracket lines">Line thickness</div><NumIn k="W" label="Line thickness" min={0.5} max={16} value={l.style.lineW} onChange={v => v != null && setStyle({ lineW: clamp(v, 0.5, 16) })} /></div>
+          <div><div className="lbl" title="Thickness of the lit path a winner takes to the next match">Winner's path thickness</div><NumIn k="W" label="Winner's path thickness" min={0.5} max={20} value={l.style.pathW} onChange={v => v != null && setStyle({ pathW: clamp(v, 0.5, 20) })} /></div>
         </div>
         <div className="field bk-fill">
           <div className="lbl">Card fill</div>

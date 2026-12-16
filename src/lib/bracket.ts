@@ -22,11 +22,12 @@ export const MAX_PLAYERS = 128
 export const DEFAULT_STYLE: BracketStyle = {
   font: 'Inter', card: '#1b1f27', text: '#f2f4f8', muted: '#7d8696', accent: '#ff5a36', line: '#3a414e', nameFont: 'Bebas Neue', win: '#9be8b0',
   cardFill: 'solid', card2: '#3a2350', cardAngle: 90,
+  lose: '#f2f4f8', outlineW: 0, outlineC: '#000000', winOutlineC: '#000000', lineW: 2, pathW: 2.6,
 }
 
 /** the esports look of the sample: dark panels, mint winners, condensed names */
-export const ESPORTS_STYLE: Omit<BracketStyle, 'font' | 'nameFont' | 'cardFill' | 'card2' | 'cardAngle'> = {
-  card: '#15181d', text: '#f4f6f8', muted: '#6c727c', accent: '#9be8b0', line: '#c9ced6', win: '#9be8b0',
+export const ESPORTS_STYLE: Omit<BracketStyle, 'font' | 'nameFont' | 'cardFill' | 'card2' | 'cardAngle' | 'outlineW' | 'outlineC' | 'winOutlineC' | 'lineW' | 'pathW'> = {
+  card: '#15181d', text: '#f4f6f8', muted: '#6c727c', accent: '#9be8b0', line: '#c9ced6', win: '#9be8b0', lose: '#f4f6f8',
 }
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']

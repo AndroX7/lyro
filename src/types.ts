@@ -258,6 +258,15 @@ export interface BracketStyle {
   card2: string
   /** gradient direction in degrees (0 = left → right, 90 = top → bottom) */
   cardAngle: number
+  /** the losers' names (and scores), dimmed as they lose */
+  lose: string
+  /** team names' outline: width in design px (0 = none), colour, and the winner's outline colour */
+  outlineW: number
+  outlineC: string
+  winOutlineC: string
+  /** connector lines' thickness, and the winner's lit path's */
+  lineW: number
+  pathW: number
 }
 
 export type BracketFill = 'solid' | 'gradient'
