@@ -545,11 +545,12 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
       stroke(ctx, lit, rgba(glowC, 0.22), pw + 3.4, radius)
       stroke(ctx, lit, glowC, pw, radius)
       if (u < 1) tokens.push({ link, pts, u })
-      // the loser's way stops short, dimmed
-      if (!lay.vertical) {
+      // the loser's way: a stub out of its row that dims away as the result comes in (none left after)
+      const gone = clamp01(age / DIM)
+      if (!lay.vertical && gone < 1) {
         const [x0] = pts[0], mid = pts[1][0]
         const y = rowMid(lay, link.from, wr === 0 ? 1 : 0)
-        stroke(ctx, [[x0, y], [x0 + (mid - x0) * 0.55, y]], rgba(st.line, 0.18 * clamp01(age / DIM)), lw, 0)
+        stroke(ctx, [[x0, y], [x0 + (mid - x0) * 0.55, y]], rgba(st.line, (esports ? 0.45 : 1) * (1 - gone)), lw, 0)
       }
     }
   }
