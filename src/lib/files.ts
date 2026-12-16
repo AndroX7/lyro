@@ -14,13 +14,37 @@ export function downloadBlob(blob: Blob, fileName: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
+/** the file input of the picker that is open (kept referenced, see pickFile) */
+let openPicker: HTMLInputElement | null = null
+
+/**
+ * Open the system file picker. The input is put in the page (hidden) and kept referenced until a file is
+ * picked: Safari garbage-collects a detached input while its dialog is open, and then the chosen file
+ * never arrives (the picker closed and nothing happened).
+ */
 export function pickFile(accept: string): Promise<File | null> {
   return new Promise(resolve => {
+    openPicker?.remove()
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = accept
-    input.onchange = () => resolve(input.files?.[0] ?? null)
-    input.oncancel = () => resolve(null)
+    input.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0'
+    input.tabIndex = -1
+    input.setAttribute('aria-hidden', 'true')
+    openPicker = input
+    let done = false
+    const finish = (f: File | null) => {
+      if (done) return
+      done = true
+      resolve(f)
+      // removed a moment later: Safari reads the file list after the event
+      setTimeout(() => { input.remove(); if (openPicker === input) openPicker = null }, 1000)
+    }
+    // Safari fires 'input' in some versions, 'change' in others
+    input.addEventListener('change', () => finish(input.files?.[0] ?? null))
+    input.addEventListener('input', () => finish(input.files?.[0] ?? null))
+    input.addEventListener('cancel', () => finish(null))
+    document.body.appendChild(input)
     input.click()
   })
 }
