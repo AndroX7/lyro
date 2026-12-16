@@ -5,11 +5,11 @@ import { MOD, useOnScreen } from './kit'
 /* ---------------- Interface tour ---------------- */
 
 const SPOTS: { id: string; n: number; title: string; body: ReactNode }[] = [
-  { id: 'top', n: 1, title: 'Top bar', body: <>Project name, undo/redo, <b>Reset</b>, the <b>File</b> menu (open, save, import overlay, start blank canvas, log out), <b>Go live</b> and <b>View result</b>.</> },
-  { id: 'left', n: 2, title: 'Left panel', body: <>Three tabs: <b>Replace</b> (quickly edit every text value), <b>Layers</b> (order, hide, group, rename) and <b>Templates</b> (save &amp; reuse). The buttons below add text, boxes, images and frames.</> },
-  { id: 'tools', n: 3, title: 'Toolbar', body: <>Select <Kbd>V</Kbd> and Text <Kbd>T</Kbd> tools, zoom and fit, the transparency grid and <b>▶ Animations</b> to preview every animation.</> },
+  { id: 'top', n: 1, title: 'Top bar', body: <>Project name, undo/redo, the <b>File</b> menu (open, save, new / reset project, import or replace the overlay, start a blank canvas, log out), <b>Docs</b>, <b>Go live</b> and <b>View result</b>.</> },
+  { id: 'left', n: 2, title: 'Left panel', body: <>What is in your project, in three tabs: <b>Replace</b> (quickly edit every text value and swap pictures), <b>Layers</b> (order, hide, group, rename) and <b>Templates</b> (save &amp; reuse).</> },
+  { id: 'tools', n: 3, title: 'Toolbar', body: <>Select <Kbd>V</Kbd> and Text <Kbd>T</Kbd> tools, the <b>+ Add</b> menu (text, image or video, frame, weather, shapes, generator, hook counter, bracket, table, live chat), zoom and fit, the transparency grid and <b>▶ Animations</b> to preview every animation.</> },
   { id: 'stage', n: 4, title: 'Canvas', body: <>Your overlay. Drag to move, pull a corner to resize, drop images to add them. Dropping on the right edge replaces the background instead.</> },
-  { id: 'insp', n: 5, title: 'Inspector', body: <>Settings of whatever is selected: position, typography, effects, frame, green screen, animation, or the group/template settings.</> },
+  { id: 'insp', n: 5, title: 'Inspector', body: <>Settings of whatever is selected, in tabs: the content first (text, media, players…), then <b>Style</b>, <b>Motion</b> and <b>Layout</b> (position, size, rotation). A dot on a tab means something is set there. Nothing selected: the canvas's <b>Scene</b> (background, weather) and <b>Tips &amp; keys</b>.</> },
   { id: 'live', n: 6, title: 'Go live', body: <>Turns on live mode and gives you the <b>Browser Source</b> URL for OBS. Every edit shows up in OBS within half a second.</> },
 ]
 
@@ -36,16 +36,16 @@ export function UiTour() {
         <div className="tz left" onClick={() => pick(1)}>
           <div className="tl-tabs"><b>Replace</b><span>Layers</span><span>Templates</span></div>
           {[70, 50, 62].map((w, i) => <div key={i} className="tl-card"><i /><span style={{ width: w + '%' }} /></div>)}
-          <div className="tl-foot"><span /><span /><span /><span /></div>
         </div>
         <div className="tz stage" onClick={() => pick(3)}>
-          <div className="tz tools" onClick={e => { e.stopPropagation(); pick(2) }}><i /><i /><b /><i /><i className="play" /></div>
+          <div className="tz tools" onClick={e => { e.stopPropagation(); pick(2) }}><i /><i /><b /><i className="play" /><b /><i /><i /></div>
           <div className="ts-board">
             <div className="ts-frame" /><div className="ts-text">LYRO LIVE</div><div className="ts-bar" />
           </div>
         </div>
         <div className="tz insp" onClick={() => pick(4)}>
-          {['Position', 'Typography', 'Fill & effects', 'Animation'].map(s => <div key={s} className="ti-sec"><b>{s}</b><span /><span /></div>)}
+          <div className="tl-tabs"><b>Text</b><span>Style</span><span>Motion</span><span>Layout</span></div>
+          {['Text', 'Typography'].map(s => <div key={s} className="ti-sec"><b>{s}</b><span /><span /></div>)}
         </div>
         {SPOTS.map((s, i) => <button key={s.id} className={'tour-pin p-' + s.id + (i === on ? ' on' : '')} onClick={() => pick(i)} aria-label={s.title}>{s.n}</button>)}
       </div>

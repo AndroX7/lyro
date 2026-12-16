@@ -74,7 +74,7 @@ export function SlideBar() {
             </optgroup>
           </select>
         </label>
-        <button className="btn" onClick={() => setTransitionsOpen(true)} title="Edit transitions, stingers and the default"><Icon.transition />Transitions…</button>
+        <button className="btn" onClick={() => setTransitionsOpen(true)} title="Edit transitions, stingers and the default"><Icon.transition /><span className="hide-md">Transitions…</span></button>
         <button className="btn primary take-btn" disabled={editing?.role !== 'slide' || (onAir === slideId)}
           onClick={() => take(slideId)} title="Put the slide you are editing on air (Ctrl+Enter)">
           <Icon.play />Take

@@ -1,4 +1,5 @@
 import { deckOf, emptyDoc, parkedSlide, selectedLayer, useStore } from '../store'
+import { setTab } from './inspectorTab'
 import { ensureFxAssets } from './gl3d'
 import type { Asset, CustomFont, Doc, ExportFormat, ResetMode } from '../types'
 import { groupHasAnimation, hasAnimations } from './anim'
@@ -470,6 +471,8 @@ export function openWeatherSettings() {
   if (!s.bg) return
   const had = !!s.doc.weather
   useStore.setState(st => ({ doc: { ...st.doc, weather: st.doc.weather ?? defaultWeather('winter') }, sel: [], editing: null, tool: 'select' }))
+  // the weather settings are in the canvas panel's Scene tab
+  setTab('canvas', 'scene')
   if (!had) { useStore.getState().commit(); toast('Winter is on. Pick another season or add mist in the Canvas panel on the right.') }
 }
 

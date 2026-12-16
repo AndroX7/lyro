@@ -4,15 +4,14 @@ import { Icon } from './icons'
 import { LiveButton } from './LiveButton'
 import { loginRequired, logout, useAuth, usernameOf } from '../lib/auth'
 import { setLive } from '../lib/liveScene'
-import { openWeatherSettings, pickAndAddImage, startBlank, pickAndImportBackground, pickAndOpenProject, saveProject } from '../lib/actions'
+import { startBlank, pickAndImportBackground, pickAndOpenProject, saveProject } from '../lib/actions'
 
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved on this device', error: 'Autosave failed' } as const
 
 export function TopBar() {
   const name = useStore(s => s.deckName)
   const hasBg = useStore(s => !!s.bg)
-  const hasWeather = useStore(s => !!s.doc.weather)
-  const size = useStore(s => `${s.doc.width} × ${s.doc.height}`)
+    const size = useStore(s => `${s.doc.width} × ${s.doc.height}`)
   const canUndo = useStore(s => s.past.length > 0 || s.doc !== s.committedDoc)
   const canRedo = useStore(s => s.future.length > 0)
   const save = useStore(s => s.save)
@@ -42,20 +41,19 @@ export function TopBar() {
       <div className="spacer" />
       <button className="btn icon ghost" disabled={!canUndo} onClick={undo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon.undo /></button>
       <button className="btn icon ghost" disabled={!canRedo} onClick={redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon.redo /></button>
-      <button className="btn ghost" disabled={!canReset} onClick={() => setResetOpen(true)} title="Reset the project"><Icon.reset />Reset</button>
       <div className="vsep hide-sm" />
       <div className="menu-wrap" ref={menuRef}>
         <button className="btn" onClick={() => setMenu(m => !m)} aria-expanded={menu} aria-haspopup="menu"><Icon.file />File<Icon.chevron /></button>
         {menu && (
           <div className="menu" role="menu">
-            <button role="menuitem" disabled={!canReset} onClick={run(() => setResetOpen(true))}><Icon.file />New / reset project…</button>
+            <div className="menu-label">Project</div>
             <button role="menuitem" onClick={run(pickAndOpenProject)}><Icon.folder />Open project…<span className="hint">Ctrl O</span></button>
             <button role="menuitem" onClick={run(saveProject)}><Icon.save />Save project<span className="hint">Ctrl S</span></button>
+            <button role="menuitem" disabled={!canReset} onClick={run(() => setResetOpen(true))}><Icon.reset />New / reset project…</button>
             <div className="menu-sep" />
+            <div className="menu-label">Canvas</div>
             <button role="menuitem" onClick={run(pickAndImportBackground)}><Icon.image />{hasBg ? 'Replace background…' : 'Import overlay image…'}</button>
             {!hasBg && <button role="menuitem" onClick={run(() => startBlank(1920, 1080))}><Icon.file />Start blank canvas<span className="hint">1920×1080</span></button>}
-            {hasBg && <button role="menuitem" onClick={run(pickAndAddImage)}><Icon.plus />Add image, GIF or video…<span className="hint">Ctrl V</span></button>}
-            {hasBg && <button role="menuitem" onClick={run(openWeatherSettings)}><span className="menu-ico" aria-hidden="true">🌦</span>{hasWeather ? 'Weather settings…' : 'Add weather (snow, leaves…)'}</button>}
             {loginRequired && user && <>
               <div className="menu-sep" />
               <div className="menu-user">Logged in as <b>{usernameOf(user)}</b></div>

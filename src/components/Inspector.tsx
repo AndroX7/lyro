@@ -18,6 +18,8 @@ import { FITS, centerQuad, detectScreens, newScreen, MAX_SCREENS } from '../lib/
 import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, replayGroup, resetImageSize, toggleMarked } from '../lib/actions'
 import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
+import { InspectorTabs, type InspectorTab } from './InspectorTabs'
+import { moving } from '../lib/inspectorTab'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import { assetLabel } from '../lib/media'
 import { DEFAULT_COUNT, HOOK_MAX, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, isHook, resetCounter, setCounterStart, setPlayerName, stepCounter, toRoman } from '../lib/generator'
@@ -436,9 +438,10 @@ function BulkAnimation({ layers, title, group }: { layers: Layer[]; title: strin
 function CanvasInfo() {
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
+  const weather = useStore(s => !!s.doc.weather)
   return (
-    <>
-      <div className="insp-head"><span className="title">Canvas</span></div>
+    <InspectorTabs kind="canvas" head={<div className="insp-head"><span className="title">Canvas</span><span className="rmeta">Nothing selected</span></div>} tabs={[
+      { id: 'scene', label: 'Scene', dot: !!weather, render: () => <>
       <div className="no-sel">
         <div className="kv"><span>Size</span><span className="mono">{bg ? `${doc.width} × ${doc.height}` : 'None'}</span></div>
         <div className="kv"><span>Layers</span><span className="mono">{doc.layers.length}</span></div>
@@ -447,6 +450,8 @@ function CanvasInfo() {
       <BackgroundKey />
       <WeatherSection />
       <ElimFxSection />
+      </> },
+      { id: 'help', label: 'Tips & keys', render: () => (
       <div className="no-sel">
         <div className="tip"><Icon.text /><div><b>No coordinates needed.</b> Pick the Text tool (<kbd>T</kbd>) and drag a box over the spot on your overlay. The box height sets the font size.</div></div>
         <div className="tip"><Icon.image /><div><b>Decorate the frame.</b> Drop a logo, sticker, GIF or video onto the canvas (or use <b>Add media</b>, or paste with <kbd>Ctrl V</kbd>). It becomes a layer you can drag and resize, with green-screen removal if you need it.</div></div>
@@ -467,12 +472,13 @@ function CanvasInfo() {
           <div>View result <kbd>Ctrl E</kbd></div>
         </div>
       </div>
-    </>
+      ) },
+    ]} />
   )
 }
 
 /** Shown on a layer that belongs to a group (e.g. an inserted template): jump to the parent or dissolve it. */
-function ParentBar({ group }: { group: string }) {
+export function ParentBar({ group }: { group: string }) {
   const name = useStore(s => s.doc.groups[group])
   const count = useStore(s => s.doc.layers.filter(l => l.group === group).length)
   const period = useStore(s => groupPeriod(s.doc, group))
@@ -543,7 +549,6 @@ function GeneratorSection({ link }: { link: string }) {
 export function InspectorHead({ l }: { l: Layer }) {
   const { removeLayers, duplicateLayers } = useStore.getState()
   return (
-    <>
     <div className="insp-head">
       <span className="dot" style={{ background: l.dot }} />
       <span className="title">{l.name}</span>
@@ -553,11 +558,19 @@ export function InspectorHead({ l }: { l: Layer }) {
       <button className="btn icon ghost" onClick={() => duplicateLayers([l.id])} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
       <button className="btn icon ghost danger" onClick={() => removeLayers([l.id])} title="Delete (Del)" aria-label="Delete"><Icon.trash /></button>
     </div>
-    {l.group && <ParentBar group={l.group} />}
-    {l.link && <GeneratorSection link={l.link} />}
-    {l.dead && !l.link && <ElimFxSection />}
-    </>
   )
+}
+
+/**
+ * A layer's inspector in tabs. A generator / hook counter part gets its Counter tab first, and a layer
+ * marked eliminated shows its eliminated effect on top of the first tab, where it is seen right away.
+ */
+export function LayerTabs({ l, tabs }: { l: Layer; tabs: (InspectorTab | false | null | undefined)[] }) {
+  const list = tabs.filter((t): t is InspectorTab => !!t)
+  const first = l.dead && !l.link ? { ...list[0], render: () => <><ElimFxSection />{list[0].render()}</> } : list[0]
+  const counter: InspectorTab | null = l.link ? { id: 'counter', label: 'Counter', render: () => <GeneratorSection link={l.link!} /> } : null
+  return <InspectorTabs kind={l.link ? 'counter' : l.kind} head={<InspectorHead l={l} />} bar={l.group ? <ParentBar group={l.group} /> : null}
+    tabs={[counter, first, ...list.slice(1)]} />
 }
 
 const usePatch = (id: string) => {
@@ -575,7 +588,7 @@ export function PositionSection({ l, children }: { l: Layer; children?: React.Re
   return (
     <div className="sec">
       <div className="sec-h">
-        <span className="eyebrow">Position<span className="opt">optional</span></span>
+        <span className="eyebrow">Position</span>
         {isAuto(l) ? <span className="pill auto">Auto</span> : <span className="pill manual">Placed</span>}
       </div>
       <div className="field grid2">
@@ -588,7 +601,7 @@ export function PositionSection({ l, children }: { l: Layer; children?: React.Re
         <button className="btn" onClick={() => setNow({ y: null })} title="Clear Y: centre vertically">Centre V</button>
         <button className={'btn' + (l.locked ? ' primary' : '')} onClick={() => setNow({ locked: !l.locked })}>{l.locked ? <><Icon.lock />Locked</> : <><Icon.unlock />Lock</>}</button>
       </div>
-      <div className="tip"><Icon.text /><div>Drag the {what} on the canvas and these fields fill in for you. Leave X or Y empty to keep it centred on that axis.</div></div>
+      <p className="help sub">Drag the {what} on the canvas and these fill in. Leave X or Y empty to keep it centred on that axis.</p>
     </div>
   )
 }
@@ -687,8 +700,8 @@ function ImageInspector({ l }: { l: ImageLayer }) {
   const setW = (w: number) => set(l.lockAspect ? { w, h: Math.max(1, Math.round(w * l.h / l.w)) } : { w })
   const setH = (h: number) => set(l.lockAspect ? { h, w: Math.max(1, Math.round(h * l.w / l.h)) } : { h })
   return (
-    <>
-      <InspectorHead l={l} />
+    <LayerTabs l={l} tabs={[
+      { id: 'media', label: 'Media', render: () => <>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">{assetLabel(asset)}</span>{asset?.media && <span className="pill auto">Loops</span>}</div>
         <div className="img-preview">
@@ -703,6 +716,9 @@ function ImageInspector({ l }: { l: ImageLayer }) {
           <button className="btn" disabled={!asset} onClick={() => resetImageSize(l.id)} title="Reset to the original pixel size">Original size</button>
         </div>
       </div>
+      <LayerKey l={l} />
+      </> },
+      { id: 'style', label: 'Style', render: () => <>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Appearance</span></div>
         <div className="field">
@@ -714,10 +730,10 @@ function ImageInspector({ l }: { l: ImageLayer }) {
           </div>
         </div>
       </div>
-      <RotationSection l={l} />
       <ImageLookSection l={l} />
-      <LayerKey l={l} />
-      <AnimationSection l={l} />
+      </> },
+      { id: 'motion', label: 'Motion', dot: moving(l), render: () => <AnimationSection l={l} /> },
+      { id: 'layout', label: 'Layout', render: () => <>
       <PositionSection l={l}>
         <div className="field grid2">
           <div><div className="lbl">Width</div><NumIn k="W" label="Width" min={1} value={l.w} onChange={v => v != null && v >= 1 && setW(Math.round(v))} /></div>
@@ -726,7 +742,9 @@ function ImageInspector({ l }: { l: ImageLayer }) {
         <div className="aspect-row"><span>Keep proportions</span><Toggle label="Keep proportions" on={l.lockAspect} onClick={() => setNow({ lockAspect: !l.lockAspect })} /></div>
         <p className="help sub">Hold <kbd>Shift</kbd> while resizing to do the opposite.</p>
       </PositionSection>
-    </>
+      <RotationSection l={l} />
+      </> },
+    ]} />
   )
 }
 
@@ -740,8 +758,8 @@ function FrameInspector({ l }: { l: FrameLayer }) {
   const setW = (w: number) => set(l.lockAspect ? { w, h: Math.max(1, Math.round(w * l.h / l.w)) } : { w })
   const setH = (h: number) => set(l.lockAspect ? { h, w: Math.max(1, Math.round(h * l.w / l.h)) } : { h })
   return (
-    <>
-      <InspectorHead l={l} />
+    <LayerTabs l={l} tabs={[
+      { id: 'frame', label: 'Frame', render: () => <>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">{asset ? `${assetLabel(asset)} in frame` : 'Image in frame'}</span></div>
         <div className="img-preview">
@@ -789,6 +807,12 @@ function FrameInspector({ l }: { l: FrameLayer }) {
           <div className="lbl fx"><span>Border</span><Toggle label="Border" on={l.border} onClick={() => setNow({ border: !l.border })} /></div>
           {l.border && <div className="grid2 subfx"><Swatch label="Border colour" value={l.borderC} onChange={borderC => set({ borderC })} /><NumIn k="W" label="Border width" min={1} max={500} value={l.borderW} onChange={v => set({ borderW: clamp(v ?? 0, 0, 500) })} /></div>}
         </div>
+      </div>
+      <LayerKey l={l} />
+      </> },
+      { id: 'style', label: 'Style', render: () => <>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Appearance</span></div>
         <div className="field">
           <div className="lbl">Opacity</div>
           <div className="range-row">
@@ -798,10 +822,10 @@ function FrameInspector({ l }: { l: FrameLayer }) {
           </div>
         </div>
       </div>
-      <RotationSection l={l} />
       <ImageLookSection l={l} />
-      <LayerKey l={l} />
-      <AnimationSection l={l} />
+      </> },
+      { id: 'motion', label: 'Motion', dot: moving(l), render: () => <AnimationSection l={l} /> },
+      { id: 'layout', label: 'Layout', render: () => <>
       <PositionSection l={l}>
         <div className="field grid2">
           <div><div className="lbl">Width</div><NumIn k="W" label="Width" min={1} value={l.w} onChange={v => v != null && v >= 1 && setW(Math.round(v))} /></div>
@@ -809,7 +833,9 @@ function FrameInspector({ l }: { l: FrameLayer }) {
         </div>
         <div className="aspect-row"><span>Keep proportions</span><Toggle label="Keep proportions" on={l.lockAspect} onClick={() => setNow({ lockAspect: !l.lockAspect })} /></div>
       </PositionSection>
-    </>
+      <RotationSection l={l} />
+      </> },
+    ]} />
   )
 }
 
@@ -914,96 +940,100 @@ function TextInspector({ l }: { l: TextLayer }) {
   const aligns: [Align, () => React.ReactElement][] = [['left', Icon.alignLeft], ['center', Icon.alignCenter], ['right', Icon.alignRight], ['justify', Icon.alignJustify]]
 
   return (
-    <>
-      <InspectorHead l={l} />
-
-      <div className="sec">
-        <div className="sec-h"><span className="eyebrow">Text</span></div>
-        <textarea className="in" spellCheck={false} value={l.text} aria-label="Text" onChange={e => set({ text: e.target.value })} onBlur={commit} />
-      </div>
-
-      <div className="sec">
-        <div className="sec-h"><span className="eyebrow">Typography</span></div>
-        <div className="field grid2">
-          <div>
-            <div className="lbl">Font</div>
-            <select className="sel-in" value={l.font} aria-label="Font" onChange={e => {
-              if (e.target.value === '__upload') { pickAndAddFont(); return }
-              const font = e.target.value
-              const ws = weightsFor(font, fonts)
-              setNow({ font, weight: ws.includes(l.weight) ? l.weight : ws[Math.min(2, ws.length - 1)] })
-            }}>
-              {BUILTIN_FONTS.map(f => <option key={f.family}>{f.family}</option>)}
-              {fonts.length > 0 && <optgroup label="Your fonts">{fonts.map(f => <option key={f.family}>{f.family}</option>)}</optgroup>}
-              {fontMissing && <option value={l.font}>{l.font} (missing)</option>}
-              <option value="__upload">Upload font…</option>
-            </select>
-          </div>
-          <div>
-            <div className="lbl">Weight</div>
-            <select className="sel-in" value={l.weight} aria-label="Weight" onChange={e => setNow({ weight: Number(e.target.value) })}>
-              {(weights.includes(l.weight) ? weights : [...weights, l.weight]).map(w => <option key={w} value={w}>{WEIGHT_NAMES[w] ?? w}</option>)}
-            </select>
-          </div>
+    <LayerTabs l={l} tabs={[
+      { id: 'text', label: 'Text', render: () => <>
+        <div className="sec">
+          <div className="sec-h"><span className="eyebrow">Text</span></div>
+          <textarea className="in" spellCheck={false} value={l.text} aria-label="Text" onChange={e => set({ text: e.target.value })} onBlur={commit} />
         </div>
-        {fontMissing && <div className="warn"><Icon.warn />"{l.font}" isn't installed. A fallback font is shown. Upload the font file to fix this.</div>}
-        <div className="field">
-          <div className="lbl">Size</div>
-          <div className="range-row">
-            <input type="range" min={8} max={400} value={Math.min(400, l.size)} aria-label="Size" onChange={e => set({ size: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} />
-            <input className="in" type="number" min={4} max={2000} value={l.size} aria-label="Size in pixels"
-              onChange={e => e.target.value && set({ size: clamp(Number(e.target.value), 4, 2000) })} onBlur={commit} />
-          </div>
-        </div>
-        <div className="field">
-          <div className="lbl">Bold · align within box</div>
-          <div className="style-row">
-            <div className="seg bold-seg">
-              <button className={l.bold ? 'on' : ''} onClick={() => setNow({ bold: !l.bold })} title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed={l.bold}><Icon.bold /></button>
+
+        <div className="sec">
+          <div className="sec-h"><span className="eyebrow">Typography</span></div>
+          <div className="field grid2">
+            <div>
+              <div className="lbl">Font</div>
+              <select className="sel-in" value={l.font} aria-label="Font" onChange={e => {
+                if (e.target.value === '__upload') { pickAndAddFont(); return }
+                const font = e.target.value
+                const ws = weightsFor(font, fonts)
+                setNow({ font, weight: ws.includes(l.weight) ? l.weight : ws[Math.min(2, ws.length - 1)] })
+              }}>
+                {BUILTIN_FONTS.map(f => <option key={f.family}>{f.family}</option>)}
+                {fonts.length > 0 && <optgroup label="Your fonts">{fonts.map(f => <option key={f.family}>{f.family}</option>)}</optgroup>}
+                {fontMissing && <option value={l.font}>{l.font} (missing)</option>}
+                <option value="__upload">Upload font…</option>
+              </select>
             </div>
+            <div>
+              <div className="lbl">Weight</div>
+              <select className="sel-in" value={l.weight} aria-label="Weight" onChange={e => setNow({ weight: Number(e.target.value) })}>
+                {(weights.includes(l.weight) ? weights : [...weights, l.weight]).map(w => <option key={w} value={w}>{WEIGHT_NAMES[w] ?? w}</option>)}
+              </select>
+            </div>
+          </div>
+          {fontMissing && <div className="warn"><Icon.warn />"{l.font}" isn't installed. A fallback font is shown. Upload the font file to fix this.</div>}
+          <div className="field">
+            <div className="lbl">Size</div>
+            <div className="range-row">
+              <input type="range" min={8} max={400} value={Math.min(400, l.size)} aria-label="Size" onChange={e => set({ size: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} />
+              <input className="in" type="number" min={4} max={2000} value={l.size} aria-label="Size in pixels"
+                onChange={e => e.target.value && set({ size: clamp(Number(e.target.value), 4, 2000) })} onBlur={commit} />
+            </div>
+          </div>
+          <div className="field">
+            <div className="lbl">Bold · align within box</div>
+            <div className="style-row">
+              <div className="seg bold-seg">
+                <button className={l.bold ? 'on' : ''} onClick={() => setNow({ bold: !l.bold })} title="Bold (Ctrl+B)" aria-label="Bold" aria-pressed={l.bold}><Icon.bold /></button>
+              </div>
+              <div className="seg">
+                {aligns.map(([a, Ico]) => (
+                  <button key={a} className={l.align === a ? 'on' : ''} onClick={() => setNow({ align: a })} title={a === 'justify' ? 'Justify: spread each line to the box width (the last line of several stays left)' : `Align ${a}`} aria-label={a === 'justify' ? 'Justify' : `Align ${a}`} aria-pressed={l.align === a}><Ico /></button>
+                ))}
+              </div>
+            </div>
+            {l.bold && !realBoldWeight(l.font) && <p className="help sub">{l.font} has no bold weight, so its letters are thickened instead.</p>}
+          </div>
+          <div className="field grid2">
+            <div><div className="lbl">Letter spacing</div><NumIn k="↔" label="Letter spacing" step={0.5} value={l.track} onChange={v => set({ track: v ?? 0 })} /></div>
+            <div><div className="lbl">Line height</div><NumIn k="↕" label="Line height" step={0.05} min={0.5} max={3} value={l.lh} onChange={v => v != null && set({ lh: clamp(v, 0.5, 3) })} /></div>
+          </div>
+        </div>
+      </> },
+      { id: 'style', label: 'Style', render: () => <>
+        <div className="sec">
+          <div className="sec-h"><span className="eyebrow">Fill & effects</span></div>
+          <div className="field">
             <div className="seg">
-              {aligns.map(([a, Ico]) => (
-                <button key={a} className={l.align === a ? 'on' : ''} onClick={() => setNow({ align: a })} title={a === 'justify' ? 'Justify: spread each line to the box width (the last line of several stays left)' : `Align ${a}`} aria-label={a === 'justify' ? 'Justify' : `Align ${a}`} aria-pressed={l.align === a}><Ico /></button>
-              ))}
+              <button className={l.fill === 'solid' ? 'on' : ''} onClick={() => setNow({ fill: 'solid' })}>Solid</button>
+              <button className={l.fill === 'gradient' ? 'on' : ''} onClick={() => setNow({ fill: 'gradient' })}>Gradient</button>
             </div>
           </div>
-          {l.bold && !realBoldWeight(l.font) && <p className="help sub">{l.font} has no bold weight, so its letters are thickened instead.</p>}
-        </div>
-        <div className="field grid2">
-          <div><div className="lbl">Letter spacing</div><NumIn k="↔" label="Letter spacing" step={0.5} value={l.track} onChange={v => set({ track: v ?? 0 })} /></div>
-          <div><div className="lbl">Line height</div><NumIn k="↕" label="Line height" step={0.05} min={0.5} max={3} value={l.lh} onChange={v => v != null && set({ lh: clamp(v, 0.5, 3) })} /></div>
-        </div>
-      </div>
-
-      <div className="sec">
-        <div className="sec-h"><span className="eyebrow">Fill & effects</span></div>
-        <div className="field">
-          <div className="seg">
-            <button className={l.fill === 'solid' ? 'on' : ''} onClick={() => setNow({ fill: 'solid' })}>Solid</button>
-            <button className={l.fill === 'gradient' ? 'on' : ''} onClick={() => setNow({ fill: 'gradient' })}>Gradient</button>
+          <div className={'field' + (l.fill === 'gradient' ? ' grid2' : '')}>
+            <Swatch label={l.fill === 'gradient' ? 'Top colour' : 'Colour'} value={l.c1} onChange={c1 => set({ c1 })} />
+            {l.fill === 'gradient' && <Swatch label="Bottom colour" value={l.c2} onChange={c2 => set({ c2 })} />}
+          </div>
+          <div className="field">
+            <div className="lbl fx"><span>Glow</span><Toggle label="Glow" on={l.glow} onClick={() => setNow({ glow: !l.glow })} /></div>
+            {l.glow && <div className="grid2 subfx"><Swatch label="Glow colour" value={l.glowC} onChange={glowC => set({ glowC })} /><NumIn k="B" label="Glow blur" min={0} max={200} value={l.glowB} onChange={v => set({ glowB: clamp(v ?? 0, 0, 200) })} /></div>}
+          </div>
+          <TextFxField l={l} />
+          <div className="field">
+            <div className="lbl fx"><span>Outline</span><Toggle label="Outline" on={l.stroke} onClick={() => setNow({ stroke: !l.stroke })} /></div>
+            {l.stroke && <div className="grid2 subfx"><Swatch label="Outline colour" value={l.strokeC} onChange={strokeC => set({ strokeC })} /><NumIn k="W" label="Outline width" min={1} max={60} value={l.strokeW} onChange={v => set({ strokeW: clamp(v ?? 0, 0, 60) })} /></div>}
           </div>
         </div>
-        <div className={'field' + (l.fill === 'gradient' ? ' grid2' : '')}>
-          <Swatch label={l.fill === 'gradient' ? 'Top colour' : 'Colour'} value={l.c1} onChange={c1 => set({ c1 })} />
-          {l.fill === 'gradient' && <Swatch label="Bottom colour" value={l.c2} onChange={c2 => set({ c2 })} />}
-        </div>
-        <div className="field">
-          <div className="lbl fx"><span>Glow</span><Toggle label="Glow" on={l.glow} onClick={() => setNow({ glow: !l.glow })} /></div>
-          {l.glow && <div className="grid2 subfx"><Swatch label="Glow colour" value={l.glowC} onChange={glowC => set({ glowC })} /><NumIn k="B" label="Glow blur" min={0} max={200} value={l.glowB} onChange={v => set({ glowB: clamp(v ?? 0, 0, 200) })} /></div>}
-        </div>
-        <TextFxField l={l} />
-        <div className="field">
-          <div className="lbl fx"><span>Outline</span><Toggle label="Outline" on={l.stroke} onClick={() => setNow({ stroke: !l.stroke })} /></div>
-          {l.stroke && <div className="grid2 subfx"><Swatch label="Outline colour" value={l.strokeC} onChange={strokeC => set({ strokeC })} /><NumIn k="W" label="Outline width" min={1} max={60} value={l.strokeW} onChange={v => set({ strokeW: clamp(v ?? 0, 0, 60) })} /></div>}
-        </div>
-      </div>
-
-      <RunningTextSection l={l} />
-      <AnimationSection l={l} />
-      <PositionSection l={l}>
-        <div className="field"><div className="lbl">Box width</div><NumIn k="W" label="Width" min={10} value={l.w} onChange={v => v != null && set({ w: Math.max(10, Math.round(v)) })} /></div>
-      </PositionSection>
-    </>
+      </> },
+      { id: 'motion', label: 'Motion', dot: moving(l, !!l.marquee), render: () => <>
+        <RunningTextSection l={l} />
+        <AnimationSection l={l} />
+      </> },
+      { id: 'layout', label: 'Layout', render: () => <>
+        <PositionSection l={l}>
+          <div className="field"><div className="lbl">Box width</div><NumIn k="W" label="Width" min={10} value={l.w} onChange={v => v != null && set({ w: Math.max(10, Math.round(v)) })} /></div>
+        </PositionSection>
+      </> },
+    ]} />
   )
 }
 
@@ -1156,8 +1186,8 @@ function BracketInspector({ l }: { l: BracketLayer }) {
   }
 
   return (
-    <>
-      <InspectorHead l={l} />
+    <LayerTabs l={l} tabs={[
+      { id: 'setup', label: 'Setup', render: () => <>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Tournament</span>{champ != null ? <span className="pill manual">Winner: {who(champ)}</span> : <span className="pill auto">{played} / {total} played</span>}</div>
         <div className="field">
@@ -1185,25 +1215,7 @@ function BracketInspector({ l }: { l: BracketLayer }) {
             ? <><span>Match for 3rd place</span><Toggle label="Match for 3rd place" on={l.third} onClick={() => reshape({ third: !l.third })} /></>
             : <><span>Grand final reset</span><Toggle label="Grand final reset" on={l.reset} onClick={() => reshape({ reset: !l.reset })} /></>}
         </div>
-      </div>
-
-      <div className="sec">
-        <div className="sec-h"><span className="eyebrow">Layout</span></div>
-        <div className="field">
-          <div className="lbl">Design</div>
-          <div className="seg">
-            <button className={l.design === 'esports' ? 'on' : ''} onClick={() => l.design !== 'esports' && setBracketLayout(l.id, { design: 'esports' })}>Esports</button>
-            <button className={l.design === 'classic' ? 'on' : ''} onClick={() => l.design !== 'classic' && setBracketLayout(l.id, { design: 'classic' })}>Classic</button>
-          </div>
-        </div>
-        <div className="field">
-          <div className="lbl">Direction</div>
-          <div className="seg">
-            <button className={l.orient === 'horizontal' ? 'on' : ''} onClick={() => l.orient !== 'horizontal' && setBracketLayout(l.id, { orient: 'horizontal' })}>Horizontal →</button>
-            <button className={l.orient === 'vertical' ? 'on' : ''} onClick={() => l.orient !== 'vertical' && setBracketLayout(l.id, { orient: 'vertical' })}>Vertical ↑</button>
-          </div>
-        </div>
-        <div className="field">
+        <div className="field bk-bestof">
           <div className="lbl">Best of <span className="dim">shown as "M1 - BO5" on every match</span></div>
           <select className="sel-in" value={l.bestOf} aria-label="Best of" onChange={e => updateBracket(l.id, { bestOf: Number(e.target.value) })}>
             <option value={0}>Not shown</option>
@@ -1236,8 +1248,10 @@ function BracketInspector({ l }: { l: BracketLayer }) {
         <p className="help sub">PNG with transparency works best. GIFs and videos animate. Logos follow the team name, so shuffling keeps them.</p>
       </div>
 
+      </> },
+      { id: 'results', label: 'Results', render: () => <>
       <div className="sec">
-        <div className="sec-h"><span className="eyebrow">Matches</span></div>
+        <div className="sec-h"><span className="eyebrow">Matches</span><span className="pill auto">{played} / {total}</span></div>
         <p className="help sub bk-hint">Click a name to make them the winner (click again to undo), or type the scores. Double-clicking a name on the canvas works too.</p>
         {rounds.map(r => (
           <div key={r.title} className="bk-round">
@@ -1267,8 +1281,27 @@ function BracketInspector({ l }: { l: BracketLayer }) {
         ))}
       </div>
 
+      </> },
+      { id: 'style', label: 'Style', render: () => <>
       <div className="sec">
-        <div className="sec-h"><span className="eyebrow">Look</span></div>
+        <div className="sec-h"><span className="eyebrow">Layout</span></div>
+        <div className="field">
+          <div className="lbl">Design</div>
+          <div className="seg">
+            <button className={l.design === 'esports' ? 'on' : ''} onClick={() => l.design !== 'esports' && setBracketLayout(l.id, { design: 'esports' })}>Esports</button>
+            <button className={l.design === 'classic' ? 'on' : ''} onClick={() => l.design !== 'classic' && setBracketLayout(l.id, { design: 'classic' })}>Classic</button>
+          </div>
+        </div>
+        <div className="field">
+          <div className="lbl">Direction</div>
+          <div className="seg">
+            <button className={l.orient === 'horizontal' ? 'on' : ''} onClick={() => l.orient !== 'horizontal' && setBracketLayout(l.id, { orient: 'horizontal' })}>Horizontal →</button>
+            <button className={l.orient === 'vertical' ? 'on' : ''} onClick={() => l.orient !== 'vertical' && setBracketLayout(l.id, { orient: 'vertical' })}>Vertical ↑</button>
+          </div>
+        </div>
+      </div>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Theme &amp; fonts</span></div>
         <div className="field">
           <div className="lbl">Theme</div>
           <div className="seg">
@@ -1299,28 +1332,11 @@ function BracketInspector({ l }: { l: BracketLayer }) {
             </select>
           </div>
         </div>}
+      </div>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Colours</span></div>
         <div className="bk-swatches">
           {STYLE_SWATCHES.map(([key, label]) => <div key={key}><div className="lbl">{label}</div><Swatch label={label} value={l.style[key]} onChange={v => setStyle({ [key]: v })} /></div>)}
-        </div>
-        <div className="field grid2 bk-names">
-          {l.design !== 'esports' && <div><div className="lbl">Winner's name</div><div className="help sub bk-note">Names colour, on the accent row</div></div>}
-          {l.design === 'esports' && <div><div className="lbl">Winner's name</div><Swatch label="Winner's name colour" value={l.style.win} onChange={v => setStyle({ win: v })} /></div>}
-          <div><div className="lbl">Loser's name</div><Swatch label="Loser's name colour" value={l.style.lose} onChange={v => setStyle({ lose: v })} /></div>
-        </div>
-        <div className="field">
-          <div className="lbl">Name outline <span className="dim">team names in the cards</span></div>
-          <div className="range-row">
-            <input type="range" min={0} max={12} step={0.5} value={l.style.outlineW} aria-label="Name outline width" onChange={e => setStyle({ outlineW: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} />
-            <input className="in" type="number" min={0} max={12} step={0.5} value={l.style.outlineW} aria-label="Name outline width value" onChange={e => setStyle({ outlineW: clamp(Number(e.target.value) || 0, 0, 12) })} onBlur={commit} />
-          </div>
-          {l.style.outlineW > 0 && <div className="grid2 subfx">
-            <div><div className="lbl">Outline</div><Swatch label="Name outline colour" value={l.style.outlineC} onChange={v => setStyle({ outlineC: v })} /></div>
-            <div><div className="lbl">Winner's outline</div><Swatch label="Winner's name outline colour" value={l.style.winOutlineC} onChange={v => setStyle({ winOutlineC: v })} /></div>
-          </div>}
-        </div>
-        <div className="field grid2">
-          <div><div className="lbl" title="Thickness of the bracket lines">Line thickness</div><NumIn k="W" label="Line thickness" min={0.5} max={16} value={l.style.lineW} onChange={v => v != null && setStyle({ lineW: clamp(v, 0.5, 16) })} /></div>
-          <div><div className="lbl" title="Thickness of the lit path a winner takes to the next match">Winner's path thickness</div><NumIn k="W" label="Winner's path thickness" min={0.5} max={20} value={l.style.pathW} onChange={v => v != null && setStyle({ pathW: clamp(v, 0.5, 20) })} /></div>
         </div>
         <div className="field bk-fill">
           <div className="lbl">Card fill</div>
@@ -1347,6 +1363,37 @@ function BracketInspector({ l }: { l: BracketLayer }) {
             </div>
           </>}
         </div>
+      </div>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Team names</span></div>
+        <div className="field grid2 bk-names">
+          {l.design !== 'esports' && <div><div className="lbl">Winner's name</div><div className="help sub bk-note">Names colour, on the accent row</div></div>}
+          {l.design === 'esports' && <div><div className="lbl">Winner's name</div><Swatch label="Winner's name colour" value={l.style.win} onChange={v => setStyle({ win: v })} /></div>}
+          <div><div className="lbl">Loser's name</div><Swatch label="Loser's name colour" value={l.style.lose} onChange={v => setStyle({ lose: v })} /></div>
+        </div>
+        <div className="field">
+          <div className="lbl">Outline width</div>
+          <div className="range-row">
+            <input type="range" min={0} max={12} step={0.5} value={l.style.outlineW} aria-label="Name outline width" onChange={e => setStyle({ outlineW: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} />
+            <input className="in" type="number" min={0} max={12} step={0.5} value={l.style.outlineW} aria-label="Name outline width value" onChange={e => setStyle({ outlineW: clamp(Number(e.target.value) || 0, 0, 12) })} onBlur={commit} />
+          </div>
+          {l.style.outlineW > 0 && <div className="grid2 subfx">
+            <div><div className="lbl">Outline</div><Swatch label="Name outline colour" value={l.style.outlineC} onChange={v => setStyle({ outlineC: v })} /></div>
+            <div><div className="lbl">Winner's outline</div><Swatch label="Winner's name outline colour" value={l.style.winOutlineC} onChange={v => setStyle({ winOutlineC: v })} /></div>
+          </div>}
+        </div>
+      </div>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Lines</span></div>
+        <div className="field grid2">
+          <div><div className="lbl" title="Thickness of the bracket lines">Line thickness</div><NumIn k="W" label="Line thickness" min={0.5} max={16} value={l.style.lineW} onChange={v => v != null && setStyle({ lineW: clamp(v, 0.5, 16) })} /></div>
+          <div><div className="lbl" title="Thickness of the lit path a winner takes to the next match">Winner's path thickness</div><NumIn k="W" label="Winner's path thickness" min={0.5} max={20} value={l.style.pathW} onChange={v => v != null && setStyle({ pathW: clamp(v, 0.5, 20) })} /></div>
+        </div>
+      </div>
+      </> },
+      { id: 'motion', label: 'Motion', dot: moving(l, l.loop), render: () => <>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Replay</span>{l.loop && <span className="pill auto">Loops</span>}</div>
         <div className="field">
           <div className="lbl fx"><span title="Replays the results over and over: round by round the winners travel on and the losers dim, then it starts again">Replay results in a loop</span><Toggle label="Replay results in a loop" on={l.loop} onClick={() => updateBracket(l.id, { loop: !l.loop }, true)} /></div>
           {l.loop && <>
@@ -1357,6 +1404,12 @@ function BracketInspector({ l }: { l: BracketLayer }) {
             <p className="help sub">Loops in the editor, in OBS and in GIF / MP4 exports.</p>
           </>}
         </div>
+      </div>
+      <AnimationSection l={l} />
+      </> },
+      { id: 'layout', label: 'Layout', render: () => <>
+      <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Size</span><span className="rmeta">{l.w} × {l.h}</span></div>
         <div className="field bk-gap">
           <div className="lbl">Width <span className="dim">height follows the bracket</span></div>
           <NumIn k="W" label="Width" min={200} max={20000} value={l.w} onChange={v => v != null && v >= 50 && useStore.getState().setLayer(l.id, { w: Math.round(v), h: bracketHeightFor(l, Math.round(v)) })} />
@@ -1370,8 +1423,8 @@ function BracketInspector({ l }: { l: BracketLayer }) {
         </div>
       </div>
       <PositionSection l={l} />
-      <AnimationSection l={l} />
-    </>
+      </> },
+    ]} />
   )
 }
 

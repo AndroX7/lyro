@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { AddMenu } from './AddMenu'
 import { SlideBar } from './SlideBar'
 import { BlankStart } from './BlankStart'
 import { groupMembers, useStore } from '../store'
@@ -809,6 +810,8 @@ export function Stage() {
         <div className="toolbar">
           <button className={'tool' + (tool === 'select' ? ' on' : '')} onClick={() => setTool('select')} title="Select & move (V)" aria-label="Select tool"><Icon.cursor /><kbd>V</kbd></button>
           <button className={'tool' + (tool === 'text' ? ' on' : '')} onClick={() => setTool('text')} title="Drag on the image to place text (T)" aria-label="Text tool"><Icon.text /><kbd>T</kbd></button>
+          <div className="tsep" />
+          <AddMenu />
           <div className="tsep" />
           <button className="tool" onClick={() => setZoom(Math.max(0.05, scale / 1.25))} title="Zoom out" aria-label="Zoom out"><Icon.minus /></button>
           <button className="tool zoomlbl" onClick={() => setZoom(null)} title="Fit to screen">{zoom == null ? 'Fit' : Math.round(scale * 100) + '%'}</button>

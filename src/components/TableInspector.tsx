@@ -1,7 +1,8 @@
 import { memo, useMemo, useState } from 'react'
 import { useStore } from '../store'
 import type { Align, TableLayer, TableRowStyle, TableStyle } from '../types'
-import { AnimationSection, InspectorHead, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
+import { AnimationSection, LayerTabs, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
+import { moving } from '../lib/inspectorTab'
 import { Icon } from './icons'
 import { TablePreview } from './TablePreview'
 import { RowIntroSection, TableDesignSection, TableTextSection } from './TableDesign'
@@ -36,12 +37,12 @@ export function TableInspector({ l }: { l: TableLayer }) {
   if (stable !== l && !sameContent(stable, l)) setStable(l)
   const shown = sameContent(stable, l) ? stable : l
   return (
-    <>
-      <TableBody l={shown} />
-      <TableSizeSection l={l} />
-      <PositionSection l={l} />
-      <AnimationSection l={l} />
-    </>
+    <LayerTabs l={l} tabs={[
+      { id: 'data', label: 'Data', render: () => <TableBody l={shown} part="data" /> },
+      { id: 'style', label: 'Style', render: () => <TableBody l={shown} part="style" /> },
+      { id: 'motion', label: 'Motion', dot: moving(l, !!l.rowIntro || l.scroll), render: () => <><RowIntroSection l={shown} /><AnimationSection l={l} /></> },
+      { id: 'layout', label: 'Layout', render: () => <><TableSizeSection l={l} /><PositionSection l={l} /></> },
+    ]} />
   )
 }
 
@@ -84,7 +85,7 @@ function TableSizeSection({ l }: { l: TableLayer }) {
 }
 
 /** a table: quick add, template, columns, rows (a little spreadsheet), display options and colours */
-const TableBody = memo(function TableBody({ l }: { l: TableLayer }) {
+const TableBody = memo(function TableBody({ l, part }: { l: TableLayer; part: 'data' | 'style' }) {
   const fonts = useStore(s => s.fonts)
   const commit = useStore.getState().commit
   const set = (p: Partial<TableLayer>, now = true) => updateTable(l.id, p, now)
@@ -111,8 +112,7 @@ const TableBody = memo(function TableBody({ l }: { l: TableLayer }) {
 
   return (
     <>
-      <InspectorHead l={l} />
-
+      {part === 'data' && <>
       <div className="sec tb-quick">
         <div className="sec-h"><span className="eyebrow">Add a row</span><span className="pill auto">{l.rows.length} / {MAX_ROWS}</span></div>
         <form onSubmit={e => { e.preventDefault(); submit() }}>
@@ -134,6 +134,8 @@ const TableBody = memo(function TableBody({ l }: { l: TableLayer }) {
         <p className="help sub">Press Enter to add. On stream the new row slides in and lights up.</p>
       </div>
 
+      </>}
+      {part === 'style' && <>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Template</span></div>
         <div className="tb-gallery">
@@ -146,6 +148,8 @@ const TableBody = memo(function TableBody({ l }: { l: TableLayer }) {
         </div>
       </div>
 
+      </>}
+      {part === 'data' && <>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Title & columns</span></div>
         <div className="field">
@@ -215,6 +219,8 @@ const TableBody = memo(function TableBody({ l }: { l: TableLayer }) {
         </div>
       </div>
 
+      </>}
+      {part === 'style' && <>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Display</span></div>
         <div className="tb-toggles">
@@ -285,7 +291,7 @@ const TableBody = memo(function TableBody({ l }: { l: TableLayer }) {
 
       <TableTextSection l={l} />
       <TableDesignSection l={l} />
-      <RowIntroSection l={l} />
+      </>}
     </>
   )
 })

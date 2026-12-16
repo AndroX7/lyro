@@ -1,19 +1,13 @@
-import { openBracketDialog } from '../lib/bracketActions'
-import { addChatBox } from '../lib/chatActions'
-import { openTableDialog } from '../lib/tableActions'
-import { sourceLabel } from '../lib/chatDraw'
-import { CHAT_SOURCES, SHAPE_DEFAULTS, SHAPE_FORMS } from '../lib/layers'
 import { FormThumb } from './ShapeInspector'
-import { FORM_BOX, FORM_LABELS } from '../lib/shapeDraw'
+import { FORM_LABELS } from '../lib/shapeDraw'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { FrameLayer, ImageLayer, Layer, ShapeForm, TextLayer } from '../types'
+import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
-import { addFrame, markTargets, toggleMarked, pickAndAddImage, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
+import { markTargets, toggleMarked, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
 import { assetLabel } from '../lib/media'
-import { DEFAULT_COUNT, HOOK_MAX, addGenerator, addHookCounter, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, generators, isHook, resetCounter, setPlayerName, stepCounter, toRoman } from '../lib/generator'
-import generatorUrl from '../assets/generator.png'
+import { DEFAULT_COUNT, HOOK_MAX, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, generators, isHook, resetCounter, setPlayerName, stepCounter, toRoman } from '../lib/generator'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
 /** Eye toggle; hidden layers are left out of the canvas, renders and OBS. */
@@ -163,50 +157,11 @@ function ReplaceList() {
     if (pictures.length || gens.length) return <>{genList}{frameList}</>
     return (
       <div className="empty-note"><b>No text yet</b>
-        {all.length ? 'Only image layers so far. Add text to get live fields here.' : hasBg ? <>Press <kbd>T</kbd> and drag a box on the image, or use <b className="inline">Add text</b>.</> : 'Import an overlay image to begin.'}
+        {all.length ? 'Only image layers so far. Add text to get live fields here.' : hasBg ? <>Press <kbd>T</kbd> and drag a box on the image, or use <b className="inline">+ Add</b> above the canvas.</> : 'Import an overlay image to begin.'}
       </div>
     )
   }
   return <>{genList}{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} />)}{frameList}</>
-}
-
-/** "Add shape": a little picker of forms; the shape lands in the middle of the canvas, selected. */
-function ShapeButton({ disabled }: { disabled: boolean }) {
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null)
-  useEffect(() => {
-    if (!at) return
-    const close = (e: Event) => { if (!(e.target as Element).closest?.('.shape-pop, .shape-add')) setAt(null) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setAt(null) }
-    addEventListener('pointerdown', close, true)
-    addEventListener('keydown', esc)
-    return () => { removeEventListener('pointerdown', close, true); removeEventListener('keydown', esc) }
-  }, [at])
-  const add = (form: ShapeForm) => {
-    const s = useStore.getState()
-    const [w, h] = FORM_BOX[form] ?? [420, 240]
-    const k = Math.min(1, (s.doc.width * 0.4) / w, (s.doc.height * 0.4) / Math.max(h, 1))
-    const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(form === 'line' ? h : h * k))
-    s.addShapeLayer({ form, name: FORM_LABELS[form], w: W, h: H, x: Math.round((s.doc.width - W) / 2), y: Math.round((s.doc.height - H) / 2), lockAspect: form === 'ellipse' || form === 'star' || form === 'polygon' })
-    setAt(null)
-  }
-  return <>
-    <button className={'btn shape-add' + (at ? ' on' : '')} disabled={disabled} aria-expanded={!!at} title="A rectangle, circle, star, arrow, line… with gradients, outline, glow and shadow"
-      onClick={e => { if (at) return setAt(null); const r = e.currentTarget.getBoundingClientRect(); setAt({ left: r.right + 8, top: Math.min(r.top, innerHeight - 260) }) }}>
-      <Icon.shape />Add shape
-    </button>
-    {at && (
-      <div className="shape-pop" role="menu" style={{ left: at.left, top: at.top }}>
-        <div className="shape-pop-h">Add a shape</div>
-        <div className="form-grid">
-          {SHAPE_FORMS.map(f => (
-            <button key={f} role="menuitem" className="form-btn" title={FORM_LABELS[f]} onClick={() => add(f)}>
-              <FormThumb form={f} look={{ ...SHAPE_DEFAULTS, form: f }} /><span>{FORM_LABELS[f]}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    )}
-  </>
 }
 
 function LayerKind({ l }: { l: Layer }) {
@@ -362,9 +317,6 @@ const TABS: [Tab, string][] = [['replace', 'Replace'], ['layers', 'Layers'], ['t
 export function LeftPanel() {
   const [tab, setTab] = useState<Tab>('replace')
   const count = useStore(s => s.doc.layers.length)
-  const hasBg = useStore(s => !!s.bg)
-  const tool = useStore(s => s.tool)
-  const { addTextLayer, setTool, showToast } = useStore.getState()
   return (
     <aside className="side left">
       <div className="tabs" role="tablist">
@@ -392,44 +344,6 @@ export function LeftPanel() {
             <TemplateList />
           </div>
         )}
-      </div>
-      <div className="side-foot">
-        <button className="btn" disabled={!hasBg} title="Adds a text layer centred on the canvas"
-          onClick={() => { addTextLayer({ text: 'New text' }); showToast('Added in the centre. Drag it where you want it.') }}>
-          <Icon.plus />Add text
-        </button>
-        <button className={'btn' + (tool === 'text' ? ' primary' : '')} disabled={!hasBg} title="Drag a box on the image (T)"
-          onClick={() => setTool(tool === 'text' ? 'select' : 'text')}>
-          <Icon.text />Draw box <kbd>T</kbd>
-        </button>
-        <button className="btn" disabled={!hasBg} title="Add a logo, sticker, GIF animation or video on top of the overlay (or drop / paste a file)" onClick={pickAndAddImage}>
-          <Icon.image />Add media
-        </button>
-        <button className="btn" disabled={!hasBg} title="A shaped slot: drop a photo on it and it fits the shape" onClick={addFrame}>
-          <Icon.frame />Add frame
-        </button>
-        <button className="btn" disabled={!hasBg} title="A round generator icon with a linked count (5 → 0): place each anywhere, double-click the icon to count down" onClick={() => void addGenerator()}>
-          <img className="btn-img" src={generatorUrl} alt="" />Generator
-        </button>
-        <button className="btn" disabled={!hasBg} title="Your own picture with a linked hook count shown as claw marks (white at I and II, bloody at III, when the picture is eliminated)" onClick={() => void addHookCounter()}>
-          <Icon.hook />Hook counter
-        </button>
-        <button className="btn" disabled={!hasBg} title="A tournament bracket: single or double elimination, any number of players. Results update live." onClick={openBracketDialog}>
-          <Icon.bracket />Create bracket
-        </button>
-        <ShapeButton disabled={!hasBg} />
-        <button className="btn" disabled={!hasBg} title="A table on the overlay: donors, top supporters, a leaderboard… with templates" onClick={openTableDialog}>
-          <Icon.table />Generate table
-        </button>
-        <div className="chat-row" role="group" aria-label="Live chat">
-          <span className="chat-row-lbl"><Icon.chat />Chat</span>
-          {CHAT_SOURCES.map(p => (
-            <button key={p} className="btn" disabled={!hasBg} onClick={() => addChatBox(p)}
-              title={`Show your ${sourceLabel(p)} live comments on the overlay (via Social Stream Ninja). With a chat box already on the slide, ${sourceLabel(p)} is added to it.`}>
-              {sourceLabel(p)}
-            </button>
-          ))}
-        </div>
       </div>
     </aside>
   )

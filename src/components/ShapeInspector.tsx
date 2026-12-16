@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { useStore } from '../store'
 import type { ShapeForm, ShapeLayer } from '../types'
-import { AnimationSection, InspectorHead, PositionSection, Swatch, Toggle } from './Inspector'
+import { AnimationSection, LayerTabs, PositionSection, Swatch, Toggle } from './Inspector'
+import { moving } from '../lib/inspectorTab'
 import { SHAPE_FORMS } from '../lib/layers'
 import { FORM_BOX, FORM_LABELS, PAINTS, SHAPE_PRESETS, traceForm } from '../lib/shapeDraw'
 
@@ -63,8 +64,8 @@ export function ShapeInspector({ l }: { l: ShapeLayer }) {
   const line = l.form === 'line'
   const rounds = l.form !== 'ellipse' && l.form !== 'pill'
   return (
-    <>
-      <InspectorHead l={l} />
+    <LayerTabs l={l} tabs={[
+      { id: 'style', label: 'Style', render: () => <>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Shape</span><span className="rmeta">{FORM_LABELS[l.form]}</span></div>
         <div className="form-grid" role="radiogroup" aria-label="Shape">
@@ -148,9 +149,10 @@ export function ShapeInspector({ l }: { l: ShapeLayer }) {
         </div>
       </div>
 
-      <PositionSection l={l} />
-      <AnimationSection l={l} />
-    </>
+      </> },
+      { id: 'motion', label: 'Motion', dot: moving(l), render: () => <AnimationSection l={l} /> },
+      { id: 'layout', label: 'Layout', render: () => <PositionSection l={l} /> },
+    ]} />
   )
 }
 

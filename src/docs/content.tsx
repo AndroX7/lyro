@@ -56,8 +56,8 @@ export const SECTIONS: Section[] = [
       <Steps items={[
         { title: 'Log in', body: <>Use the username (or full email) and password you were given. See <A to="login">Logging in</A>.</> },
         { title: 'Bring in an overlay, or start blank', body: <>Drag a PNG, JPG, WebP, GIF or MP4 onto the page, use <b>Browse files</b>, or choose a canvas size to start blank. Also in <b>File</b> → <i>Import overlay image…</i></> },
-        { title: 'Add your elements', body: <>Press <Kbd>T</Kbd> and drag a box to place text, or use <b>Add text</b>, <b>Add media</b> and <b>Add frame</b> at the bottom of the left panel. Drop pictures straight onto the canvas.</> },
-        { title: 'Style and animate', body: <>Select an element and use the inspector on the right: font, colours, glow, green screen, animation. Press <b>▶ Animations</b> on the toolbar to preview.</> },
+        { title: 'Add your elements', body: <>Press <Kbd>T</Kbd> and drag a box to place text, or open <b>+ Add</b> on the canvas toolbar for text, images, frames, shapes and widgets. Drop pictures straight onto the canvas.</> },
+        { title: 'Style and animate', body: <>Select an element and use the inspector on the right. Its tabs keep things apart: the content first, then <b>Style</b> (font, colours, glow, effects), <b>Motion</b> (animation) and <b>Layout</b> (position, size, rotation). Press <b>▶ Animations</b> on the toolbar to preview.</> },
         { title: 'Go live', body: <>Click <b>Go live</b> in the top bar, copy the <b>Browser Source</b> URL and add it to OBS. From now on every edit shows up on stream. See <A to="live">Live in OBS</A>.</> },
       ]} />
     </>,
@@ -127,13 +127,13 @@ export const SECTIONS: Section[] = [
       <p>Text layers are the live part of an overlay: names, scores, titles. There are three ways to add one:</p>
       <ul className="ticks">
         <li>Press <Kbd>T</Kbd> (or <b>Draw box</b>) and drag a box on the canvas.</li>
-        <li>Click <b>Add text</b> in the left panel: a text layer centred on the canvas.</li>
+        <li><b>+ Add</b> → <b>Text</b> on the canvas toolbar: a text layer centred on the canvas.</li>
         <li>Double-click a text on the canvas (or press <Kbd>Enter</Kbd>) to edit it in place. <Kbd>Esc</Kbd> or <Kbd>{MOD} Enter</Kbd> finishes.</li>
       </ul>
       <TextFxDemo />
       <p><b>Bold</b> (the <b>B</b> button next to the alignment, or <Kbd>{MOD} B</Kbd>) uses the font's real bold weight when it has one; fonts without one (Bebas Neue, Anton, your own single-weight fonts) get their letters thickened instead, identically in the editor and in OBS.</p>
       <h3>Text effects</h3>
-      <p>Under <b>Fill &amp; effects</b>, <b>Text effect</b> adds a looping effect, set by <b>Seconds per cycle</b> (and <b>Effect colour</b> where it has one):</p>
+      <p>In the <b>Style</b> tab, under <b>Fill &amp; effects</b>, <b>Text effect</b> adds a looping effect, set by <b>Seconds per cycle</b> (and <b>Effect colour</b> where it has one):</p>
       <ul className="ticks">
         <li><b>Glow</b>: Pulse (swells up, then fades out) and Neon flicker. Picking one turns the glow on.</li>
         <li><b>Shine</b>: Diamond shine (a glint sweeps across, sparkles twinkle) and Glitter.</li>
@@ -154,7 +154,7 @@ export const SECTIONS: Section[] = [
     body: () => <>
       <p>Images are layers too: logos, sponsor badges, stickers, decorations. PNG, JPG and WebP stay still; <b>animated GIF / WebP</b> and <b>video</b> (MP4, WebM, MOV) keep looping on top of the overlay, in the editor, in GIF / MP4 exports and in OBS.</p>
       <div className="method-grid">
-        {[['Drop', 'Drag a picture, GIF or video onto the canvas. It lands where you drop it.'], ['Paste', <>Copy an image anywhere and press <Kbd>{MOD} V</Kbd> in the editor.</>], ['Button', <><b>Add media</b> in the left panel, or File → <i>Add image, GIF or video…</i></>]].map(([t, d], i) => (
+        {[['Drop', 'Drag a picture, GIF or video onto the canvas. It lands where you drop it.'], ['Paste', <>Copy an image anywhere and press <Kbd>{MOD} V</Kbd> in the editor.</>], ['Button', <><b>+ Add</b> → <b>Image or video</b> on the canvas toolbar.</>]].map(([t, d], i) => (
           <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
         ))}
       </div>
@@ -173,7 +173,7 @@ export const SECTIONS: Section[] = [
       <p>A <b>frame</b> is a shaped slot. Drop a photo (or a GIF or video) on it and the photo is scaled to cover the frame and cropped to its shape, whatever size the photo is. Perfect for webcam borders, player cards and guest photos.</p>
       <FrameDemo />
       <Steps items={[
-        { title: 'Add a frame', body: <>Click <b>Add frame</b> in the left panel. An empty frame shows as a grey shape (only in the editor; empty frames are invisible in exports and OBS).</> },
+        { title: 'Add a frame', body: <>Open <b>+ Add</b> on the canvas toolbar and pick <b>Frame</b>. An empty frame shows as a grey shape (only in the editor; empty frames are invisible in exports and OBS).</> },
         { title: 'Fill it', body: <>Drop a photo on it (the frame highlights while you drag over it), paste with <Kbd>{MOD} V</Kbd> while it is selected, or use <b>Choose image…</b> in the inspector.</> },
         { title: 'Adjust the crop', body: <><b>Double-click</b> the frame and drag the photo inside it, or use <b>Zoom</b>. <b>Reset fit</b> centres it again.</> },
         { title: 'Style it', body: <>Pick a shape (circle, rounded, square, hexagon, diamond), the corner radius, and a border with its colour and width. For a glow or an outline around it, see <A to="image-glow">Glow &amp; outline on pictures</A>.</> },
@@ -280,7 +280,7 @@ export const SECTIONS: Section[] = [
     id: 'generator', title: 'Generator counter', group: 'Effects', keywords: 'generator counter count down countdown number icon linked 5 0 objective dead by daylight repair fixed target sparks smoke broken glow green glow-up webgl gears gear jammed',
     summary: 'A round generator icon and a linked number that counts down from 5 to 0, with sparks and smoke until it is fixed, then a green glow-up.',
     body: () => <>
-      <p><b>Generator</b> (bottom of the left panel) places a round generator icon and its number, 5. They are linked but separate: put the icon in one corner and the number anywhere else.</p>
+      <p><b>Generator</b> (<b>+ Add</b> → Widgets on the canvas toolbar) places a round generator icon and its number, 5. They are linked but separate: put the icon in one corner and the number anywhere else.</p>
       <div className="method-grid">
         {[['Replace tab', 'Each generator gets a card with its count and big −1 / +1 / reset buttons.'], ['On the canvas', 'Double-click the icon to count down.'], ['Keyboard', <>With the icon or number selected: <Kbd>−</Kbd> counts down, <Kbd>=</Kbd> counts up.</>]].map(([t, d], i) => (
           <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
@@ -299,7 +299,7 @@ export const SECTIONS: Section[] = [
     id: 'hook-counter', title: 'Hook counter', group: 'Effects', keywords: 'hook counter survivor roman numeral I II III claw claws scratch blood eliminated dead by daylight count up picture',
     summary: 'Your own picture with a hook count shown as claw marks: white at I and II, bloody at III, when the picture is eliminated.',
     body: () => <>
-      <p><b>Hook counter</b> (bottom of the left panel) asks for a picture and places it as it is (its own proportions, no frame or outline), with its count next to it (empty to begin with) and a player name under it. All three are linked but can sit anywhere; type the name in the hook counter's card in the Replace tab.</p>
+      <p><b>Hook counter</b> (<b>+ Add</b> → Widgets) asks for a picture and places it as it is (its own proportions, no frame or outline), with its count next to it (empty to begin with) and a player name under it. All three are linked but can sit anywhere; type the name in the hook counter's card in the Replace tab.</p>
       <div className="method-grid">
         {[['+1', 'Counts empty → I → II → III (Replace tab card, inspector, double-click the picture, or =).'], ['Eliminate now', 'Jumps straight to III.'], ['Reset', 'Empty again: the claw marks and the eliminated look are cleared.']].map(([t, d], i) => (
           <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
@@ -318,12 +318,12 @@ export const SECTIONS: Section[] = [
     id: 'bracket', title: 'Tournament bracket', group: 'Effects', keywords: 'bracket tournament single double elimination upper lower grand final reset seed bye challonge esports cup playoff knockout 3rd place logo team date time schedule best of bo5 vertical horizontal design gradient loop replay stretch wider taller',
     summary: 'A live tournament bracket: single or double elimination, any number of players, results set with a click.',
     body: () => <>
-      <p><b>Create bracket</b> (bottom of the left panel) asks for a name, the format and the players, one per line in seed order. Byes are added for the top seeds when the count is not a power of two, and those players simply wait for the next round.</p>
+      <p><b>Bracket</b> (<b>+ Add</b> → Widgets on the canvas toolbar) asks for a name, the format and the players, one per line in seed order. Byes are added for the top seeds when the count is not a power of two, and those players simply wait for the next round.</p>
       <h3>Design, logos and schedule</h3>
       <div className="fix-grid">
         <div className="fix reveal"><b>Esports or Classic</b><span><b>Esports</b>: team logo, big team name, a separate score box, "M1 - BO5" and the date above each match, the time on the side. <b>Classic</b>: compact cards. Switch any time under <i>Layout</i>.</span></div>
         <div className="fix reveal"><b>Horizontal or vertical</b><span>Rounds left → right, or bottom → top (the final on top) for 9:16 and side panels.</span></div>
-        <div className="fix reveal"><b>Team logos</b><span><i>Team logos</i> in the inspector: click a slot to import a PNG (GIFs and videos animate). Logos follow the team name, so shuffling keeps them.</span></div>
+        <div className="fix reveal"><b>Team logos</b><span><i>Team logos</i> in the inspector's <b>Setup</b> tab: click a slot to import a PNG (GIFs and videos animate). Logos follow the team name, so shuffling keeps them.</span></div>
         <div className="fix reveal"><b>Dates &amp; best of</b><span>Every match in <i>Matches</i> has a date, a time and its own best-of; <i>Best of</i> under Layout sets the default for all.</span></div>
         <div className="fix reveal"><b>Results animate</b><span>Pick a winner and their logo and name travel along the bracket line into the next match, the line lighting up behind them; the loser's logo greys out and their name and line dim. OBS plays it too (exports show the end state).</span></div>
         <div className="fix reveal"><b>Replay in a loop</b><span>Turn on <b>Replay results in a loop</b> (Look) and the whole tournament plays back over and over: round by round the winners travel on and the losers dim, the champion gets the crown, then after a pause it starts again. Loops in the editor, OBS and GIF / MP4 exports.</span></div>
@@ -339,7 +339,7 @@ export const SECTIONS: Section[] = [
         ))}
       </div>
       <ul className="ticks">
-        <li>Set a winner by clicking their name in the inspector's match list, or by double-clicking it on the canvas; click again to undo. Typing both scores picks the winner too.</li>
+        <li>Set a winner by clicking their name in the inspector's <b>Results</b> tab, or by double-clicking it on the canvas; click again to undo. Typing both scores picks the winner too.</li>
         <li>Winners move on and losers drop to the lower bracket by themselves. Changing an earlier result clears only the results that depended on it.</li>
         <li>Renaming players keeps the results; adding, removing or shuffling players starts the bracket over.</li>
         <li>The match being played has an accent edge, the path a winner took is drawn in the accent colour, and the champion gets a crown.</li>
@@ -369,7 +369,7 @@ export const SECTIONS: Section[] = [
     id: 'snow', title: 'Weather: seasons & mist', group: 'Effects', keywords: 'snow snowflake winter christmas weather particles falling overlay effect wind storm fall autumn leaves gust spring flowers sakura blossom bloom summer sun rays clouds light mist fog smoke aurora wave ribbon glow neon thunder thunderstorm lightning bolt storm flash season 3d webgl',
     summary: 'Winter, fall, spring or summer over the overlay, plus mist, an aurora wave and a thunderstorm; drawn in 3D with WebGL.',
     body: () => <>
-      <p>Open <b>File → Add weather</b>, or the <b>Weather</b> section of the Canvas panel (click an empty spot so nothing is selected). Every card is a live preview: hover it to see it move, click to switch it on (click again to switch it off). One season at a time; <b>Mist</b>, <b>Aurora wave</b> and <b>Thunderstorm</b> are add-ons that work with any season, together, or on their own.</p>
+      <p>Open <b>+ Add → Weather</b> on the canvas toolbar, or the <b>Weather</b> section in the Canvas panel's <b>Scene</b> tab (click an empty spot so nothing is selected). Every card is a live preview: hover it to see it move, click to switch it on (click again to switch it off). One season at a time; <b>Mist</b>, <b>Aurora wave</b> and <b>Thunderstorm</b> are add-ons that work with any season, together, or on their own.</p>
       <div className="fix-grid">
         <div className="fix reveal"><b>❄ Winter</b><span>Snow with crystal flakes up close. <i>Snowstorms</i>: now and then the wind turns and picks up, flakes streak sideways and white gusts blow across.</span></div>
         <div className="fix reveal"><b>🍂 Fall</b><span>Maple, oak, ginkgo and birch leaves tumbling in 3D. <i>Swirling gusts</i> sweep across and spin them round. Leaves: mixed, red maple or golden.</span></div>
@@ -486,7 +486,7 @@ export const SECTIONS: Section[] = [
     id: 'tables', title: 'Tables (donors, leaderboards)', group: 'Building', keywords: 'table donation donors donatur supporters leaderboard list rows columns sort paste spreadsheet excel sheets template rank medals scroll credits',
     summary: 'A styled table on the overlay: donors, top supporters, a leaderboard or a schedule.',
     body: () => <>
-      <p><b>Generate table</b> (left panel) asks what it lists (Donations, Top supporters, Leaderboard, Schedule or Blank), how many columns and rows, and a template, with a live preview.</p>
+      <p><b>Table</b> (<b>+ Add</b> → Widgets) asks what it lists (Donations, Top supporters, Leaderboard, Schedule or Blank), how many columns and rows, and a template, with a live preview.</p>
       <div className="fix-grid">
         <div className="fix reveal"><b>Six templates</b><span>Neon, Gold, Glass, Esports, Minimal and Candy. Change any colour, the fonts, opacity, corners and the row style (flat, cards, pills) after.</span></div>
         <div className="fix reveal"><b>Add a row fast</b><span>The inspector's <i>Add a row</i>: type, press Enter. New on top, at the bottom, or kept sorted by the amount. On stream it slides in and lights up.</span></div>
@@ -500,7 +500,7 @@ export const SECTIONS: Section[] = [
     id: 'tiktok-chat', title: 'Live comments: TikTok, YouTube, Twitch, Kick', group: 'Output', keywords: 'tiktok youtube twitch kick pop-out chat comments live social stream ninja ssn youtube twitch kick viewers messages feed',
     summary: 'Show your TikTok, YouTube, Twitch and Kick live comments on the overlay, in the editor and in OBS.',
     body: () => <>
-      <p>The <b>Chat</b> buttons at the bottom of the left panel (<b>TikTok</b>, <b>YouTube</b>, <b>Twitch</b>, <b>Kick</b>) add a box that shows your live comments as they come in: newest at the bottom, with profile pictures and names. Press several and the platforms share one box, each comment labelled. Lyro reads the comments through <b>Social Stream Ninja</b>, a free tool that captures them on your computer (TikTok has no public chat API, and this way YouTube needs no API key or quota).</p>
+      <p>The <b>Live chat</b> buttons in the <b>+ Add</b> menu on the canvas toolbar (<b>TikTok</b>, <b>YouTube</b>, <b>Twitch</b>, <b>Kick</b>) add a box that shows your live comments as they come in: newest at the bottom, with profile pictures and names. Press several and the platforms share one box, each comment labelled. Lyro reads the comments through <b>Social Stream Ninja</b>, a free tool that captures them on your computer (TikTok has no public chat API, and this way YouTube needs no API key or quota).</p>
       <Steps items={[
         { title: 'Install Social Stream Ninja', body: <>From <code>socialstream.ninja</code>: the Chrome extension or the desktop app.</> },
         { title: 'Open your chats', body: <><b>TikTok:</b> open your LIVE page (or its pop-out chat). <b>YouTube:</b> open your stream's pop-out chat (chat menu ⋮ → <i>Pop-out chat</i>, or <code>youtube.com/live_chat?v=VIDEO_ID</code>). <b>Twitch:</b> <code>twitch.tv/popout/CHANNEL/chat</code>. <b>Kick:</b> your channel's (pop-out) chat on kick.com. Turn Social Stream on for each tab and keep them open.</> },
@@ -558,7 +558,7 @@ export const SECTIONS: Section[] = [
         <Tilt className="reveal"><div className="method"><b>Undo history</b><span><Kbd>{MOD} Z</Kbd> / <Kbd>{MOD} Shift Z</Kbd>. Typing and nudging count as one step each.</span></div></Tilt>
       </div>
       <h3>Reset</h3>
-      <p><b>Reset</b> in the top bar has two modes: <i>Keep the overlay</i> removes all layers (can be undone), and <i>Blank canvas</i> removes everything including the overlay (can't be undone). Uploaded fonts and templates are kept in both.</p>
+      <p><b>File → New / reset project…</b> has two modes: <i>Keep the overlay</i> removes all layers (can be undone), and <i>Blank canvas</i> removes everything including the overlay (can't be undone). Uploaded fonts and templates are kept in both.</p>
     </>,
   },
   {
