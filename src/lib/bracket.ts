@@ -30,6 +30,21 @@ export const ESPORTS_STYLE: Omit<BracketStyle, 'font' | 'nameFont' | 'cardFill' 
   card: '#15181d', text: '#f4f6f8', muted: '#6c727c', accent: '#9be8b0', line: '#c9ced6', win: '#9be8b0', lose: '#f4f6f8',
 }
 
+/** the look of a design: colours, card fill and fonts (switching the design applies it) */
+export type DesignLook = Omit<BracketStyle, 'outlineW' | 'outlineC' | 'winOutlineC' | 'lineW' | 'pathW'> & Partial<Pick<BracketStyle, 'lineW' | 'pathW'>>
+
+/** a sports-broadcast graphic: navy cards with a cyan edge, thin white lines, a title banner and a footer strip */
+export const BROADCAST_STYLE: DesignLook = {
+  font: 'Montserrat', nameFont: 'Oswald', card: '#121a3e', card2: '#1d2a5c', cardFill: 'solid', cardAngle: 0,
+  text: '#ffffff', muted: '#8f9bc6', accent: '#2ed3f6', line: '#e9edf7', win: '#2ed3f6', lose: '#8f9bc6', lineW: 1.5, pathW: 2.6,
+}
+
+/** neon chevrons: blue → magenta name plates, dark score plates, cyan lines, date and time over each match */
+export const NEON_STYLE: DesignLook = {
+  font: 'Montserrat', nameFont: 'Montserrat', card: '#2c64b4', card2: '#e04de6', cardFill: 'gradient', cardAngle: 0,
+  text: '#ffffff', muted: '#8d94a6', accent: '#22d3f2', line: '#1ab8e2', win: '#ffffff', lose: '#c3c9da', lineW: 2, pathW: 3,
+}
+
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 /** "2026-11-04" → "4 NOV 2026" */
 export function formatMatchDate(iso: string) {

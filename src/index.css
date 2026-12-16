@@ -1062,3 +1062,18 @@ button.gname{justify-content:center}
 /* the hint bar never spills over the side panels: centred while it fits, clipped on the right when not */
 .hintbar{overflow:hidden;justify-content:safe center;min-width:0}
 .hintbar span{flex:none}
+
+/* ---------- bracket design picker (real thumbnails) ---------- */
+.bkd-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bkd-card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:6px 6px 8px;border-radius:10px;border:1.5px solid var(--line-2);background:var(--panel-2);text-align:left;min-width:0;transition:border-color .12s,background .12s}
+.bkd-card:hover{border-color:#3a4049}
+.bkd-card.on{border-color:var(--accent);background:var(--accent-soft)}
+.bkd-card b{font-size:12.5px;margin:3px 2px 0}
+.bkd-card span{font-size:11px;color:var(--faint);margin:0 2px;line-height:1.3}
+.bkd-thumb{width:100%;aspect-ratio:16/8;border-radius:6px;background:#0b0e16;display:block}
+.bkd-grid.compact .bkd-thumb{aspect-ratio:16/7}
+.bkd-grid.compact .bkd-card b{font-size:11.5px}
+.bk-event{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.bk-event>div{flex:1;min-width:0;display:flex;flex-direction:column;font-size:11px;color:var(--faint)}
+.bk-event b{font-size:12px;color:var(--text);font-weight:600}
+.bk-event .bk-logo-thumb{width:44px;height:44px;flex:none}

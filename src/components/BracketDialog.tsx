@@ -3,6 +3,7 @@ import { useStore } from '../store'
 import type { BracketDesign, BracketFormat, BracketOrient } from '../types'
 import { MAX_PLAYERS, bracketSize, matchCount } from '../lib/bracket'
 import { createBracket, parsePlayers } from '../lib/bracketActions'
+import { BracketDesignPicker } from './BracketDesigns'
 
 const SAMPLE = ['Player 1', 'Player 2', 'Player 3', 'Player 4', 'Player 5', 'Player 6', 'Player 7', 'Player 8'].join('\n')
 
@@ -81,10 +82,7 @@ function BracketDialogInner() {
               <input type="checkbox" checked={shuffle} onChange={e => setShuffle(e.target.checked)} /> Shuffle seeds
             </label>
             <div className="lbl bk-gap">Design</div>
-            <div className="seg">
-              <button className={design === 'esports' ? 'on' : ''} onClick={() => setDesign('esports')} title="Team logos, big names, a score box, match label and date">Esports</button>
-              <button className={design === 'classic' ? 'on' : ''} onClick={() => setDesign('classic')} title="Compact cards">Classic</button>
-            </div>
+            <BracketDesignPicker value={design} onPick={setDesign} />
             <div className="lbl bk-gap">Direction</div>
             <div className="seg">
               <button className={orient === 'horizontal' ? 'on' : ''} onClick={() => setOrient('horizontal')}>Horizontal →</button>

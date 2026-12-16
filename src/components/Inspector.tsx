@@ -19,6 +19,7 @@ import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, replayGroup, reset
 import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { InspectorTabs, type InspectorTab } from './InspectorTabs'
+import { BracketDesignPicker } from './BracketDesigns'
 import { moving } from '../lib/inspectorTab'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import { assetLabel } from '../lib/media'
@@ -28,7 +29,7 @@ import { IMAGE_FX, imageFxInfo, imageFxNeedsGlow } from '../lib/imagefx'
 import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
 import { DEFAULT_STYLE, bracketSize, championOf, matchCount, matchInfo, resolve, roundTitle, type Match } from '../lib/bracket'
-import { clearResults, parsePlayers, pickTeamLogo, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
+import { clearResults, parsePlayers, pickEventLogo, pickTeamLogo, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
 import { bracketHeightFor, bracketLoopLength } from '../lib/bracketDraw'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
@@ -1088,7 +1089,7 @@ const BRACKET_THEMES: { name: string; style: Omit<BracketStyle, 'font' | 'nameFo
   { name: 'Dark', style: { card: DEFAULT_STYLE.card, text: DEFAULT_STYLE.text, muted: DEFAULT_STYLE.muted, accent: DEFAULT_STYLE.accent, line: DEFAULT_STYLE.line } },
   { name: 'Light', style: { card: '#ffffff', text: '#1d2230', muted: '#8a93a3', accent: '#2f6bff', line: '#c9d0dc' } },
   { name: 'Blood', style: { card: '#140c0d', text: '#f4e9e9', muted: '#8f6f72', accent: '#c4121f', line: '#4a2226' } },
-  { name: 'Neon', style: { card: '#0e1020', text: '#eaf6ff', muted: '#6f7aa8', accent: '#19e3ff', line: '#2a3160' } },
+  { name: 'Cyan', style: { card: '#0e1020', text: '#eaf6ff', muted: '#6f7aa8', accent: '#19e3ff', line: '#2a3160' } },
 ]
 
 /** gradient presets for the match cards: from → to */
@@ -1100,6 +1101,37 @@ const CARD_GRADIENTS: [string, string, string][] = [
 const CARD_ANGLES: [number, string, string][] = [[0, '→', 'Left to right'], [90, '↓', 'Top to bottom'], [45, '↘', 'Diagonal down'], [315, '↗', 'Diagonal up']]
 
 const STYLE_SWATCHES: [keyof Omit<BracketStyle, 'font' | 'nameFont' | 'win' | 'lose' | 'cardFill' | 'card2' | 'cardAngle' | 'outlineW' | 'outlineC' | 'winOutlineC' | 'lineW' | 'pathW'>, string][] = [['card', 'Card'], ['text', 'Names'], ['muted', 'Seeds & titles'], ['accent', 'Accent'], ['line', 'Lines']]
+
+/** broadcast design: the banner's texts and event logo, and the note strip under the bracket */
+function BroadcastBanner({ l }: { l: BracketLayer }) {
+  const logo = useStore(s => (l.eventLogo ? s.assets[l.eventLogo] : undefined))
+  const { commit } = useStore.getState()
+  const text = (k: 'tag' | 'dates' | 'note', label: string, ph: string, max: number) => (
+    <div className="field">
+      <div className="lbl">{label}</div>
+      <input className="in" value={l[k] ?? ''} placeholder={ph} maxLength={max} aria-label={label}
+        onChange={e => updateBracket(l.id, { [k]: e.target.value }, false)} onBlur={() => commit()} />
+    </div>
+  )
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Banner &amp; note</span><span className="rmeta">Broadcast design</span></div>
+      <div className="bk-event">
+        <button className="bk-logo-thumb" onClick={() => void pickEventLogo(l.id)} title={logo ? 'Replace the event logo' : 'Add the event logo'} aria-label={logo ? 'Replace event logo' : 'Add event logo'}>
+          {logo ? <img src={logo.url} alt="" /> : <Icon.plus />}
+        </button>
+        <div><b>Event logo</b><span>In the banner, and on the slots still to be decided.</span></div>
+        {logo && <button className="lbtn" onClick={() => updateBracket(l.id, { eventLogo: '' })} title="Remove the event logo" aria-label="Remove event logo"><Icon.trash /></button>}
+      </div>
+      <div className="grid2">
+        {text('tag', 'Left of the title', 'e.g. Season 4', 60)}
+        {text('dates', 'Right of the title', 'e.g. Oct 15 - 18', 60)}
+      </div>
+      {text('note', 'Note under the bracket', l.bestOf ? `e.g. All series are best of ${l.bestOf}` : 'e.g. All series are best of 5', 120)}
+      <p className="help sub">The title is the tournament name above. Leave a field empty to hide it.</p>
+    </div>
+  )
+}
 
 /** a team's logo: thumbnail, upload / replace, remove */
 function TeamLogoRow({ l, team }: { l: BracketLayer; team: string }) {
@@ -1223,6 +1255,7 @@ function BracketInspector({ l }: { l: BracketLayer }) {
           </select>
         </div>
       </div>
+      {l.design === 'broadcast' && <BroadcastBanner l={l} />}
 
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Players</span><span className="pill auto">{n}</span></div>
@@ -1286,11 +1319,8 @@ function BracketInspector({ l }: { l: BracketLayer }) {
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Layout</span></div>
         <div className="field">
-          <div className="lbl">Design</div>
-          <div className="seg">
-            <button className={l.design === 'esports' ? 'on' : ''} onClick={() => l.design !== 'esports' && setBracketLayout(l.id, { design: 'esports' })}>Esports</button>
-            <button className={l.design === 'classic' ? 'on' : ''} onClick={() => l.design !== 'classic' && setBracketLayout(l.id, { design: 'classic' })}>Classic</button>
-          </div>
+          <div className="lbl">Design <span className="dim">colours and fonts come along</span></div>
+          <BracketDesignPicker compact value={l.design} onPick={d => d !== l.design && setBracketLayout(l.id, { design: d })} />
         </div>
         <div className="field">
           <div className="lbl">Direction</div>
@@ -1319,9 +1349,9 @@ function BracketInspector({ l }: { l: BracketLayer }) {
             <option value="__upload">Upload font…</option>
           </select>
         </div>
-        {l.design === 'esports' && <div className="field">
+        {l.design !== 'classic' && l.design !== 'neon' && <div className="field">
           <div>
-            <div className="lbl">Team name font</div>
+            <div className="lbl">{l.design === 'broadcast' ? 'Title font' : 'Team name font'}</div>
             <select className="sel-in" value={l.style.nameFont} aria-label="Team name font" onChange={e => {
               if (e.target.value === '__upload') { pickAndAddFont(); return }
               setStyle({ nameFont: e.target.value }, true)
@@ -1367,8 +1397,8 @@ function BracketInspector({ l }: { l: BracketLayer }) {
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Team names</span></div>
         <div className="field grid2 bk-names">
-          {l.design !== 'esports' && <div><div className="lbl">Winner's name</div><div className="help sub bk-note">Names colour, on the accent row</div></div>}
-          {l.design === 'esports' && <div><div className="lbl">Winner's name</div><Swatch label="Winner's name colour" value={l.style.win} onChange={v => setStyle({ win: v })} /></div>}
+          {l.design === 'classic' && <div><div className="lbl">Winner's name</div><div className="help sub bk-note">Names colour, on the accent row</div></div>}
+          {l.design !== 'classic' && <div><div className="lbl">Winner's name</div><Swatch label="Winner's name colour" value={l.style.win} onChange={v => setStyle({ win: v })} /></div>}
           <div><div className="lbl">Loser's name</div><Swatch label="Loser's name colour" value={l.style.lose} onChange={v => setStyle({ lose: v })} /></div>
         </div>
         <div className="field">

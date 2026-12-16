@@ -1,6 +1,6 @@
 import { useStore } from '../store'
 import type { BracketDesign, BracketLayer, BracketOrient, BracketResult, MatchInfo } from '../types'
-import { DEFAULT_STYLE, ESPORTS_STYLE, EMPTY_INFO, MAX_PLAYERS, resolve, setResult } from './bracket'
+import { BROADCAST_STYLE, DEFAULT_STYLE, ESPORTS_STYLE, EMPTY_INFO, MAX_PLAYERS, NEON_STYLE, resolve, setResult } from './bracket'
 import { bracketHeightFor } from './bracketDraw'
 import { newBracketLayer, uid } from './layers'
 import { PLAIN_IMAGE_TYPES, pickFile, toPng } from './files'
@@ -29,9 +29,31 @@ export interface NewBracket {
   orient: BracketOrient
 }
 
-/** the colours that go with a design (fonts kept) */
-const designStyle = (l: Pick<BracketLayer, 'style'>, design: BracketDesign) =>
-  design === 'esports' ? { ...l.style, ...ESPORTS_STYLE } : { ...l.style, card: DEFAULT_STYLE.card, text: DEFAULT_STYLE.text, muted: DEFAULT_STYLE.muted, accent: DEFAULT_STYLE.accent, line: DEFAULT_STYLE.line, lose: DEFAULT_STYLE.lose }
+/**
+ * The look that goes with a design. Classic and esports change the colours (fonts and fill kept, as
+ * before); broadcast and neon are templates, so their fonts, card fill and line widths come along too,
+ * and leaving one of them goes back to plain cards.
+ */
+function designStyle(l: Pick<BracketLayer, 'style' | 'design'>, design: BracketDesign): BracketLayer['style'] {
+  if (design === 'broadcast') return { ...l.style, ...BROADCAST_STYLE }
+  if (design === 'neon') return { ...l.style, ...NEON_STYLE }
+  const fromTemplate = l.design === 'broadcast' || l.design === 'neon'
+  const base = fromTemplate
+    ? { ...l.style, font: DEFAULT_STYLE.font, nameFont: DEFAULT_STYLE.nameFont, cardFill: DEFAULT_STYLE.cardFill, card2: DEFAULT_STYLE.card2, cardAngle: DEFAULT_STYLE.cardAngle, lineW: DEFAULT_STYLE.lineW, pathW: DEFAULT_STYLE.pathW }
+    : l.style
+  return design === 'esports' ? { ...base, ...ESPORTS_STYLE }
+    : { ...base, card: DEFAULT_STYLE.card, text: DEFAULT_STYLE.text, muted: DEFAULT_STYLE.muted, accent: DEFAULT_STYLE.accent, line: DEFAULT_STYLE.line, lose: DEFAULT_STYLE.lose }
+}
+
+/** A small finished-looking bracket in a design, for the design pickers' previews (never added to the doc). */
+export function sampleBracket(design: BracketDesign): BracketLayer {
+  const base = newBracketLayer({
+    players: ['Nova', 'Eclipse', 'Titan', 'Vortex'], format: 'single', design, orient: 'horizontal',
+    title: design === 'broadcast' ? 'Finals' : '', tag: design === 'broadcast' ? 'Season 4' : '', dates: design === 'broadcast' ? 'Oct 15 - 18' : '',
+    results: { 'W1-0': { s1: 2, s2: 1, win: 1 }, 'W1-1': { s1: 0, s2: 2, win: 2 } },
+  }, 0)
+  return sized({ ...base, w: 600, style: designStyle({ ...base, design: 'classic' }, design) })
+}
 
 /** as wide as it may be (`maxW`), but no taller than the canvas allows */
 function fitted(l: BracketLayer, maxW: number, maxH: number): BracketLayer {
@@ -46,7 +68,7 @@ export function createBracket(o: NewBracket) {
   if (o.players.length < 2) return toast('A bracket needs at least 2 players.')
   const { width: W, height: H } = s.doc
   const base = newBracketLayer(o, s.doc.layers.length)
-  const l = fitted({ ...base, style: designStyle(base, o.design) }, W * 0.9, H * 0.9)
+  const l = fitted({ ...base, style: designStyle({ ...base, design: 'classic' }, o.design) }, W * 0.9, H * 0.9)
   s.insertLayers([l], {})
   toast(`Bracket added: ${o.players.length} players, ${o.format === 'double' ? 'double' : 'single'} elimination. Set results in the inspector, or double-click a player on the canvas.`)
 }
@@ -65,7 +87,11 @@ export function updateBracket(id: string, patch: Partial<BracketLayer>, commit =
   let next = { ...l, ...patch } as BracketLayer
   const reshaped = next.format !== l.format || next.third !== l.third || next.reset !== l.reset || next.players.length !== l.players.length
   if (reshaped && Object.keys(l.results).length && !patch.results) next = { ...next, results: {} }
-  s.setLayer(id, sized(next))
+  next = sized(next)
+  // grown past the canvas (a banner, a note, more players): shrunk back to fit, once, as it crosses the edge
+  const H = s.doc.height
+  if (next.h > H * 0.98 && l.h <= H * 0.98) next = fitted(next, next.w, H * 0.95)
+  s.setLayer(id, next)
   if (commit) s.commit()
 }
 
@@ -153,6 +179,22 @@ export async function pickTeamLogo(id: string, team: string) {
     useStore.getState().addAsset(asset)
     updateBracket(id, { logos: { ...l.logos, [team.trim()]: asset.id } })
     toast(`Logo set for ${team}.`)
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'That picture could not be read.')
+  }
+}
+
+/** The event's logo in a broadcast banner (also shown on slots still to be decided). */
+export async function pickEventLogo(id: string) {
+  const f = await pickFile('image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,image/bmp,video/mp4,video/webm,.png,.jpg,.jpeg,.jfif,.jpe,.webp,.gif,.svg,.avif,.bmp,.webm,.mp4')
+  if (!f) return
+  try {
+    const { blob, name } = await logoFile(f)
+    const asset = await loadAsset(blob, name, uid('A'))
+    if (!current(id)) return
+    useStore.getState().addAsset(asset)
+    updateBracket(id, { eventLogo: asset.id })
+    toast('Event logo set.')
   } catch (e) {
     toast(e instanceof Error ? e.message : 'That picture could not be read.')
   }

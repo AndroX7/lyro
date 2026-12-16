@@ -274,7 +274,7 @@ export interface BracketStyle {
 export type BracketFill = 'solid' | 'gradient'
 
 /** classic: compact cards; esports: logo, big team name and a separate score box, with the match label and date above */
-export type BracketDesign = 'classic' | 'esports'
+export type BracketDesign = 'classic' | 'esports' | 'broadcast' | 'neon'
 /** horizontal: rounds left → right; vertical: rounds top → bottom */
 export type BracketOrient = 'horizontal' | 'vertical'
 
@@ -322,6 +322,13 @@ export interface BracketLayer extends LayerBase {
   loop: boolean
   /** seconds the finished bracket stays before the replay starts again */
   loopHold: number
+  /** broadcast design: the banner's small texts left and right of the title (e.g. "SEASON 4", "OCT 15 - 18") */
+  tag: string
+  dates: string
+  /** broadcast design: the strip under the bracket (e.g. "ALL SERIES ARE BEST OF 5") */
+  note: string
+  /** broadcast design: the event's logo in the banner (and on the slots still to be decided); an asset id or '' */
+  eventLogo: string
 }
 
 /** how a new comment arrives */

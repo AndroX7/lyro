@@ -40,6 +40,7 @@ const BRACKET_DEFAULTS: Omit<BracketLayer, 'id' | 'name' | 'dot'> = {
   kind: 'bracket', x: null, y: null, w: 1200, h: 600, lockAspect: true, visible: true, locked: false, group: null, anim: null,
   title: '', format: 'single', view: 'all', players: [], results: {}, third: false, reset: true, style: DEFAULT_STYLE,
   design: 'classic', orient: 'horizontal', logos: {}, info: {}, bestOf: 0, sx: 1, sy: 1, loop: false, loopHold: 2.5,
+  tag: '', dates: '', note: '', eventLogo: '',
 }
 
 export const CHAT_DEFAULTS: Omit<ChatLayer, 'id' | 'name' | 'dot'> = {
@@ -334,7 +335,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
         lineW: num(st.lineW, DEFAULT_STYLE.lineW, 0.5, 16), pathW: num(st.pathW, DEFAULT_STYLE.pathW, 0.5, 20),
       },
       sx: num(r.sx, d.sx, 1, 6), sy: num(r.sy, d.sy, 1, 6), loop: bool(r.loop, d.loop), loopHold: num(r.loopHold, d.loopHold, 0, 15),
-      design: oneOf<BracketDesign>(r.design, ['classic', 'esports'], d.design),
+      design: oneOf<BracketDesign>(r.design, ['classic', 'esports', 'broadcast', 'neon'], d.design),
       orient: oneOf<BracketOrient>(r.orient, ['horizontal', 'vertical'], d.orient),
       logos: Object.fromEntries(Object.entries(r.logos && typeof r.logos === 'object' ? r.logos as Record<string, unknown> : {})
         .filter((e): e is [string, string] => typeof e[1] === 'string' && !!e[1]).map(([k, v]) => [k.trim().slice(0, 60), v])),
@@ -347,6 +348,8 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
         }]
       })),
       bestOf: Math.round(num(r.bestOf, d.bestOf, 0, 99)),
+      tag: str(r.tag, '').slice(0, 60), dates: str(r.dates, '').slice(0, 60), note: str(r.note, '').slice(0, 120),
+      eventLogo: typeof r.eventLogo === 'string' ? r.eventLogo : '',
     }
   }
   if (r.kind === 'table') {
@@ -481,7 +484,7 @@ function normalizeMarquee(raw: unknown): Marquee | null {
 /** Font families a layer draws with (for loading, saving and uploading the custom ones). */
 export function layerFonts(l: Layer): string[] {
   if (l.kind === 'text' || l.kind === 'chat') return [l.font]
-  if (l.kind === 'bracket') return l.design === 'esports' ? [l.style.font, l.style.nameFont] : [l.style.font]
+  if (l.kind === 'bracket') return l.design === 'classic' ? [l.style.font] : [l.style.font, l.style.nameFont]
   if (l.kind === 'table') return [l.style.font, l.style.headFont, ...Object.values(l.looks ?? {}).map(k => k!.font)]
   return []
 }
@@ -492,7 +495,7 @@ export const docAssetIds = (d: { layers: Layer[]; bgKey: ChromaKey | null; elimF
 /** Images used by a layer: an image layer's picture, a filled frame's, a bracket's team logos. */
 export function layerAssetIds(l: Layer): string[] {
   if (l.kind === 'image' || l.kind === 'frame') return [...(l.assetId ? [l.assetId] : []), ...keyAssetIds(l.key)]
-  if (l.kind === 'bracket') return Object.values(l.logos)
+  if (l.kind === 'bracket') return [...Object.values(l.logos), ...(l.eventLogo ? [l.eventLogo] : [])]
   if (l.kind === 'table') return l.style.panelImg ? [l.style.panelImg] : []
   return []
 }
