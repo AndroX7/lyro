@@ -1059,3 +1059,6 @@ button.gname{justify-content:center}
 .sb-sep{align-self:stretch;border-left:0;border-top:1px solid var(--line-2);margin:4px 0 0 24px;padding:10px 0 0}
 .sb-sep span{writing-mode:horizontal-tb;transform:none}
 .sb-take{width:32px;height:32px}
+/* the hint bar never spills over the side panels: centred while it fits, clipped on the right when not */
+.hintbar{overflow:hidden;justify-content:safe center;min-width:0}
+.hintbar span{flex:none}

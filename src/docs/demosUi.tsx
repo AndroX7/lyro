@@ -5,7 +5,7 @@ import { MOD, useOnScreen } from './kit'
 /* ---------------- Interface tour ---------------- */
 
 const SPOTS: { id: string; n: number; title: string; body: ReactNode }[] = [
-  { id: 'top', n: 1, title: 'Top bar', body: <>Project name, undo/redo, the <b>File</b> menu (open, save, new / reset project, import or replace the overlay, start a blank canvas, log out), <b>Docs</b>, <b>Go live</b> and <b>View result</b>.</> },
+  { id: 'top', n: 1, title: 'Top bar', body: <>Project name, undo/redo, <b>Reset</b>, the <b>File</b> menu (open, save, new / reset project, import or replace the overlay, start a blank canvas, log out), <b>Docs</b>, <b>Go live</b> and <b>View result</b>.</> },
   { id: 'left', n: 2, title: 'Left panel', body: <>What is in your project, in four tabs: <b>Slides</b> (every slide top to bottom like PowerPoint, with <b>Take</b> to put one on air), <b>Replace</b> (quickly edit every text value and swap pictures), <b>Layers</b> (order, hide, group, rename) and <b>Templates</b> (save &amp; reuse). The <b>Add</b> buttons below put text, media, frames, shapes, widgets, live chat and weather on the overlay.</> },
   { id: 'tools', n: 3, title: 'Toolbar', body: <>Select <Kbd>V</Kbd> and Text <Kbd>T</Kbd> tools, the <b>+ Add</b> menu (text, image or video, frame, weather, shapes, generator, hook counter, bracket, table, live chat), zoom and fit, the transparency grid and <b>▶ Animations</b> to preview every animation.</> },
   { id: 'stage', n: 4, title: 'Canvas', body: <>Your overlay. Drag to move, pull a corner to resize, drop images to add them. Dropping on the right edge replaces the background instead.</> },

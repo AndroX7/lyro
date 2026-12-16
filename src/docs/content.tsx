@@ -558,7 +558,7 @@ export const SECTIONS: Section[] = [
         <Tilt className="reveal"><div className="method"><b>Undo history</b><span><Kbd>{MOD} Z</Kbd> / <Kbd>{MOD} Shift Z</Kbd>. Typing and nudging count as one step each.</span></div></Tilt>
       </div>
       <h3>Reset</h3>
-      <p><b>File → New / reset project…</b> has two modes: <i>Keep the overlay</i> removes all layers (can be undone), and <i>Blank canvas</i> removes everything including the overlay (can't be undone). Uploaded fonts and templates are kept in both.</p>
+      <p><b>Reset</b> in the top bar (also <b>File → New / reset project…</b>) has two modes: <i>Keep the overlay</i> removes all layers (can be undone), and <i>Blank canvas</i> removes everything including the overlay (can't be undone). Uploaded fonts and templates are kept in both.</p>
     </>,
   },
   {

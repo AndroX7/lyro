@@ -41,6 +41,7 @@ export function TopBar() {
       <div className="spacer" />
       <button className="btn icon ghost" disabled={!canUndo} onClick={undo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon.undo /></button>
       <button className="btn icon ghost" disabled={!canRedo} onClick={redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon.redo /></button>
+      <button className="btn ghost" disabled={!canReset} onClick={() => setResetOpen(true)} title="Reset the project: remove the layers, or start over with a blank canvas"><Icon.reset />Reset</button>
       <div className="vsep hide-sm" />
       <div className="menu-wrap" ref={menuRef}>
         <button className="btn" onClick={() => setMenu(m => !m)} aria-expanded={menu} aria-haspopup="menu"><Icon.file />File<Icon.chevron /></button>
