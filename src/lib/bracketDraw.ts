@@ -2,12 +2,14 @@ import type { Asset, BracketLayer, TextLayer, TextLook } from '../types'
 import { bracketSize, championOf, formatMatchDate, logoOf, matchBo, matchInfo, resolve, roundTitle, type Match, type Who } from './bracket'
 import { layerX, layerY } from './geometry'
 import { assetFrame } from './media'
-import { DIM, REVEAL, TRAVEL, clamp01, easeInOut, pathUpTo, pointAlong, sinceChange } from './bracketAnim'
+import { DIM, REVEAL, TRAVEL, animTotal, clamp01, easeInOut, pathUpTo, pointAlong, sinceChange } from './bracketAnim'
 
 /* ---------- replay loop ---------- */
 
+/** seconds a winner's trip to the next match takes (its travel speed: 1 = as designed) */
+const tripOf = (l: BracketLayer) => TRAVEL / (l.travelSpeed || 1)
 /** seconds between one column of results and the next in the replay */
-const STEP = TRAVEL + REVEAL + 0.25
+const stepOf = (l: BracketLayer) => tripOf(l) + REVEAL + 0.25
 
 const decided = (m: Match) => typeof m.winner === 'number' && !m.unused && !m.walkover
 
@@ -17,19 +19,19 @@ export function bracketLoopLength(l: BracketLayer) {
   const lay = replayLayout(l)
   let last = -1
   for (const c of lay.cards) if (decided(c.m)) last = Math.max(last, lay.depth.get(c.m.id) ?? 0)
-  return last < 0 ? 0 : (last + 1) * STEP + DIM + Math.max(0, l.loopHold)
+  return last < 0 ? 0 : (last + 1) * stepOf(l) + DIM + Math.max(0, l.loopHold)
 }
 
 /**
  * Replay: seconds since each match got its winner, the first column of results first, the next one
- * STEP later… then everything resets and it plays again. Negative = not played yet in this replay.
+ * a step later… then everything resets and it plays again. Negative = not played yet in this replay.
  * A pure function of the clock, so the editor, OBS and exports agree and exports loop seamlessly.
  */
 function loopAges(l: BracketLayer, lay: BracketLayout, clock: number) {
   const P = bracketLoopLength(l)
   const t = P > 0 ? ((clock % P) + P) % P : Infinity
   const depth = replayLayout(l).depth
-  return new Map(lay.cards.map(c => [c.m.id, decided(c.m) ? t - (depth.get(c.m.id) ?? 0) * STEP : Infinity]))
+  return new Map(lay.cards.map(c => [c.m.id, decided(c.m) ? t - (depth.get(c.m.id) ?? 0) * stepOf(l) : Infinity]))
 }
 
 /**
@@ -753,8 +755,9 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
   ctx.scale(k, k)
   ctx.textBaseline = 'middle'
 
+  const trip = tripOf(l)
   // seconds since each match got its winner (Infinity = settled, negative = not yet, in a replay); drives every animation below
-  const ages = l.loop ? loopAges(l, lay, clock) : new Map(lay.cards.map(c => [c.m.id, sinceChange(`${l.id}:${c.m.id}`, String(c.m.winner ?? ''), instant)]))
+  const ages = l.loop ? loopAges(l, lay, clock) : new Map(lay.cards.map(c => [c.m.id, sinceChange(`${l.id}:${c.m.id}`, String(c.m.winner ?? ''), instant, animTotal(trip))]))
   const glowC = esports ? st.win : st.accent
   const neutral = esports ? rgba(st.line, 0.45) : st.line
   // broadcast and neon: square corners, like the graphics they come from
@@ -776,7 +779,7 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
     const decided = typeof m.winner === 'number' && !m.unused && age >= 0
     const wr = decided ? (m.winner === m.p1 ? 0 : 1) : null
     const pts = linkPath(lay, link, wr)
-    const u = !decided ? 0 : age < TRAVEL ? easeInOut(age / TRAVEL) : 1
+    const u = !decided ? 0 : age < trip ? easeInOut(age / trip) : 1
     // the plain line (all of it until the winner has travelled it)
     const lw = st.lineW ?? 2, pw = st.pathW ?? 2.6
     if (u < 1) stroke(ctx, pts, neutral, lw, radius)
@@ -788,7 +791,7 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
       stroke(ctx, lit, rgba(glowC, 0.22), pw + 3.4, radius)
       stroke(ctx, lit, glowC, pw, radius)
       // (a picture's last sparks still fly a moment after it has arrived)
-      if (u < 1 || (travelImg && age < TRAVEL + SPARK_LIFE)) tokens.push({ link, pts, u, age })
+      if (u < 1 || (travelImg && age < trip + SPARK_LIFE)) tokens.push({ link, pts, u, age })
       // the loser's way: a stub out of its row that dims away as the result comes in (none left after)
       const gone = clamp01(age / DIM)
       if (!lay.vertical && gone < 1) {
@@ -829,7 +832,7 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
     const m = t.link.from.m
     if (travelImg) {
       const h = Math.round((esports ? 100 : 72) * (l.travelSize ?? 1))
-      drawSparks(ctx, t.pts, t.age, seedOf(`${l.id}:${m.id}`), h)
+      drawSparks(ctx, t.pts, t.age, trip, seedOf(`${l.id}:${m.id}`), h)
       if (t.u < 1) drawTravelImage(ctx, travelImg, pointAlong(t.pts, t.u), t.u, h)
       continue
     }
@@ -944,16 +947,16 @@ function drawTravelImage(ctx: CanvasRenderingContext2D, a: Asset, [x, y]: Pt, u:
  * from the way it goes and up, falling and cooling (white, yellow, orange, red) as they fly. More while
  * it moves fast. Each spark is fixed by its tick and number, so every renderer draws the very same ones.
  */
-function drawSparks(ctx: CanvasRenderingContext2D, pts: Pt[], age: number, seed: number, h: number) {
+function drawSparks(ctx: CanvasRenderingContext2D, pts: Pt[], age: number, trip: number, seed: number, h: number) {
   if (age < 0) return
   const base = ctx.globalAlpha
   ctx.save()
   ctx.globalCompositeOperation = 'lighter'
   ctx.lineCap = 'round'
   const g = h * 16
-  const last = Math.min(age, TRAVEL)
+  const last = Math.min(age, trip)
   for (let i = Math.max(0, Math.floor((age - SPARK_LIFE) / SPARK_TICK)); i * SPARK_TICK <= last; i++) {
-    const te = i * SPARK_TICK, p = te / TRAVEL
+    const te = i * SPARK_TICK, p = te / trip
     // how fast the picture goes then (easeInOut's slope, 0..1)
     const speed = (p < 0.5 ? 12 * p * p : 3 * (2 - 2 * p) ** 2) / 3
     const n = Math.round(0.4 + speed * 3)
@@ -990,8 +993,8 @@ function drawSparks(ctx: CanvasRenderingContext2D, pts: Pt[], age: number, seed:
     }
   }
   // the hot spot where it scrapes the line
-  if (age < TRAVEL) {
-    const p = age / TRAVEL, [x, y] = pointAlong(pts, easeInOut(p))
+  if (age < trip) {
+    const p = age / trip, [x, y] = pointAlong(pts, easeInOut(p))
     const r = h * 0.22
     const grad = ctx.createRadialGradient(x, y, 0, x, y, r)
     grad.addColorStop(0, 'rgba(255,240,200,0.9)')
@@ -1037,7 +1040,7 @@ function drawLogo(ctx: CanvasRenderingContext2D, a: Asset | undefined, x: number
  * How a team row looks right now: the loser dims (0..1) after the result, the winner glows (brighter
  * just after winning), and a row whose team is still on its way here fades it in on arrival.
  */
-function rowState(m: Match, slot: 'a' | 'b', p: Who, ages: Map<string, number>) {
+function rowState(m: Match, slot: 'a' | 'b', p: Who, ages: Map<string, number>, trip: number) {
   const age = ages.get(m.id) ?? Infinity
   // replay: this result has not come in yet
   const pending = age < 0
@@ -1049,7 +1052,7 @@ function rowState(m: Match, slot: 'a' | 'b', p: Who, ages: Map<string, number>) 
   const from = 'win' in src ? src.win : 'lose' in src ? src.lose : null
   const srcAge = from ? ages.get(from) ?? Infinity : Infinity
   // a winner arrives at the end of its trip; a loser dropping to the lower bracket once it has dimmed
-  const reveal = typeof p === 'number' && from ? clamp01((srcAge - ('win' in src ? TRAVEL : DIM)) / REVEAL) : 1
+  const reveal = typeof p === 'number' && from ? clamp01((srcAge - ('win' in src ? trip : DIM)) / REVEAL) : 1
   return { won, lost, dim, glow, reveal, pending }
 }
 
@@ -1096,7 +1099,7 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
 
   for (const [row, p, score, slot] of [[0, m.p1, m.res.s1, 'a'], [1, m.p2, m.res.s2, 'b']] as const) {
     const ry = y + row * ROW, cy = ry + ROW / 2
-    const { won, lost, dim, glow, reveal, pending } = rowState(m, slot, p, ages)
+    const { won, lost, dim, glow, reveal, pending } = rowState(m, slot, p, ages, tripOf(l))
     const fade = 1 - 0.65 * dim
     if (won) {
       // the winner's row, lit
@@ -1223,7 +1226,7 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
   for (const [row, p, score, slot] of [[0, m.p1, m.res.s1, 'a'], [1, m.p2, m.res.s2, 'b']] as const) {
     const ry = y0 + row * (mx.rowH + mx.rowGap)
     const H = mx.rowH
-    const { won, lost, dim, glow, reveal, pending } = rowState(m, slot, p, ages)
+    const { won, lost, dim, glow, reveal, pending } = rowState(m, slot, p, ages, tripOf(l))
     const fade = 1 - 0.7 * dim
     const known = typeof p === 'number' || p === 'bye'
     // logo panel: the loser's logo greys out and dims, the winner's glows
@@ -1396,7 +1399,7 @@ function drawBroadcastCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: 
 
   for (const [row, p, score, slot] of [[0, m.p1, m.res.s1, 'a'], [1, m.p2, m.res.s2, 'b']] as const) {
     const ry = y + row * ROW, cy = ry + ROW / 2
-    const { won, lost, dim, glow, reveal, pending } = rowState(m, slot, p, ages)
+    const { won, lost, dim, glow, reveal, pending } = rowState(m, slot, p, ages, tripOf(l))
     const fade = 1 - 0.6 * dim
     const known = typeof p === 'number' || p === 'bye'
     const team = typeof p === 'number' ? l.players[p] : undefined
@@ -1503,7 +1506,7 @@ function drawNeonCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Brack
   const dark = shade(st.card, -0.74)
   for (const [row, p, score, slot] of [[0, m.p1, m.res.s1, 'a'], [1, m.p2, m.res.s2, 'b']] as const) {
     const ry = y0 + row * (H + mx.rowGap), cy = ry + H / 2
-    const { won, lost, dim, glow, reveal, pending } = rowState(m, slot, p, ages)
+    const { won, lost, dim, glow, reveal, pending } = rowState(m, slot, p, ages, tripOf(l))
     const known = typeof p === 'number' || p === 'bye'
     const team = typeof p === 'number' ? l.players[p] : undefined
     const fade = 1 - 0.55 * dim

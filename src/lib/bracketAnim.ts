@@ -10,24 +10,27 @@
 export const TRAVEL = 1.15
 export const REVEAL = 0.35
 export const DIM = 0.5
-const TOTAL = TRAVEL + REVEAL + 0.2
+/** how long a result animates, its trip taking `trip` seconds */
+export const animTotal = (trip = TRAVEL) => trip + REVEAL + 0.2
 
-const states = new Map<string, { v: string; at: number }>()
+const states = new Map<string, { v: string; at: number; total: number }>()
 
 /**
  * Seconds since `key` (a bracket's match) got its current value (its winner), or Infinity when it
- * has been like this since the page loaded. `instant` (exports, thumbnails) never animates.
+ * has been like this since the page loaded. `instant` (exports, thumbnails) never animates. `total`: how
+ * long its animation runs (the canvas keeps redrawing that long).
  */
-export function sinceChange(key: string, value: string, instant: boolean): number {
+export function sinceChange(key: string, value: string, instant: boolean, total = animTotal()): number {
   if (instant) return Infinity
   const now = performance.now()
   const s = states.get(key)
   if (!s) {
     if (states.size > 5000) states.clear()
     // first seen: settled (a page that just loaded, or a match that just appeared)
-    states.set(key, { v: value, at: -Infinity })
+    states.set(key, { v: value, at: -Infinity, total })
     return Infinity
   }
+  s.total = total
   if (s.v !== value) { s.v = value; s.at = now }
   return (now - s.at) / 1000
 }
@@ -35,7 +38,7 @@ export function sinceChange(key: string, value: string, instant: boolean): numbe
 /** true while any bracket is still animating (the editor and OBS keep redrawing until it settles) */
 export function bracketsAnimating() {
   const now = performance.now()
-  for (const s of states.values()) if ((now - s.at) / 1000 < TOTAL) return true
+  for (const s of states.values()) if ((now - s.at) / 1000 < s.total) return true
   return false
 }
 

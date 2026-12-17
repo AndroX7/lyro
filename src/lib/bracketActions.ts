@@ -84,7 +84,7 @@ const current = (id: string) => useStore.getState().doc.layers.find((l): l is Br
  */
 
 /** what the two halves of a split bracket share */
-const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'fitNames', 'nameLook', 'textScale', 'cardW', 'cardH', 'travel', 'travelImage', 'travelSize'] as const
+const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'fitNames', 'nameLook', 'textScale', 'cardW', 'cardH', 'travel', 'travelImage', 'travelSize', 'travelSpeed'] as const
 
 /** the other half (halves) of a split bracket */
 export const splitPartners = (l: BracketLayer) =>

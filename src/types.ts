@@ -347,6 +347,8 @@ export interface BracketLayer extends LayerBase {
   travelImage: string
   /** the travelling picture's size, relative to its default height (1) */
   travelSize: number
+  /** how fast a winner travels to the next match (1 = as designed, 2 = twice as fast) */
+  travelSpeed: number
   /**
    * the team names' text style, like a text box's (font, weight, case, spacing, colour / gradient, glow,
    * outline, effect); its `size` is not used: each design keeps its own name size. null = the design's own

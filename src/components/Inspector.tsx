@@ -32,6 +32,7 @@ import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPerio
 import { DEFAULT_STYLE, bracketSize, championOf, matchCount, matchInfo, resolve, roundTitle, type Match } from '../lib/bracket'
 import { clearResults, joinBracket, parsePlayers, pickEventLogo, pickTeamLogo, pickTravelImage, splitBracket, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
 import { bracketHeightFor, bracketLoopLength, defaultNameLook } from '../lib/bracketDraw'
+import { TRAVEL } from '../lib/bracketAnim'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -693,6 +694,7 @@ function TravelSection({ l }: { l: BracketLayer }) {
         </div>
         <p className="help sub">{l.travel === 'image' ? 'The picture travels along the line to the next match, throwing sparks like metal dragged on the ground.' : 'The winner\'s logo and name travel along the line to the next match.'}</p>
       </div>
+      <FxSlider label="Travel speed" hint={`How fast the winner travels to the next match: 100% = ${TRAVEL.toFixed(2)} s, 200% = twice as fast`} min={25} max={400} value={Math.round(l.travelSpeed * 100)} onChange={v => updateBracket(l.id, { travelSpeed: v / 100 }, false)} />
       {l.travel === 'image' && <>
         <div className="bk-event">
           <button className="bk-logo-thumb" onClick={() => void pickTravelImage(l.id)} title={img ? 'Replace the picture' : 'Choose a picture'} aria-label={img ? 'Replace travelling picture' : 'Choose travelling picture'}>
