@@ -329,6 +329,18 @@ export interface BracketLayer extends LayerBase {
   note: string
   /** broadcast design: the event's logo in the banner (and on the slots still to be decided); an asset id or '' */
   eventLogo: string
+  /**
+   * a double-elimination bracket split into two elements (its upper and its lower half, `view`), each moved
+   * and sized on its own: they share this id and keep their data (players, results, look…) in sync; '' = whole
+   */
+  split: string
+  /** the cards as wide as the longest team name needs (narrower or wider than the design's own width) */
+  fitNames: boolean
+  /**
+   * the team names' text style, like a text box's (font, weight, case, spacing, colour / gradient, glow,
+   * outline, effect); its `size` is not used: each design keeps its own name size. null = the design's own
+   */
+  nameLook: TextLook | null
 }
 
 /** how a new comment arrives */

@@ -20,6 +20,7 @@ import { saveTemplate } from '../lib/templates'
 import { EyeButton } from './LeftPanel'
 import { InspectorTabs, type InspectorTab } from './InspectorTabs'
 import { BracketDesignPicker } from './BracketDesigns'
+import { TextLookEditor } from './TableDesign'
 import { moving } from '../lib/inspectorTab'
 import { DEFAULT_KEY, guessKeyColor, keyDefaults } from '../lib/chroma'
 import { assetLabel } from '../lib/media'
@@ -29,8 +30,8 @@ import { IMAGE_FX, imageFxInfo, imageFxNeedsGlow } from '../lib/imagefx'
 import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
 import { DEFAULT_STYLE, bracketSize, championOf, matchCount, matchInfo, resolve, roundTitle, type Match } from '../lib/bracket'
-import { clearResults, parsePlayers, pickEventLogo, pickTeamLogo, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
-import { bracketHeightFor, bracketLoopLength } from '../lib/bracketDraw'
+import { clearResults, joinBracket, parsePlayers, pickEventLogo, pickTeamLogo, splitBracket, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
+import { bracketHeightFor, bracketLoopLength, defaultNameLook } from '../lib/bracketDraw'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
@@ -1102,6 +1103,28 @@ const CARD_ANGLES: [number, string, string][] = [[0, '→', 'Left to right'], [9
 
 const STYLE_SWATCHES: [keyof Omit<BracketStyle, 'font' | 'nameFont' | 'win' | 'lose' | 'cardFill' | 'card2' | 'cardAngle' | 'outlineW' | 'outlineC' | 'winOutlineC' | 'lineW' | 'pathW'>, string][] = [['card', 'Card'], ['text', 'Names'], ['muted', 'Seeds & titles'], ['accent', 'Accent'], ['line', 'Lines']]
 
+/** a split bracket's half: which one this is, its partner, and joining them back */
+function SplitInfo({ l }: { l: BracketLayer }) {
+  const partner = useStore(s => s.doc.layers.find(x => x.kind === 'bracket' && x.split === l.split && x.id !== l.id)?.id)
+  const upper = l.view !== 'lower'
+  return (
+    <div className="field bk-split">
+      <div className="lbl">Split bracket <span className="dim">results stay in sync</span></div>
+      <div className="bk-split-card">
+        <span className={'bk-split-ico' + (upper ? ' up' : '')} aria-hidden="true"><i /><i /></span>
+        <div>
+          <b>{upper ? 'Upper bracket' : 'Lower bracket'}</b>
+          <span>{partner ? (upper ? 'With the grand final. The lower bracket is its own element.' : 'The upper bracket and the grand final are their own element.') : 'Its other half was deleted.'}</span>
+        </div>
+      </div>
+      <div className="mini-btns">
+        {partner && <button className="btn" onClick={() => useStore.getState().select(partner)}>Select the {upper ? 'lower' : 'upper'} bracket</button>}
+        <button className="btn" onClick={() => joinBracket(l.id)} title="One element showing the whole bracket again (the other half is removed)">Join back</button>
+      </div>
+    </div>
+  )
+}
+
 /** broadcast design: the banner's texts and event logo, and the note strip under the bracket */
 function BroadcastBanner({ l }: { l: BracketLayer }) {
   const logo = useStore(s => (l.eventLogo ? s.assets[l.eventLogo] : undefined))
@@ -1234,14 +1257,17 @@ function BracketInspector({ l }: { l: BracketLayer }) {
             <button className={l.format === 'double' ? 'on' : ''} onClick={() => l.format !== 'double' && reshape({ format: 'double' })}>Double elimination</button>
           </div>
         </div>
-        {double && (
+        {double && (l.split ? <SplitInfo l={l} /> : (
           <div className="field">
             <div className="lbl">Show</div>
             <div className="seg">
               {(['all', 'upper', 'lower'] as const).map(v => <button key={v} className={l.view === v ? 'on' : ''} onClick={() => updateBracket(l.id, { view: v })}>{v === 'all' ? 'Both brackets' : v === 'upper' ? 'Upper only' : 'Lower only'}</button>)}
             </div>
+            <button className="btn bk-split-btn" onClick={() => splitBracket(l.id)} title="The upper and the lower bracket as two elements: move and resize each on its own, the results stay in sync">
+              <Icon.copy />Split upper &amp; lower into two elements
+            </button>
           </div>
-        )}
+        ))}
         <div className="lbl fx">
           {l.format === 'single'
             ? <><span>Match for 3rd place</span><Toggle label="Match for 3rd place" on={l.third} onClick={() => reshape({ third: !l.third })} /></>
@@ -1351,7 +1377,7 @@ function BracketInspector({ l }: { l: BracketLayer }) {
         </div>
         {l.design !== 'classic' && l.design !== 'neon' && <div className="field">
           <div>
-            <div className="lbl">{l.design === 'broadcast' ? 'Title font' : 'Team name font'}</div>
+            <div className="lbl">{l.design === 'broadcast' ? 'Title font' : l.nameLook ? 'Score font' : 'Team name font'}</div>
             <select className="sel-in" value={l.style.nameFont} aria-label="Team name font" onChange={e => {
               if (e.target.value === '__upload') { pickAndAddFont(); return }
               setStyle({ nameFont: e.target.value }, true)
@@ -1401,7 +1427,7 @@ function BracketInspector({ l }: { l: BracketLayer }) {
           {l.design !== 'classic' && <div><div className="lbl">Winner's name</div><Swatch label="Winner's name colour" value={l.style.win} onChange={v => setStyle({ win: v })} /></div>}
           <div><div className="lbl">Loser's name</div><Swatch label="Loser's name colour" value={l.style.lose} onChange={v => setStyle({ lose: v })} /></div>
         </div>
-        <div className="field">
+        {!l.nameLook && <div className="field">
           <div className="lbl">Outline width</div>
           <div className="range-row">
             <input type="range" min={0} max={12} step={0.5} value={l.style.outlineW} aria-label="Name outline width" onChange={e => setStyle({ outlineW: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} />
@@ -1411,7 +1437,17 @@ function BracketInspector({ l }: { l: BracketLayer }) {
             <div><div className="lbl">Outline</div><Swatch label="Name outline colour" value={l.style.outlineC} onChange={v => setStyle({ outlineC: v })} /></div>
             <div><div className="lbl">Winner's outline</div><Swatch label="Winner's name outline colour" value={l.style.winOutlineC} onChange={v => setStyle({ winOutlineC: v })} /></div>
           </div>}
+        </div>}
+        <div className="field">
+          <div className="lbl fx"><span>Style the names like a text box</span>
+            <Toggle label="Custom name style" on={!!l.nameLook} onClick={() => updateBracket(l.id, { nameLook: l.nameLook ? null : defaultNameLook(l) })} />
+          </div>
+          {!l.nameLook && <p className="help sub">Font, weight, capitals, letter spacing, gradient, glow, outline and looping effects for every team name. The size stays the design's.</p>}
         </div>
+        {l.nameLook && <>
+          <TextLookEditor noSize look={l.nameLook} onChange={(p, now) => l.nameLook && updateBracket(l.id, { nameLook: { ...l.nameLook, ...p } }, !!now)} />
+          <p className="help sub">With a solid colour, winners and losers take the colours above; with a gradient they keep it and losers dim. Turn it off to go back to the design's own names.</p>
+        </>}
       </div>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Lines</span></div>
@@ -1440,6 +1476,10 @@ function BracketInspector({ l }: { l: BracketLayer }) {
       { id: 'layout', label: 'Layout', render: () => <>
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Size</span><span className="rmeta">{l.w} × {l.h}</span></div>
+        <div className="field">
+          <div className="lbl fx"><span>Cards fit the team names</span><Toggle label="Cards fit the team names" on={l.fitNames} onClick={() => updateBracket(l.id, { fitNames: !l.fitNames })} /></div>
+          <p className="help sub">{l.fitNames ? 'Every card is as wide as the longest name needs: short names make it narrower, long ones wider. The text keeps its size.' : 'Cards keep the design\'s width; a long name is shortened with …'}</p>
+        </div>
         <div className="field bk-gap">
           <div className="lbl">Width <span className="dim">height follows the bracket</span></div>
           <NumIn k="W" label="Width" min={200} max={20000} value={l.w} onChange={v => v != null && v >= 50 && useStore.getState().setLayer(l.id, { w: Math.round(v), h: bracketHeightFor(l, Math.round(v)) })} />

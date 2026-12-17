@@ -1,8 +1,9 @@
 import { useStore } from '../store'
 import type { BracketDesign, BracketLayer, BracketOrient, BracketResult, MatchInfo } from '../types'
 import { BROADCAST_STYLE, DEFAULT_STYLE, ESPORTS_STYLE, EMPTY_INFO, MAX_PLAYERS, NEON_STYLE, resolve, setResult } from './bracket'
-import { bracketHeightFor } from './bracketDraw'
+import { bracketHeightFor, layoutOf, onNameFontLoaded } from './bracketDraw'
 import { newBracketLayer, uid } from './layers'
+import { layerX as layerXOf, layerY as layerYOf } from './geometry'
 import { PLAIN_IMAGE_TYPES, pickFile, toPng } from './files'
 import { VIDEO_TYPES, sniffType } from './background'
 import { loadAsset } from './media'
@@ -67,13 +68,50 @@ export function createBracket(o: NewBracket) {
   const s = useStore.getState()
   if (o.players.length < 2) return toast('A bracket needs at least 2 players.')
   const { width: W, height: H } = s.doc
-  const base = newBracketLayer(o, s.doc.layers.length)
+  // new brackets: cards as wide as their names need
+  const base = newBracketLayer({ ...o, fitNames: true }, s.doc.layers.length)
   const l = fitted({ ...base, style: designStyle({ ...base, design: 'classic' }, o.design) }, W * 0.9, H * 0.9)
   s.insertLayers([l], {})
   toast(`Bracket added: ${o.players.length} players, ${o.format === 'double' ? 'double' : 'single'} elimination. Set results in the inspector, or double-click a player on the canvas.`)
 }
 
 const current = (id: string) => useStore.getState().doc.layers.find((l): l is BracketLayer => l.id === id && l.kind === 'bracket')
+
+/* ---------- split brackets ----------
+ * A double-elimination bracket can be split into two elements, its upper and its lower half. Each is moved,
+ * sized, stretched, turned and animated on its own; everything else (who plays, the results, the schedule,
+ * the logos, the look, the replay) is one bracket's data, kept the same in both.
+ */
+
+/** what the two halves of a split bracket share */
+const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'fitNames', 'nameLook'] as const
+
+/** the other half (halves) of a split bracket */
+export const splitPartners = (l: BracketLayer) =>
+  l.split ? useStore.getState().doc.layers.filter((x): x is BracketLayer => x.kind === 'bracket' && x.split === l.split && x.id !== l.id) : []
+
+/** the shared data of `from`, given to `to` (its height follows its new layout; its width and place stay) */
+function synced(to: BracketLayer, from: BracketLayer, keep = false): BracketLayer {
+  const next = { ...to } as BracketLayer & Record<string, unknown>
+  for (const k of SHARED) next[k] = from[k] as never
+  return keep ? keptScale(to, next) : sized(next)
+}
+
+/** changes that make the cards wider or narrower (the names, their style, the logos) */
+const WIDENS = ['players', 'fitNames', 'nameLook', 'logos'] as const
+
+/**
+ * The cards got wider or narrower: the bracket keeps its scale (the element grows or shrinks with them, so
+ * the text stays the size it was) instead of its width; it is only scaled down when it would leave the canvas.
+ */
+function keptScale(prev: BracketLayer, next: BracketLayer): BracketLayer {
+  // the scale it is drawn at (fitted in its box)
+  const lay = layoutOf(prev), k = Math.min(prev.w / lay.w, prev.h / lay.h)
+  const w = Math.max(200, Math.round(layoutOf(next).w * k))
+  const { width: W, height: H } = useStore.getState().doc
+  const out = sized({ ...next, w })
+  return out.w > W * 0.98 || (out.h > H * 0.98 && prev.h <= H * 0.98) ? fitted(out, Math.min(out.w, W * 0.95), H * 0.95) : out
+}
 
 /**
  * Change a bracket's settings. Anything that changes which matches exist or who meets whom (the
@@ -87,13 +125,42 @@ export function updateBracket(id: string, patch: Partial<BracketLayer>, commit =
   let next = { ...l, ...patch } as BracketLayer
   const reshaped = next.format !== l.format || next.third !== l.third || next.reset !== l.reset || next.players.length !== l.players.length
   if (reshaped && Object.keys(l.results).length && !patch.results) next = { ...next, results: {} }
-  next = sized(next)
-  // grown past the canvas (a banner, a note, more players): shrunk back to fit, once, as it crosses the edge
-  const H = s.doc.height
-  if (next.h > H * 0.98 && l.h <= H * 0.98) next = fitted(next, next.w, H * 0.95)
+  const partners = splitPartners(l)
+  // single elimination has no halves: a split bracket becomes one element again
+  const unsplit = !!next.split && next.format !== 'double'
+  if (unsplit) next = { ...next, split: '', view: 'all', name: next.name.replace(/ · (upper|lower)$/, '') }
+  const widens = WIDENS.some(k => k in patch)
+  if (widens) next = keptScale(l, next)
+  else {
+    next = sized(next)
+    // grown past the canvas (a banner, a note, more players): shrunk back to fit, once, as it crosses the edge
+    const H = s.doc.height
+    if (next.h > H * 0.98 && l.h <= H * 0.98) next = fitted(next, next.w, H * 0.95)
+  }
   s.setLayer(id, next)
+  // only a change to the shared data reaches the other half: moving, sizing or stretching this one never does
+  if (next.split && SHARED.some(k => k in patch)) for (const p of partners) s.setLayer(p.id, synced(p, next, widens))
+  if (unsplit && partners.length) {
+    // (removing commits: the whole change is one undo step)
+    s.removeLayers(partners.map(p => p.id))
+    toast('Single elimination has no lower bracket: the two parts are one element again.')
+    return
+  }
   if (commit) s.commit()
 }
+
+/**
+ * A name font finished loading after a bracket fitted to its names was laid out with the fallback font:
+ * its height follows the corrected layout (its width stays), so the box fits the bracket again.
+ */
+onNameFontLoaded(() => {
+  const s = useStore.getState()
+  for (const l of s.doc.layers) {
+    if (l.kind !== 'bracket' || !l.fitNames) continue
+    const h = bracketHeightFor(l, l.w)
+    if (Math.abs(h - l.h) > 1) s.setLayer(l.id, { h })
+  }
+})
 
 /** Set (or clear) one match's result; results further on that no longer fit are dropped. */
 export function setMatchResult(id: string, matchId: string, r: BracketResult) {
@@ -143,7 +210,46 @@ export function setBracketLayout(id: string, patch: { design?: BracketDesign; or
   const { width: W, height: H } = s.doc
   next = fitted(next, Math.min(l.w, W * 0.95), H * 0.95)
   s.setLayer(id, next)
+  // the design is shared by a split bracket's halves; the direction is each one's own
+  if (patch.design) for (const p of splitPartners(l)) s.setLayer(p.id, fitted(synced(p, next), Math.min(p.w, W * 0.95), H * 0.95))
   s.commit()
+}
+
+/**
+ * Split a double-elimination bracket into two elements: this one keeps the upper bracket (and the grand
+ * final), a new one right under it gets the lower bracket. Same width, each fitted to the canvas.
+ */
+export function splitBracket(id: string) {
+  const s = useStore.getState()
+  const l = current(id)
+  if (!l || l.format !== 'double' || l.split) return
+  const key = uid('S')
+  const { width: W, height: H } = s.doc
+  const GAP = 24
+  let up = sized({ ...l, split: key, view: 'upper' }), low = sized({ ...l, split: key, view: 'lower' })
+  // both on the canvas, the lower one right under the upper one: narrower if together they are too tall
+  const room = H * 0.95 - GAP
+  if (up.h + low.h > room) {
+    const w = Math.max(200, Math.round(l.w * room / (up.h + low.h)))
+    up = sized({ ...up, w }); low = sized({ ...low, w })
+  }
+  const x = layerXOf(l, W), y = Math.max(0, Math.min(layerYOf(l, H), H - up.h - GAP - low.h))
+  s.setLayer(id, { ...up, name: `${l.name} · upper`, x, y })
+  s.insertLayers([{ ...low, id: uid(), name: `${l.name} · lower`, x, y: y + up.h + GAP }], {})
+  toast('Split in two: move and resize the upper and lower brackets on their own. Results, players and the look stay in sync.')
+}
+
+/** Put a split bracket back together: this element shows the whole bracket again, the other half goes. */
+export function joinBracket(id: string) {
+  const s = useStore.getState()
+  const l = current(id)
+  if (!l || !l.split) return
+  const partners = splitPartners(l)
+  const { height: H } = s.doc
+  s.setLayer(id, fitted({ ...l, split: '', view: 'all', name: l.name.replace(/ · (upper|lower)$/, '') }, l.w, H * 0.95))
+  if (partners.length) s.removeLayers(partners.map(p => p.id))
+  else s.commit()
+  toast('Joined: one bracket element again.')
 }
 
 /** Date, time or best-of of one match. */

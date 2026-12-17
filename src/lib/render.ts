@@ -13,7 +13,7 @@ import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, markStart, marksAnimating, skullSpots } from './marks'
 import { drawElimFx } from './elimFx'
 import { SHADOW, drop3d, mixHex, tones } from './blood3d'
-import { drawBracketLayer } from './bracketDraw'
+import { bracketNameFx, drawBracketLayer } from './bracketDraw'
 import { drawChatLayer } from './chatDraw'
 import { drawTableLayer } from './tableDraw'
 import { drawShapeLayer, traceForm } from './shapeDraw'
@@ -631,7 +631,7 @@ export function drawScene(
           (cc, solid) => drawFrameLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, solid ? false : !!opts.placeholders, src))
         if (gens) drawGenFx(c as CanvasRenderingContext2D, l, W, H, gens, clock, 1)
       }
-      else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets, !!opts.instantMarks, clock)
+      else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets, !!opts.instantMarks, clock, drawTextBox)
       else if (l.kind === 'table') drawTableLayer(c as CanvasRenderingContext2D, l, W, H, { instant: !!opts.instantMarks, clock, placeholder: !!opts.placeholders, t: gf ? gf.t : opts.t, assets, text: drawTextBox })
       else if (l.kind === 'chat') drawChatLayer(c as CanvasRenderingContext2D, l, W, H, { placeholder: !!opts.placeholders })
       else if (l.kind === 'shape') drawShapeLayer(c as CanvasRenderingContext2D, l, W, H)
@@ -648,7 +648,7 @@ export function drawScene(
     const area = a || gf?.state ? { x: 0, y: 0, w: W, h: H } : { x: X - pad - reach, y: Y - pad - reach, w: l.w + (pad + reach) * 2, h: layerHeight(l) + (pad + reach) * 2 }
     // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
     const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
-    const still = !a && !gf?.state && !fx && !marq && !claws && !asset?.media && !hasImageFx(l) && !(gens && l.link && gens.has(l.link)) && !(l.kind === 'bracket' && l.loop)
+    const still = !a && !gf?.state && !fx && !marq && !claws && !asset?.media && !hasImageFx(l) && !(gens && l.link && gens.has(l.link)) && !(l.kind === 'bracket' && (l.loop || bracketNameFx(l) > 0))
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
   }
   if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'front', !!opts.instantMarks)

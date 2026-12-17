@@ -40,7 +40,7 @@ const BRACKET_DEFAULTS: Omit<BracketLayer, 'id' | 'name' | 'dot'> = {
   kind: 'bracket', x: null, y: null, w: 1200, h: 600, lockAspect: true, visible: true, locked: false, group: null, anim: null,
   title: '', format: 'single', view: 'all', players: [], results: {}, third: false, reset: true, style: DEFAULT_STYLE,
   design: 'classic', orient: 'horizontal', logos: {}, info: {}, bestOf: 0, sx: 1, sy: 1, loop: false, loopHold: 2.5,
-  tag: '', dates: '', note: '', eventLogo: '',
+  tag: '', dates: '', note: '', eventLogo: '', split: '', fitNames: false, nameLook: null,
 }
 
 export const CHAT_DEFAULTS: Omit<ChatLayer, 'id' | 'name' | 'dot'> = {
@@ -219,17 +219,21 @@ function normalizeLooks(raw: Record<string, unknown>): Partial<Record<TableTextR
   for (const role of TABLE_ROLES) {
     const r = raw[role]
     if (!r || typeof r !== 'object') continue
-    const k = r as Record<string, unknown>
-    out[role] = {
-      font: str(k.font, 'Inter').slice(0, 80), weight: Math.round(num(k.weight, 600, 100, 900)), bold: bool(k.bold, false),
-      size: num(k.size, 18, 4, 300), track: num(k.track, 0, -20, 60), upper: bool(k.upper, false),
-      fill: oneOf<Fill>(k.fill, ['solid', 'gradient'], 'solid'), c1: color(k.c1, '#ffffff'), c2: color(k.c2, '#ffffff'),
-      glow: bool(k.glow, false), glowC: color(k.glowC, '#ffffff'), glowB: num(k.glowB, 12, 0, 200),
-      stroke: bool(k.stroke, false), strokeC: color(k.strokeC, '#000000'), strokeW: num(k.strokeW, 3, 0, 60),
-      fx: oneOf<TextFx>(k.fx, TEXT_FX_IDS, 'none'), fxSpeed: num(k.fxSpeed, 2, 0.3, 20), fxC: color(k.fxC, '#ffffff'),
-    }
+    out[role] = normalizeLook(r as Record<string, unknown>)
   }
   return out
+}
+
+/** one styled text's look (a table part's, a bracket's team names) */
+function normalizeLook(k: Record<string, unknown>): TextLook {
+  return {
+    font: str(k.font, 'Inter').slice(0, 80), weight: Math.round(num(k.weight, 600, 100, 900)), bold: bool(k.bold, false),
+    size: num(k.size, 18, 4, 300), track: num(k.track, 0, -20, 60), upper: bool(k.upper, false),
+    fill: oneOf<Fill>(k.fill, ['solid', 'gradient'], 'solid'), c1: color(k.c1, '#ffffff'), c2: color(k.c2, '#ffffff'),
+    glow: bool(k.glow, false), glowC: color(k.glowC, '#ffffff'), glowB: num(k.glowB, 12, 0, 200),
+    stroke: bool(k.stroke, false), strokeC: color(k.strokeC, '#000000'), strokeW: num(k.strokeW, 3, 0, 60),
+    fx: oneOf<TextFx>(k.fx, TEXT_FX_IDS, 'none'), fxSpeed: num(k.fxSpeed, 2, 0.3, 20), fxC: color(k.fxC, '#ffffff'),
+  }
 }
 
 /** a table's alignments per part: only valid ones */
@@ -350,6 +354,10 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       bestOf: Math.round(num(r.bestOf, d.bestOf, 0, 99)),
       tag: str(r.tag, '').slice(0, 60), dates: str(r.dates, '').slice(0, 60), note: str(r.note, '').slice(0, 120),
       eventLogo: typeof r.eventLogo === 'string' ? r.eventLogo : '',
+      split: typeof r.split === 'string' ? r.split.slice(0, 40) : '',
+      // brackets saved before these existed keep their fixed card width and the design's own names
+      fitNames: bool(r.fitNames, false),
+      nameLook: r.nameLook && typeof r.nameLook === 'object' ? normalizeLook(r.nameLook as Record<string, unknown>) : null,
     }
   }
   if (r.kind === 'table') {
@@ -484,7 +492,7 @@ function normalizeMarquee(raw: unknown): Marquee | null {
 /** Font families a layer draws with (for loading, saving and uploading the custom ones). */
 export function layerFonts(l: Layer): string[] {
   if (l.kind === 'text' || l.kind === 'chat') return [l.font]
-  if (l.kind === 'bracket') return l.design === 'classic' ? [l.style.font] : [l.style.font, l.style.nameFont]
+  if (l.kind === 'bracket') return [...(l.design === 'classic' ? [l.style.font] : [l.style.font, l.style.nameFont]), ...(l.nameLook ? [l.nameLook.font] : [])]
   if (l.kind === 'table') return [l.style.font, l.style.headFont, ...Object.values(l.looks ?? {}).map(k => k!.font)]
   return []
 }

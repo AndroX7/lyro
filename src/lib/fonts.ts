@@ -45,6 +45,7 @@ export async function ensureFonts(layers: Layer[]) {
       const all = l.players.join('') + l.title + l.tag + l.dates + l.note + 'Round Final–'
       for (const w of [500, 600, 700, 800]) specs.set(`${w} 64px "${l.style.font}"`, all)
       if (l.design !== 'classic') for (const w of [400, 700]) specs.set(`${w} 64px "${l.style.nameFont}"`, all + l.tag + l.dates + l.note + '0123456789')
+      if (l.nameLook) specs.set(`${l.nameLook.bold ? Math.max(700, l.nameLook.weight) : l.nameLook.weight} 64px "${l.nameLook.font}"`, all + all.toUpperCase())
       continue
     }
     if (l.kind === 'table') {

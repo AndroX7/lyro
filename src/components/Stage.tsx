@@ -457,6 +457,34 @@ function ScreenOverlay({ W, H, inv }: { W: number; H: number; inv: number }) {
  * A selected table's column and row lines, to drag: a column line moves the border between two
  * columns, a row line sets every row's height. The one being dragged stays lit, with its sizes.
  */
+/**
+ * The selected layer's frame: its size / rotate handles and its position label, drawn above all the layers.
+ * Only the handles take the pointer; it carries the layer's id, so a handle grabbed here resizes that layer
+ * even where another layer lies on top of it.
+ */
+function SelectionFrame({ l, W, H, top, panning }: { l: Layer; W: number; H: number; top: number; panning: boolean }) {
+  const turn = rotationOf(l)
+  return (
+    <div data-layer={l.id} className={'layer sel sel-frame' + (l.locked ? ' locked' : '')}
+      style={{ left: layerX(l, W), top: layerY(l, H), width: l.w, height: layerHeight(l), zIndex: top, transform: turn ? `rotate(${turn}deg)` : undefined }}>
+      {/* a turned layer: its label stays upright */}
+      <span className={'badge' + (isAuto(l) ? ' auto' : '')} style={turn ? { transform: `rotate(${-turn}deg) scale(var(--inv))` } : undefined}>
+        {l.locked && <Icon.lock />}{layerX(l, W)}, {layerY(l, H)}{isAuto(l) ? ' · auto' : ''}
+        {l.kind !== 'text' && <span className="dim"> · {l.w}×{l.h}</span>}
+        {turn !== 0 && <span className="dim"> · {turn}°</span>}
+        {panning && <span className="dim"> · drag to move the image</span>}
+      </span>
+      {!l.locked && !panning && <>
+        <i className="handle h-w" data-handle="w" />
+        <i className="handle h-e" data-handle="e" />
+        {l.kind !== 'text' && <i className="handle h-s" data-handle="s" />}
+        <i className="handle h-se" data-handle="se" />
+        {(l.kind === 'image' || l.kind === 'frame') && <i className="handle h-rot" data-handle="rot" title="Drag to rotate (Shift: 15° steps)" />}
+      </>}
+    </div>
+  )
+}
+
 function TableGrips({ l, drag }: { l: TableLayer; drag: { kind: 'tcol' | 'trow'; i: number } | null }) {
   const g = tableLines(l)
   const total = l.columns.reduce((a, c) => a + c.width, 0) || 1
@@ -488,6 +516,8 @@ export function Stage() {
   const assets = useStore(s => s.assets)
   const sel = useStore(s => s.sel)
   const multi = sel.length > 1
+  // the selected layer's handles and label, over every other layer (a neighbour on top must not cover them)
+  const selFrame = !multi && sel.length === 1 ? doc.layers.find(l => l.id === sel[0] && l.visible) : undefined
   const tool = useStore(s => s.tool)
   const zoom = useStore(s => s.zoom)
   const checker = useStore(s => s.checker)
@@ -858,30 +888,15 @@ export function Stage() {
                     style={{ left: layerX(l, W), top: layerY(l, H), width: l.w, height: layerHeight(l), zIndex: doc.layers.length - i, transform: rotationOf(l) ? `rotate(${rotationOf(l)}deg)` : undefined }}
                   >
                     {ghost && asset && <img className="frame-ghost" src={asset.url} alt="" style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
-                    {single && (
-                      // a turned layer: its label stays upright
-                      <span className={'badge' + (isAuto(l) ? ' auto' : '')} style={rotationOf(l) ? { transform: `rotate(${-rotationOf(l)}deg) scale(var(--inv))` } : undefined}>
-                        {l.locked && <Icon.lock />}{layerX(l, W)}, {layerY(l, H)}{isAuto(l) ? ' · auto' : ''}
-                        {l.kind !== 'text' && <span className="dim"> · {l.w}×{l.h}</span>}
-                        {rotationOf(l) !== 0 && <span className="dim"> · {rotationOf(l)}°</span>}
-                        {panning && <span className="dim"> · drag to move the image</span>}
-                      </span>
-                    )}
                     {missing && <span className="missing-label">Missing image</span>}
                     {l.kind === 'frame' && !l.assetId && (
                       <span className="frame-hint" style={{ clipPath: frameClip(l) }}><span>{l.id === dropFrame ? 'Drop to fill' : 'Drop image or video'}</span></span>
                     )}
                     {single && !l.locked && l.kind === 'table' && <TableGrips l={l} drag={tableDrag} />}
-                    {single && !l.locked && !panning && <>
-                      <i className="handle h-w" data-handle="w" />
-                      <i className="handle h-e" data-handle="e" />
-                      {l.kind !== 'text' && <i className="handle h-s" data-handle="s" />}
-                      <i className="handle h-se" data-handle="se" />
-                      {(l.kind === 'image' || l.kind === 'frame') && <i className="handle h-rot" data-handle="rot" title="Drag to rotate (Shift: 15° steps)" />}
-                    </>}
                   </div>
                 )
               })}
+              {selFrame && <SelectionFrame l={selFrame} W={W} H={H} top={doc.layers.length + 1} panning={selFrame.kind === 'frame' && selFrame.id === editing && !!assets[selFrame.assetId]} />}
               {multi && <SelectionBox />}
               <ScreenOverlay W={W} H={H} inv={inv} />
               {editingLayer && <InlineEditor key={editingLayer.id} l={editingLayer} W={W} H={H} />}

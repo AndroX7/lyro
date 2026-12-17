@@ -367,7 +367,14 @@ export const useStore = create<State>((set, get) => ({
       const both = s.doc.layers.filter(x => x.link === l.link).every(x => ids.includes(x.id))
       relink.set(l.link, both ? uid('K') : undefined)
     }
+    // a copied split bracket (both halves) gets a split of its own; a lone copied half is a bracket of its own
+    const resplit = new Map<string, string>()
+    for (const l of picked) if (l.kind === 'bracket' && l.split && !resplit.has(l.split)) {
+      const both = s.doc.layers.filter(x => x.kind === 'bracket' && x.split === l.split).every(x => ids.includes(x.id))
+      resplit.set(l.split, both ? uid('S') : '')
+    }
     const copies = picked.map(l => cloneLayer(l, {
+      ...(l.kind === 'bracket' && l.split ? { split: resplit.get(l.split) ?? '' } : {}),
       link: l.link ? relink.get(l.link) : undefined,
       name: picked.length === 1 ? `${l.name} copy` : l.name, x: layerX(l, W) + 24, y: layerY(l, H) + 24, locked: false,
       // a lone copy stays in its group; copied parts of a group become loose layers

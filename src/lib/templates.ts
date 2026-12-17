@@ -159,7 +159,10 @@ export async function insertTemplate(id: string) {
   // a template always comes in fresh: an eliminated mark saved with it is dropped
   // a generator inserted twice must not share its counter: fresh link ids per insert
   const links = new Map<string, string>()
-  const layers = rec.layers.map((raw, i) => { const { dead: _dead, ...l } = normalizeLayer(raw, i); return (l.link ? { ...l, link: links.get(l.link) ?? links.set(l.link, uid('K')).get(l.link) } : l) as Layer }).map(l => {
+  // (the same for a split bracket's halves: they stay in sync with each other, not with the ones already there)
+  const splits = new Map<string, string>()
+  const layers = rec.layers.map((raw, i) => { const { dead: _dead, ...l } = normalizeLayer(raw, i); return (l.link ? { ...l, link: links.get(l.link) ?? links.set(l.link, uid('K')).get(l.link) } : l) as Layer })
+    .map(l => (l.kind === 'bracket' && l.split ? { ...l, split: splits.get(l.split) ?? splits.set(l.split, uid('S')).get(l.split)! } : l)).map(l => {
     const placed = scaleLayer(l, k, l.x ?? 0, l.y ?? 0, 0, 0)
     return cloneLayer(placed, { x: (placed.x ?? 0) + ox, y: (placed.y ?? 0) + oy, group })
   })

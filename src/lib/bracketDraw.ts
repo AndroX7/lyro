@@ -1,4 +1,4 @@
-import type { Asset, BracketLayer } from '../types'
+import type { Asset, BracketLayer, TextLayer, TextLook } from '../types'
 import { bracketSize, championOf, formatMatchDate, logoOf, matchBo, matchInfo, resolve, roundTitle, type Match, type Who } from './bracket'
 import { layerX, layerY } from './geometry'
 import { assetFrame } from './media'
@@ -14,7 +14,7 @@ const decided = (m: Match) => typeof m.winner === 'number' && !m.unused && !m.wa
 /** One replay of the bracket in seconds (0 when it has no results to replay). */
 export function bracketLoopLength(l: BracketLayer) {
   if (!l.loop || !l.visible) return 0
-  const lay = layoutOf(l)
+  const lay = replayLayout(l)
   let last = -1
   for (const c of lay.cards) if (decided(c.m)) last = Math.max(last, lay.depth.get(c.m.id) ?? 0)
   return last < 0 ? 0 : (last + 1) * STEP + DIM + Math.max(0, l.loopHold)
@@ -28,7 +28,20 @@ export function bracketLoopLength(l: BracketLayer) {
 function loopAges(l: BracketLayer, lay: BracketLayout, clock: number) {
   const P = bracketLoopLength(l)
   const t = P > 0 ? ((clock % P) + P) % P : Infinity
-  return new Map(lay.cards.map(c => [c.m.id, decided(c.m) ? t - (lay.depth.get(c.m.id) ?? 0) * STEP : Infinity]))
+  const depth = replayLayout(l).depth
+  return new Map(lay.cards.map(c => [c.m.id, decided(c.m) ? t - (depth.get(c.m.id) ?? 0) * STEP : Infinity]))
+}
+
+/**
+ * The layout the replay is timed on: the whole bracket's. A split bracket's two elements each show only
+ * their half, but replay round by round on the same clock, so they stay in step (and loop together).
+ */
+const wholes = new WeakMap<BracketLayer, BracketLayout>()
+function replayLayout(l: BracketLayer): BracketLayout {
+  if (!l.split || l.view === 'all') return layoutOf(l)
+  let w = wholes.get(l)
+  if (!w) { w = build({ ...l, view: 'all', split: '' }, 0, 0); wholes.set(l, w) }
+  return w
 }
 
 /**
@@ -75,25 +88,90 @@ interface Metrics {
   gapCross: number
 }
 
+/* ---------- team names: their size per design, their style, how wide they are ---------- */
+
+/** the team names' size in each design (design units): a custom name style keeps it */
+export const NAME_SIZE: Record<BracketLayer['design'], number> = { classic: 13.5, esports: 38, broadcast: 14, neon: 17 }
+
+/** The design's own look of the team names, as a text box look: where a custom name style starts. */
+export function defaultNameLook(l: BracketLayer): TextLook {
+  const st = l.style, d = l.design
+  return {
+    font: d === 'esports' ? st.nameFont : st.font, weight: d === 'esports' ? 400 : d === 'broadcast' ? 800 : d === 'neon' ? 700 : 600, bold: false,
+    size: NAME_SIZE[d], track: 0, upper: d === 'esports' || d === 'broadcast', fill: 'solid', c1: st.text, c2: st.accent,
+    glow: false, glowC: d === 'esports' ? st.win : st.accent, glowB: 10,
+    stroke: (st.outlineW ?? 0) > 0, strokeC: st.outlineC, strokeW: Math.max(1, st.outlineW ?? 0), fx: 'none', fxSpeed: 2, fxC: st.accent,
+  }
+}
+
+const lookFont = (k: TextLook, size: number) => `${k.bold ? Math.max(k.weight, 700) : k.weight} ${size}px "${k.font}", Inter, system-ui, sans-serif`
+
+/** a team name's font in its design (no custom style): the widest weight it is drawn with */
+function designNameFont(l: BracketLayer) {
+  const st = l.style, size = NAME_SIZE[l.design]
+  if (l.design === 'esports') return `400 ${size}px "${st.nameFont}", Inter, system-ui, sans-serif`
+  return `${l.design === 'classic' || l.design === 'broadcast' ? 800 : 700} ${size}px "${st.font}", Inter, system-ui, sans-serif`
+}
+
+/** fonts finishing loading change how wide names are: layouts that fit the names are measured again */
+let fontEpoch = 0
+const fontWaiters = new Set<() => void>()
+/** called once a name font that was still loading is in (the layouts are measured again by then) */
+export const onNameFontLoaded = (f: () => void) => { fontWaiters.add(f); return () => { fontWaiters.delete(f) } }
+const loading = new Set<string>()
+/** Is this font there to measure with? If not, it is loaded, and fitted layouts are measured again after. */
+function fontReady(font: string) {
+  const fs = typeof document !== 'undefined' ? document.fonts : undefined
+  if (!fs || fs.check(font)) return true
+  if (!loading.has(font)) {
+    loading.add(font)
+    fs.load(font).then(() => { fontEpoch++; for (const f of fontWaiters) f() }, () => {}).finally(() => loading.delete(font))
+  }
+  return false
+}
+
+let measurer: CanvasRenderingContext2D | null = null
+/** How wide the longest team name is drawn (design units), with the room a crown needs. */
+function namesWidth(l: BracketLayer) {
+  measurer ??= document.createElement('canvas').getContext('2d')
+  const g = measurer
+  if (!g) return 0
+  const lk = l.nameLook
+  const upper = lk ? lk.upper : l.design === 'esports' || l.design === 'broadcast'
+  g.font = lk ? lookFont(lk, NAME_SIZE[l.design]) : designNameFont(l)
+  // still loading: measured with the fallback for now, again once it is in
+  fontReady(g.font)
+  let w = 0
+  for (const p of l.players) {
+    const t = upper ? p.trim().toUpperCase() : p.trim()
+    w = Math.max(w, g.measureText(t).width + (lk ? lk.track * [...t].length : 0))
+  }
+  return Math.ceil(w) + 20
+}
+
 function metricsOf(l: BracketLayer, dm = 0, dc = 0): Metrics {
   const infos = Object.values(l.info)
+  // fitted cards: the name area as wide as the longest name (within limits: a slot still to be decided
+  // keeps room for "Winner of 12", a very long name is shortened with …)
+  const fit = l.fitNames ? namesWidth(l) : 0
+  const room = (own: number, min: number) => (fit ? Math.max(min, Math.min(own * 3, fit)) - own : 0)
   const anyTime = infos.some(i => i.time)
   const anyInfo = l.bestOf > 0 || infos.some(i => i.date || i.time || i.bo)
   const logos = Object.keys(l.logos).length > 0
   if (l.design === 'broadcast') {
     return {
       design: 'broadcast', rowH: 36, rowGap: 0, logo: 30, nameW: 0, scoreGap: 0, scoreW: 34, logos,
-      cw: 272, ch: 72, head: anyInfo ? 18 : 0, left: 0, gapMain: 70 + dm, gapCross: 30 + dc,
+      cw: 272 + room(176, 96), ch: 72, head: anyInfo ? 18 : 0, left: 0, gapMain: 70 + dm, gapCross: 30 + dc,
     }
   }
   if (l.design === 'neon') {
     return {
       design: 'neon', rowH: 40, rowGap: 4, logo: 30, nameW: 0, scoreGap: 0, scoreW: 72, logos,
-      cw: 304, ch: 84, head: anyInfo ? 24 : 0, left: 0, gapMain: 66 + dm, gapCross: 28 + dc,
+      cw: 304 + room(175, 104), ch: 84, head: anyInfo ? 24 : 0, left: 0, gapMain: 66 + dm, gapCross: 28 + dc,
     }
   }
   if (l.design === 'esports') {
-    const rowH = 56, logo = 56, nameW = 168, scoreGap = 6, scoreW = 52
+    const rowH = 56, logo = 56, nameW = 168 + room(144, 96), scoreGap = 6, scoreW = 52
     return {
       design: 'esports', rowH, rowGap: 6, logo, nameW, scoreGap, scoreW, logos,
       cw: logo + 2 + nameW + scoreGap + scoreW, ch: rowH * 2 + 6, head: 30, left: anyTime ? 30 : 0,
@@ -102,7 +180,7 @@ function metricsOf(l: BracketLayer, dm = 0, dc = 0): Metrics {
   }
   return {
     design: 'classic', rowH: 28, rowGap: 0, logo: 0, nameW: 0, scoreGap: 0, scoreW: 36, logos,
-    cw: 220, ch: 56, head: anyInfo ? 18 : 0, left: 0, gapMain: 56 + dm, gapCross: 18 + dc,
+    cw: 220 + room(logos ? 128 : 154, 90), ch: 56, head: anyInfo ? 18 : 0, left: 0, gapMain: 56 + dm, gapCross: 18 + dc,
   }
 }
 
@@ -127,6 +205,8 @@ export interface BracketLayout {
   /** broadcast: the title banner and the note strip (their top and height) */
   banner: { y: number; h: number } | null
   footer: { y: number; h: number } | null
+  /** fonts loaded when it was measured (for cards fitted to the names) */
+  epoch: number
 }
 
 const layouts = new WeakMap<BracketLayer, BracketLayout>()
@@ -138,7 +218,7 @@ const layouts = new WeakMap<BracketLayer, BracketLayout>()
  */
 export function layoutOf(l: BracketLayer): BracketLayout {
   const hit = layouts.get(l)
-  if (hit) return hit
+  if (hit && (!l.fitNames || hit.epoch === fontEpoch)) return hit
   const sx = l.sx ?? 1, sy = l.sy ?? 1
   const base = baseOf(l)
   let out = base.lay
@@ -168,7 +248,7 @@ export function layoutOf(l: BracketLayer): BracketLayout {
  */
 let lastBase: { key: unknown[]; lay: BracketLayout; slopes: () => { wm: number; wc: number; hm: number; hc: number } } | null = null
 function baseOf(l: BracketLayer) {
-  const key = [l.players, l.results, l.info, l.logos, l.format, l.view, l.third, l.reset, l.design, l.orient, l.title, l.bestOf, l.tag, l.dates, l.note, l.eventLogo]
+  const key = [l.players, l.results, l.info, l.logos, l.format, l.view, l.third, l.reset, l.design, l.orient, l.title, l.bestOf, l.tag, l.dates, l.note, l.eventLogo, l.split, l.fitNames, l.nameLook, l.fitNames ? fontEpoch : 0]
   if (lastBase && lastBase.key.every((v, i) => v === key[i])) return lastBase
   const lay = build(l, 0, 0)
   let sl: { wm: number; wc: number; hm: number; hc: number } | null = null
@@ -210,10 +290,13 @@ function build(l: BracketLayer, dm: number, dc: number): BracketLayout {
   const label = (m: number, c: number, text: string, kind: Label['kind'], above = false) => labels.push({ ...at(m, c), text, kind, above })
 
   let top = PAD
+  // split into two elements: the title / banner go with the upper half, the note and the grand final(s)
+  // with one of them only (the note under the lower half, the finals after the upper one)
+  const piece = double && !!l.split && l.view !== 'all' ? l.view : null
   // broadcast: a banner (logo, tag, title, dates) instead of the plain title
-  const banner = l.design === 'broadcast' && !!(l.title.trim() || (l.tag ?? '').trim() || (l.dates ?? '').trim() || l.eventLogo)
+  const banner = piece !== 'lower' && l.design === 'broadcast' && !!(l.title.trim() || (l.tag ?? '').trim() || (l.dates ?? '').trim() || l.eventLogo)
   if (banner) top += BANNER
-  else if (l.title.trim()) { labels.push({ x: PAD, y: top + 26, text: l.title.trim(), kind: 'title' }); top += TITLE }
+  else if (piece !== 'lower' && l.title.trim()) { labels.push({ x: PAD, y: top + 26, text: l.title.trim(), kind: 'title' }); top += TITLE }
   // horizontal: the title pushes everything down = the cross axis; vertical: the main axis
   const mainStart = (vertical ? top : PAD) + (vertical ? (double ? SECTION : 0) + 24 : 0)
   let crossTop = vertical ? PAD : top
@@ -293,7 +376,7 @@ function build(l: BracketLayer, dm: number, dc: number): BracketLayout {
   }
 
   // ---- grand finals: after both halves, between the two finals
-  if (double) {
+  if (double && piece !== 'lower') {
     const col = Math.max(showUpper ? upperCols : 0, showLower ? lowerCols : 0)
     const uf = pos.get(`W${k}-0`), lf = pos.get(`L${2 * k - 2}-0`)
     const gc = uf && lf ? (uf.c + lf.c) / 2 : (uf ?? lf)!.c
@@ -339,11 +422,11 @@ function build(l: BracketLayer, dm: number, dc: number): BracketLayout {
   const mains = [...new Set(cards.map(c => (vertical ? -c.y : c.x)))].sort((p, q) => p - q)
   const depth = new Map(cards.map(c => [c.m.id, mains.indexOf(vertical ? -c.y : c.x)]))
   // broadcast: the note strip under everything
-  const footY = l.design === 'broadcast' && (l.note ?? '').trim() ? h + 22 : 0
+  const footY = piece !== 'upper' && l.design === 'broadcast' && (l.note ?? '').trim() ? h + 22 : 0
   if (footY) h = footY + FOOT
   return {
     w: Math.max(w + PAD, banner ? 620 : 300), h: h + PAD, cards, links, vertical, labels, champion: championOf(ms), finalId, nums: new Map(ms.map(m => [m.id, m.num])), mx, depth,
-    banner: banner ? { y: PAD, h: BANNER - 24 } : null, footer: footY ? { y: footY, h: FOOT } : null,
+    banner: banner ? { y: PAD, h: BANNER - 24 } : null, footer: footY ? { y: footY, h: FOOT } : null, epoch: fontEpoch,
   }
 }
 
@@ -531,8 +614,101 @@ function cardFill(ctx: CanvasRenderingContext2D, st: BracketLayer['style'], x: n
   return g
 }
 
+/* ---------- styled team names ----------
+ * With a custom name style, the team names are drawn like text boxes (the same renderer, its cached bitmaps and
+ * looping effects): measured and placed with the card, then drawn in pixels once the cards are down, so they
+ * stay as sharp as any text on the overlay.
+ */
+
+interface NameJob { key: string; text: string; x: number; cy: number; w: number; a: number; look: TextLook }
+interface NameEnv { id: string; look: TextLook; size: number; base: number; win: string; lose: string; jobs: NameJob[] }
+/** the bracket being drawn, when it has a name style (drawing is synchronous: one at a time) */
+let names: NameEnv | null = null
+
+/** the look recoloured for a winner / loser (a solid fill takes their colour; a gradient stays) */
+const variants = new WeakMap<TextLook, Map<string, TextLook>>()
+function lookFor(env: NameEnv, state: 'plain' | 'won' | 'lost') {
+  const lk = env.look
+  if (state === 'plain' || lk.fill !== 'solid') return lk
+  let m = variants.get(lk)
+  if (!m) { m = new Map(); variants.set(lk, m) }
+  const c1 = state === 'won' ? env.win : env.lose, key = state + c1
+  let v = m.get(key)
+  if (!v) { v = { ...lk, c1 }; m.set(key, v) }
+  return v
+}
+
+/**
+ * A team name in the bracket's name style at (x, cy) within `maxW`: its winner's glow pulse drawn now, the
+ * name itself queued. Returns how wide it is, or null without a name style (the design draws its own).
+ */
+function styledName(ctx: CanvasRenderingContext2D, key: string, text: string, x: number, cy: number, maxW: number,
+  o: { won: boolean; lost: boolean; fade: number; glow: number; glowC: string; blur: number }): number | null {
+  const env = names
+  if (!env) return null
+  const lk = env.look
+  ctx.font = lookFont(lk, env.size)
+  const t = lk.upper ? text.toUpperCase() : text
+  const shown = fit(ctx, t, Math.max(0, maxW - lk.track * [...t].length))
+  const width = ctx.measureText(shown).width + lk.track * [...shown].length
+  if (o.won) glowText(ctx, shown, x, cy, env.size, o.glowC, o.blur, o.glow)
+  env.jobs.push({ key: `${env.id}:${key}`, text: shown, x, cy, w: width, a: (ctx.globalAlpha / env.base) * (o.lost ? o.fade : 1), look: lookFor(env, o.won ? 'won' : o.lost ? 'lost' : 'plain') })
+  return width
+}
+
+const LH = 1.2
+/** text boxes kept while nothing about them changes, so their cached bitmaps are reused frame after frame */
+const boxes = new Map<string, TextLayer>()
+
+/** Draw the queued names in pixels: the bracket's design unit (0, 0) is at (X0, Y0), `k` px per unit. */
+function flushNames(ctx: CanvasRenderingContext2D, env: NameEnv, X0: number, Y0: number, k: number, clock: number, text?: NameRenderer) {
+  const size = Math.round(Math.max(1, env.size * k) * 10) / 10
+  for (const j of env.jobs) {
+    if (j.a <= 0.01 || !j.text) continue
+    const lk = j.look
+    // the box: a little wider than the text (it never wraps), centred on the row
+    const x = Math.round(X0 + j.x * k), y = Math.round(Y0 + j.cy * k - (size * LH) / 2), w = Math.ceil(j.w * k + size)
+    ctx.save()
+    ctx.globalAlpha *= Math.min(1, j.a)
+    if (text) {
+      // the box sits at (0, 0) and is moved there: dragging the bracket keeps the very same box (no new
+      // objects, its bitmaps reused); whole pixels, so they stay sharp
+      const prev = boxes.get(j.key)
+      const tl: TextLayer = prev && prev.text === j.text && prev.w === w && prev.size === size && boxLook.get(prev) === lk ? prev : {
+        id: j.key, kind: 'text', name: '', x: 0, y: 0, w, visible: true, locked: false, dot: '#fff', group: null, anim: null,
+        text: j.text, font: lk.font, weight: lk.weight, bold: lk.bold, size, lh: LH, track: Math.round(lk.track * k * 10) / 10,
+        align: 'left', fill: lk.fill, c1: lk.c1, c2: lk.c2,
+        glow: lk.glow, glowC: lk.glowC, glowB: Math.round(lk.glowB * k), stroke: lk.stroke, strokeC: lk.strokeC, strokeW: Math.round(lk.strokeW * k * 10) / 10,
+        fx: lk.fx, fxSpeed: lk.fxSpeed, fxC: lk.fxC,
+      }
+      if (tl !== prev) {
+        boxes.delete(j.key)
+        if (boxes.size > 3000) boxes.delete(boxes.keys().next().value!)
+        boxes.set(j.key, tl)
+        boxLook.set(tl, lk)
+      }
+      ctx.translate(x, y)
+      text(ctx, tl, clock)
+    } else {
+      // thumbnails: the font and the colour
+      ctx.font = lookFont(lk, size)
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = lk.c1
+      ctx.fillText(j.text, x, Y0 + j.cy * k)
+    }
+    ctx.restore()
+  }
+}
+const boxLook = new WeakMap<TextLayer, TextLook>()
+
+/** draws a text box (the overlay's own text renderer) */
+export type NameRenderer = (ctx: CanvasRenderingContext2D, l: TextLayer, clock: number) => void
+
+/** A bracket's names' looping effect: its cycle in seconds (0 = none). */
+export const bracketNameFx = (l: BracketLayer) => (l.visible && l.nameLook && l.nameLook.fx !== 'none' ? l.nameLook.fxSpeed : 0)
+
 /** Draw a bracket layer at its place on the overlay. */
-export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer, W: number, H: number, assets: Record<string, Asset> = {}, instant = false, clock = 0) {
+export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer, W: number, H: number, assets: Record<string, Asset> = {}, instant = false, clock = 0, text?: NameRenderer) {
   const lay = layoutOf(l)
   const X = layerX(l, W), Y = layerY(l, H)
   const k = Math.min(l.w / lay.w, l.h / lay.h)
@@ -540,8 +716,10 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
   const design = lay.mx.design
   const esports = design === 'esports'
   const f: Font = (size, weight = 500, family = st.font) => `${weight} ${size}px "${family}", Inter, system-ui, sans-serif`
+  const X0 = X + (l.w - lay.w * k) / 2, Y0 = Y + (l.h - lay.h * k) / 2
+  names = l.nameLook ? { id: l.id, look: l.nameLook, size: NAME_SIZE[design], base: ctx.globalAlpha || 1, win: design === 'classic' ? l.nameLook.c1 : st.win, lose: st.lose, jobs: [] } : null
   ctx.save()
-  ctx.translate(X + (l.w - lay.w * k) / 2, Y + (l.h - lay.h * k) / 2)
+  ctx.translate(X0, Y0)
   ctx.scale(k, k)
   ctx.textBaseline = 'middle'
 
@@ -601,6 +779,17 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
     else if (design === 'broadcast') drawBroadcastCard(ctx, l, lay, c, crowned, assets, f, ages)
     else if (design === 'neon') drawNeonCard(ctx, l, lay, c, crowned, assets, f, ages)
     else drawClassicCard(ctx, l, lay, c, crowned, assets, f, ages)
+  }
+  // styled names: drawn in pixels, over the cards and under the travelling winners
+  const env = names
+  names = null
+  if (env?.jobs.length) {
+    ctx.restore()
+    flushNames(ctx, env, X0, Y0, k, clock, text)
+    ctx.save()
+    ctx.translate(X0, Y0)
+    ctx.scale(k, k)
+    ctx.textBaseline = 'middle'
   }
   // winners on their way to the next match, over everything
   for (const t of tokens) {
@@ -807,12 +996,17 @@ function drawClassicCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
     ctx.fillStyle = !known || p === 'bye' ? rgba(st.muted, 0.8) : lost ? rgba(st.lose, 0.9 * fade) : st.text
     const label = known ? name(l, p) : fromText(c, slot, lay.nums)
     const crown = won && p === crowned
-    const shownName = fit(ctx, label, x + CW - 36 - nx - (crown ? 18 : 0))
-    if (won) glowText(ctx, shownName, nx, cy + 0.5, 13.5, rgba(st.accent, 0.7), 6, glow)
-    if (typeof p === 'number') outlineText(ctx, st, shownName, nx, cy + 0.5, won, lost ? 0.9 * fade : 1)
-    ctx.fillText(shownName, nx, cy + 0.5)
-    // the champion's crown, in the deciding final
-    if (crown) drawCrown(ctx, nx + ctx.measureText(shownName).width + 12, cy, st.accent)
+    const sw = typeof p === 'number' ? styledName(ctx, `${m.id}:${slot}`, label, nx, cy + 0.5, x + CW - 36 - nx - (crown ? 18 : 0), { won, lost, fade: 0.9 * fade, glow, glowC: rgba(st.accent, 0.7), blur: 6 }) : null
+    if (sw != null) {
+      if (crown) drawCrown(ctx, nx + sw + 12, cy, st.accent)
+    } else {
+      const shownName = fit(ctx, label, x + CW - 36 - nx - (crown ? 18 : 0))
+      if (won) glowText(ctx, shownName, nx, cy + 0.5, 13.5, rgba(st.accent, 0.7), 6, glow)
+      if (typeof p === 'number') outlineText(ctx, st, shownName, nx, cy + 0.5, won, lost ? 0.9 * fade : 1)
+      ctx.fillText(shownName, nx, cy + 0.5)
+      // the champion's crown, in the deciding final
+      if (crown) drawCrown(ctx, nx + ctx.measureText(shownName).width + 12, cy, st.accent)
+    }
     ctx.restore()
     // still on its way here: where it comes from, fading out
     if (reveal < 1) {
@@ -939,12 +1133,17 @@ function drawEsportsCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Br
       ctx.font = f(14, 600)
       ctx.fillStyle = rgba(st.muted, 0.9)
     }
-    const text = known ? name(l, p).toUpperCase() : fromText(c, slot, lay.nums)
-    const shownName = fit(ctx, text, mx.nameW - 24 - (crown ? 20 : 0))
-    if (won && known) glowText(ctx, shownName, nx + 12, ry + H / 2 + 2, Math.round(H * 0.68), rgba(st.win, 0.85), 12, glow)
-    if (typeof p === 'number') outlineText(ctx, st, shownName, nx + 12, ry + H / 2 + 2, won, lost ? fade : 1)
-    ctx.fillText(shownName, nx + 12, ry + H / 2 + (known ? 2 : 0))
-    if (crown) drawCrown(ctx, nx + 12 + ctx.measureText(shownName).width + 14, ry + H / 2, st.win)
+    const sw = typeof p === 'number' ? styledName(ctx, `${m.id}:${slot}`, name(l, p), nx + 12, ry + H / 2, mx.nameW - 24 - (crown ? 20 : 0), { won, lost, fade, glow, glowC: rgba(st.win, 0.85), blur: 12 }) : null
+    if (sw != null) {
+      if (crown) drawCrown(ctx, nx + 12 + sw + 14, ry + H / 2, st.win)
+    } else {
+      const text = known ? name(l, p).toUpperCase() : fromText(c, slot, lay.nums)
+      const shownName = fit(ctx, text, mx.nameW - 24 - (crown ? 20 : 0))
+      if (won && known) glowText(ctx, shownName, nx + 12, ry + H / 2 + 2, Math.round(H * 0.68), rgba(st.win, 0.85), 12, glow)
+      if (typeof p === 'number') outlineText(ctx, st, shownName, nx + 12, ry + H / 2 + 2, won, lost ? fade : 1)
+      ctx.fillText(shownName, nx + 12, ry + H / 2 + (known ? 2 : 0))
+      if (crown) drawCrown(ctx, nx + 12 + ctx.measureText(shownName).width + 14, ry + H / 2, st.win)
+    }
     ctx.restore()
     // still on its way here: where it comes from, fading out
     if (known && reveal < 1) {
@@ -1101,12 +1300,17 @@ function drawBroadcastCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: 
     const crown = won && p === crowned
     ctx.font = known ? f(14, 800) : f(14, 700)
     ctx.fillStyle = !known ? rgba(st.muted, 0.9) : p === 'bye' ? rgba(st.muted, 0.8) : won ? st.win : lost ? rgba(st.lose, fade) : st.text
-    const label = known ? name(l, p).toUpperCase() : '-'
-    const shown = fit(ctx, label, x + CW - BAR - 44 - nx - (crown ? 18 : 0))
-    if (won) glowText(ctx, shown, nx, cy + 0.5, 14, rgba(st.accent, 0.7), 8, glow)
-    if (typeof p === 'number') outlineText(ctx, st, shown, nx, cy + 0.5, won, lost ? fade : 1)
-    ctx.fillText(shown, nx, cy + 0.5)
-    if (crown) drawCrown(ctx, nx + ctx.measureText(shown).width + 13, cy, st.accent)
+    const sw = typeof p === 'number' ? styledName(ctx, `${m.id}:${slot}`, name(l, p), nx, cy + 0.5, x + CW - BAR - 44 - nx - (crown ? 18 : 0), { won, lost, fade, glow, glowC: rgba(st.accent, 0.7), blur: 8 }) : null
+    if (sw != null) {
+      if (crown) drawCrown(ctx, nx + sw + 13, cy, st.accent)
+    } else {
+      const label = known ? name(l, p).toUpperCase() : '-'
+      const shown = fit(ctx, label, x + CW - BAR - 44 - nx - (crown ? 18 : 0))
+      if (won) glowText(ctx, shown, nx, cy + 0.5, 14, rgba(st.accent, 0.7), 8, glow)
+      if (typeof p === 'number') outlineText(ctx, st, shown, nx, cy + 0.5, won, lost ? fade : 1)
+      ctx.fillText(shown, nx, cy + 0.5)
+      if (crown) drawCrown(ctx, nx + ctx.measureText(shown).width + 13, cy, st.accent)
+    }
     ctx.restore()
     // still on its way here: where it comes from, fading out
     if (known && reveal < 1) {
@@ -1215,11 +1419,16 @@ function drawNeonCard(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: Brack
     ctx.font = known ? f(17, 700) : f(13, 600)
     ctx.fillStyle = !known ? 'rgba(255,255,255,.75)' : p === 'bye' ? rgba(st.muted, 0.9) : won ? st.win : lost ? rgba(st.lose, fade) : st.text
     const label = known ? name(l, p) : fromText(c, slot, lay.nums)
-    const shown = fit(ctx, label, x + NW - 4 - nx - (crown ? 18 : 0))
-    if (won) glowText(ctx, shown, nx, cy + 0.5, 17, rgba(st.accent, 0.8), 9, glow)
-    if (typeof p === 'number') outlineText(ctx, st, shown, nx, cy + 0.5, won, lost ? fade : 1)
-    ctx.fillText(shown, nx, cy + 0.5)
-    if (crown) drawCrown(ctx, nx + ctx.measureText(shown).width + 13, cy, st.win)
+    const sw = typeof p === 'number' ? styledName(ctx, `${m.id}:${slot}`, label, nx, cy + 0.5, x + NW - 4 - nx - (crown ? 18 : 0), { won, lost, fade, glow, glowC: rgba(st.accent, 0.8), blur: 9 }) : null
+    if (sw != null) {
+      if (crown) drawCrown(ctx, nx + sw + 13, cy, st.win)
+    } else {
+      const shown = fit(ctx, label, x + NW - 4 - nx - (crown ? 18 : 0))
+      if (won) glowText(ctx, shown, nx, cy + 0.5, 17, rgba(st.accent, 0.8), 9, glow)
+      if (typeof p === 'number') outlineText(ctx, st, shown, nx, cy + 0.5, won, lost ? fade : 1)
+      ctx.fillText(shown, nx, cy + 0.5)
+      if (crown) drawCrown(ctx, nx + ctx.measureText(shown).width + 13, cy, st.win)
+    }
     ctx.restore()
     if (known && reveal < 1) {
       ctx.font = f(13, 600)

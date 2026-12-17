@@ -111,7 +111,7 @@ function RoleAlign({ l, role }: { l: TableLayer; role: TableTextRole }) {
 }
 
 /** The text box's typography and effects, for any look. */
-export function TextLookEditor({ look, onChange }: { look: TextLook; onChange: (p: Partial<TextLook>, now?: boolean) => void }) {
+export function TextLookEditor({ look, onChange, noSize = false }: { look: TextLook; onChange: (p: Partial<TextLook>, now?: boolean) => void; noSize?: boolean }) {
   const fonts = useStore(s => s.fonts)
   const commit = useStore.getState().commit
   const weights = weightsFor(look.font, fonts)
@@ -143,13 +143,13 @@ export function TextLookEditor({ look, onChange }: { look: TextLook; onChange: (
         </select>
       </div>
     </div>
-    <div className="field">
+    {!noSize && <div className="field">
       <div className="lbl">Size</div>
       <div className="range-row">
         <input type="range" min={6} max={120} value={Math.min(120, look.size)} aria-label="Size" onChange={e => onChange({ size: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} />
         <input className="in" type="number" min={4} max={300} value={look.size} aria-label="Size in pixels" onChange={e => e.target.value && onChange({ size: clamp(Number(e.target.value), 4, 300) })} onBlur={commit} />
       </div>
-    </div>
+    </div>}
     <div className="field">
       <div className="style-row">
         <div className="seg">
