@@ -336,6 +336,11 @@ export interface BracketLayer extends LayerBase {
   split: string
   /** the cards as wide as the longest team name needs (narrower or wider than the design's own width) */
   fitNames: boolean
+  /** every card's text (names, scores, schedule), relative to the design's own size (1 = as designed) */
+  textScale: number
+  /** every card's width and height, relative to the design's own (1 = as designed; the text keeps its size) */
+  cardW: number
+  cardH: number
   /**
    * the team names' text style, like a text box's (font, weight, case, spacing, colour / gradient, glow,
    * outline, effect); its `size` is not used: each design keeps its own name size. null = the design's own

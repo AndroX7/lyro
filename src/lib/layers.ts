@@ -40,7 +40,7 @@ const BRACKET_DEFAULTS: Omit<BracketLayer, 'id' | 'name' | 'dot'> = {
   kind: 'bracket', x: null, y: null, w: 1200, h: 600, lockAspect: true, visible: true, locked: false, group: null, anim: null,
   title: '', format: 'single', view: 'all', players: [], results: {}, third: false, reset: true, style: DEFAULT_STYLE,
   design: 'classic', orient: 'horizontal', logos: {}, info: {}, bestOf: 0, sx: 1, sy: 1, loop: false, loopHold: 2.5,
-  tag: '', dates: '', note: '', eventLogo: '', split: '', fitNames: false, nameLook: null,
+  tag: '', dates: '', note: '', eventLogo: '', split: '', fitNames: false, textScale: 1, cardW: 1, cardH: 1, nameLook: null,
 }
 
 export const CHAT_DEFAULTS: Omit<ChatLayer, 'id' | 'name' | 'dot'> = {
@@ -357,6 +357,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       split: typeof r.split === 'string' ? r.split.slice(0, 40) : '',
       // brackets saved before these existed keep their fixed card width and the design's own names
       fitNames: bool(r.fitNames, false),
+      textScale: num(r.textScale, d.textScale, 0.5, 3), cardW: num(r.cardW, d.cardW, 0.5, 3), cardH: num(r.cardH, d.cardH, 0.5, 3),
       nameLook: r.nameLook && typeof r.nameLook === 'object' ? normalizeLook(r.nameLook as Record<string, unknown>) : null,
     }
   }

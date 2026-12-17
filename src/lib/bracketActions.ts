@@ -84,7 +84,7 @@ const current = (id: string) => useStore.getState().doc.layers.find((l): l is Br
  */
 
 /** what the two halves of a split bracket share */
-const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'fitNames', 'nameLook'] as const
+const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'fitNames', 'nameLook', 'textScale', 'cardW', 'cardH'] as const
 
 /** the other half (halves) of a split bracket */
 export const splitPartners = (l: BracketLayer) =>
@@ -97,8 +97,8 @@ function synced(to: BracketLayer, from: BracketLayer, keep = false): BracketLaye
   return keep ? keptScale(to, next) : sized(next)
 }
 
-/** changes that make the cards wider or narrower (the names, their style, the logos) */
-const WIDENS = ['players', 'fitNames', 'nameLook', 'logos'] as const
+/** changes that make the cards wider or narrower (the names, their style, the logos, the card and text size) */
+const WIDENS = ['players', 'fitNames', 'nameLook', 'logos', 'textScale', 'cardW', 'cardH'] as const
 
 /**
  * The cards got wider or narrower: the bracket keeps its scale (the element grows or shrinks with them, so

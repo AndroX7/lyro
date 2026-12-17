@@ -1480,6 +1480,15 @@ function BracketInspector({ l }: { l: BracketLayer }) {
           <div className="lbl fx"><span>Cards fit the team names</span><Toggle label="Cards fit the team names" on={l.fitNames} onClick={() => updateBracket(l.id, { fitNames: !l.fitNames })} /></div>
           <p className="help sub">{l.fitNames ? 'Every card is as wide as the longest name needs: short names make it narrower, long ones wider. The text keeps its size.' : 'Cards keep the design\'s width; a long name is shortened with …'}</p>
         </div>
+        <div className="bk-scale">
+          <FxSlider label="Text size" hint="Every card's text: names, scores and the schedule (100% = the design's own)" min={50} max={300} value={Math.round(l.textScale * 100)} onChange={v => updateBracket(l.id, { textScale: v / 100 }, false)} />
+          <FxSlider label="Card width" hint="Every card's width; the text keeps its size (100% = the design's own)" min={50} max={300} value={Math.round(l.cardW * 100)} onChange={v => updateBracket(l.id, { cardW: v / 100 }, false)} />
+          <FxSlider label="Card height" hint="Every card's height; the text keeps its size (100% = the design's own)" min={50} max={300} value={Math.round(l.cardH * 100)} onChange={v => updateBracket(l.id, { cardH: v / 100 }, false)} />
+          {(l.textScale !== 1 || l.cardW !== 1 || l.cardH !== 1) && (
+            <button className="linkbtn" onClick={() => updateBracket(l.id, { textScale: 1, cardW: 1, cardH: 1 })}>Reset card & text size</button>
+          )}
+          <p className="help sub">Applies to every card; the bracket grows or shrinks with them. Rows grow with bigger text; a long name is shortened with … (make the cards wider, or turn on Cards fit the team names).</p>
+        </div>
         <div className="field bk-gap">
           <div className="lbl">Width <span className="dim">height follows the bracket</span></div>
           <NumIn k="W" label="Width" min={200} max={20000} value={l.w} onChange={v => v != null && v >= 50 && useStore.getState().setLayer(l.id, { w: Math.round(v), h: bracketHeightFor(l, Math.round(v)) })} />
