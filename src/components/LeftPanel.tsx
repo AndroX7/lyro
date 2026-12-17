@@ -322,7 +322,7 @@ export function LeftPanel() {
   useSyncExternalStore(subscribeTabs, tabsVersion)
   const tab = (TABS.find(([t]) => t === tabOf('left'))?.[0] ?? 'replace') as Tab
   const count = useStore(s => s.doc.layers.length)
-  const onAir = useStore(s => !!s.onAir)
+  const onAir = useStore(s => s.onAir.length > 0)
   return (
     <aside className="side left">
       <div className="tabs" role="tablist">

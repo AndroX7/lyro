@@ -10,7 +10,7 @@ import { canvasToBlob, downloadBlob, pickFile, slug } from './files'
 import { ensureFonts, fontFamilyFromFile, registerCustomFont } from './fonts'
 import { drawScene } from './render'
 import { PROJECT_EXT, ProjectError, deckAssetIds, normalizeDeck, normalizeDoc, packProject, singleSlideDeck, unpackProject, usedTFiles, type StoredAsset } from './projectFile'
-import { fromStored, toStored } from './slides'
+import { fromStored, linkFor, toStored } from './slides'
 import { clearAutosave, readAutosave, writeAutosave } from './persist'
 import { SAMPLE_LAYERS, sampleOverlay } from './sample'
 import { MEDIA_ACCEPT, MEDIA_TYPES, loadAsset, movingAssets } from './media'
@@ -280,14 +280,14 @@ export async function pickAndOpenProject() {
  * A new slide from an image, GIF or video (its overlay), opened in the editor. Big files get the same
  * "reduce before import" choice (resize / compress) as the first overlay.
  */
-export async function importSlide(file: Blob, name: string) {
+export async function importSlide(file: Blob, name: string, link = '') {
   if (!BACKGROUND_TYPES.includes(sniffType(file, name))) return toast('Use a PNG, JPG, WebP, GIF or MP4 file.')
   const picked = await offerReduce(file, name)
   if (!picked) return
   try {
     const bg = await makeBackground(picked.blob, picked.name)
     const title = picked.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 60) || 'Slide'
-    useStore.getState().addSlide(parkedSlide({ ...emptyDoc(), name: title, width: bg.width, height: bg.height }, bg))
+    useStore.getState().addSlide(parkedSlide({ ...emptyDoc(), name: title, width: bg.width, height: bg.height }, bg, { output: linkFor(link) }))
     const what = bg.kind === 'image' ? '' : bg.kind === 'video' ? ' (video)' : ' (animation)'
     toast(`New slide "${title}"${what}, ${bg.width}×${bg.height}.`)
   } catch (e) {
@@ -295,9 +295,9 @@ export async function importSlide(file: Blob, name: string) {
   }
 }
 
-export async function pickAndImportSlide() {
+export async function pickAndImportSlide(link = '') {
   const f = await pickFile(BACKGROUND_ACCEPT)
-  if (f) await importSlide(f, f.name)
+  if (f) await importSlide(f, f.name, link)
 }
 
 export async function pickAndImportBackground() {
@@ -459,7 +459,7 @@ export function startAutosave() {
   }
   return useStore.subscribe((s, prev) => {
     if (!s.hydrated || (s.doc === prev.doc && s.bg === prev.bg && s.fonts === prev.fonts && s.assets === prev.assets && s.slides === prev.slides
-      && s.deckName === prev.deckName && s.transitions === prev.transitions && s.defaultTransition === prev.defaultTransition && s.tfiles === prev.tfiles && s.onAir === prev.onAir)) return
+      && s.deckName === prev.deckName && s.transitions === prev.transitions && s.defaultTransition === prev.defaultTransition && s.tfiles === prev.tfiles && s.onAir === prev.onAir && s.outputs === prev.outputs)) return
     clearTimeout(timer)
     timer = setTimeout(flush, 700)
   })

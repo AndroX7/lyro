@@ -275,7 +275,7 @@ function TransitionPreview({ t, stingerLen }: { t: TransitionPreset; stingerLen:
   const slideId = useStore(st => st.slideId)
   const tfiles = useStore(st => st.tfiles)
   const air = slides.filter(x => x.role === 'slide')
-  const [fromId, setFrom] = useState(() => (onAir && onAir !== slideId ? onAir : air.find(x => x.id !== slideId)?.id) ?? air[0]?.id)
+  const [fromId, setFrom] = useState(() => onAir.find(id => id !== slideId) ?? air.find(x => x.id !== slideId)?.id ?? air[0]?.id)
   const [toId, setTo] = useState(() => (air.some(x => x.id === slideId) ? slideId : air[1]?.id ?? air[0]?.id))
   const ref = useRef<HTMLCanvasElement>(null)
   const [playing, setPlaying] = useState(false)

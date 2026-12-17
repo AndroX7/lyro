@@ -850,10 +850,21 @@ export interface TFile {
 /** 'slide': can go on air; 'transition': a designed transition (used by a "scene" transition), never on air by itself. */
 export type SlideRole = 'slide' | 'transition'
 
+/**
+ * An extra live link of the project: its slides go to an OBS link of their own, with its own slide on
+ * air. Slides not on one of these are on the project's main link (output '').
+ */
+export interface LiveOutput {
+  id: string
+  name: string
+}
+
 /** A slide that is not being edited right now (the edited one lives in the store's doc / bg / history). */
 export interface ParkedSlide {
   id: string
   role: SlideRole
+  /** the live link it is shown on: '' = the main one, else a LiveOutput id (designed transitions: always '') */
+  output: string
   /** transition played when this slide starts (goes on air); null = none of its own */
   transIn: string | null
   /** transition played when this slide ends (another slide replaces it); null = none of its own */

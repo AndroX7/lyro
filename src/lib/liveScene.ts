@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { RealtimeChannel } from '@supabase/supabase-js'
-import { currentSlides, useStore } from '../store'
+import { currentSlides, outputName, outputOf, useStore } from '../store'
 import { VIDEO_TYPES, sniffType } from './background'
 import { PLAIN_IMAGE_TYPES, slug, toPng } from './files'
 import { docAssetIds, layerFonts } from './layers'
@@ -16,21 +16,30 @@ import { usedTFiles } from './projectFile'
  * with the editor's renderer. Background, images, fonts and transition files are uploaded only when
  * they change, keyed by content hash. Which slide is on air is a separate "take" (take_slide()), so
  * operators can switch slides without touching the design.
+ *
+ * Slides on live links of their own (outputs) are published as scenes of their own, one link each, with
+ * their own take, control page and operators. The designed transitions go with every link.
  */
+
+/** A published live link. */
+export interface LinkInfo {
+  /** live link id */
+  id: string
+  /** Browser Source URL for OBS */
+  page: string
+}
 
 export interface LiveState {
   on: boolean
   status: 'off' | 'syncing' | 'live' | 'error'
-  /** live link id (known after the first publish) */
-  id: string | null
-  /** Browser Source URL for OBS */
-  page: string | null
+  /** per output ('' = the main link): its link, known after its first publish */
+  links: Record<string, LinkInfo>
   error: string | null
-  /** last take seen on the link (from this editor, an operator or a Stream Deck) */
-  take: Take | null
+  /** per output: the last take seen on its link (from this editor, an operator or a Stream Deck) */
+  takes: Record<string, Take>
 }
 
-export const useLive = create<LiveState>(() => ({ on: false, status: 'off', id: null, page: null, error: null, take: null }))
+export const useLive = create<LiveState>(() => ({ on: false, status: 'off', links: {}, error: null, takes: {} }))
 export const liveAvailable = !!supabase
 
 const THROTTLE_MS = 400
@@ -140,7 +149,8 @@ function skippedFile(name: string, e: unknown) {
   useStore.getState().showToast(`"${name}" could not be sent to OBS (${e instanceof Error ? e.message : 'upload failed'}); everything else is live.`)
 }
 
-let lastSent = ''
+/** per output: the scene last sent to its link */
+const lastSent = new Map<string, string>()
 /** set by replayLive(); the OBS page restarts the on-air slide's animations when this changes */
 let replay: number | undefined
 /** per slide, per group: set by replayGroupLive() */
@@ -150,9 +160,9 @@ async function publishScene() {
   const sb = supabase!
   const uid = await userId()
   const s = useStore.getState()
-  const { assets, fonts, tfiles } = s
+  const { assets, fonts, tfiles, outputs } = s
 
-  const slides: SlideScene[] = []
+  const all: { output: string; role: SlideScene['role']; scene: SlideScene }[] = []
   for (const x of currentSlides(s)) {
     const { doc, bg } = x
     const sceneAssets: Record<string, SceneFile> = {}
@@ -172,10 +182,13 @@ async function publishScene() {
       sceneFonts.push({ family: f.family, name: f.fileName, path: await putFile(uid, f.data, new Blob([f.data], { type }), f.fileName, type) })
     }
     const gr = Object.fromEntries(Object.entries(groupReplay[x.id] ?? {}).filter(([g]) => doc.groups[g]))
-    slides.push({
-      id: x.id, role: x.role, transIn: x.transIn, transOut: x.transOut, doc,
-      bg: bg && await putMedia(uid, bg.blob, bg.name, sniffType(bg.blob, bg.name)),
-      assets: sceneAssets, fonts: sceneFonts, ...(Object.keys(gr).length ? { groupReplay: gr } : {}),
+    all.push({
+      output: outputOf(outputs, x), role: x.role,
+      scene: {
+        id: x.id, role: x.role, transIn: x.transIn, transOut: x.transOut, doc,
+        bg: bg && await putMedia(uid, bg.blob, bg.name, sniffType(bg.blob, bg.name)),
+        assets: sceneAssets, fonts: sceneFonts, ...(Object.keys(gr).length ? { groupReplay: gr } : {}),
+      },
     })
   }
   const files: DeckScene['files'] = {}
@@ -185,67 +198,104 @@ async function publishScene() {
     const type = tfileType(f.blob, f.name)
     files[id] = { name: f.name, type, path: await putFile(uid, f.blob, f.blob, f.name, type) }
   }
-  const scene: DeckScene = { v: 2, name: s.deckName, slides, transitions: s.transitions, defaultTransition: s.defaultTransition, files, replay }
 
-  const name = slug(s.deckName, 'overlay')
-  // the scene holds the project name, so equal JSON means the same link and content
-  const json = JSON.stringify(scene)
-  if (json === lastSent && useLive.getState().page) return
+  // one scene per link that has a slide: its slides, then the designed transitions (used by any link)
+  const designed = all.filter(x => x.role === 'transition').map(x => x.scene)
+  const used = ['', ...outputs.map(o => o.id)].filter(o => all.some(x => x.role === 'slide' && x.output === o))
+  for (const output of used) {
+    const slides = [...all.filter(x => x.role === 'slide' && x.output === output).map(x => x.scene), ...designed]
+    const deckName = output ? `${s.deckName} · ${outputName(outputs, output)}` : s.deckName
+    const scene: DeckScene = { v: 2, name: deckName, slides, transitions: s.transitions, defaultTransition: s.defaultTransition, files, replay }
+    // the main link keeps the name it always had; the others add their output id (never made by slug())
+    const name = slug(s.deckName, 'overlay') + (output ? `@${output}` : '')
+    // the scene holds the project name, so equal JSON means the same link and content
+    const json = JSON.stringify(scene)
+    if (json === lastSent.get(output) && useLive.getState().links[output]) continue
 
-  const row = await sb.from('live_links')
-    .upsert({ owner: uid, name, scene, scene_at: new Date().toISOString() }, { onConflict: 'owner,name' })
-    .select('id').single()
-  if (row.error) throw new Error('Saving the live scene failed.')
-  const id = row.data.id as string
-  void sb.channel(liveChannel(id)).httpSend('update', {}).catch(() => {})
-  lastSent = json
-  const known = useLive.getState().id === id
-  useLive.setState({ id, page: `${location.origin}/obs/${id}` })
-  if (!known) await attachLink(id)
+    const row = await sb.from('live_links')
+      .upsert({ owner: uid, name, scene, scene_at: new Date().toISOString() }, { onConflict: 'owner,name' })
+      .select('id').single()
+    if (row.error) throw new Error('Saving the live scene failed.')
+    const id = row.data.id as string
+    void sb.channel(liveChannel(id)).httpSend('update', {}).catch(() => {})
+    lastSent.set(output, json)
+    const known = useLive.getState().links[output]?.id === id
+    useLive.setState(st => ({ links: { ...st.links, [output]: { id, page: `${location.origin}/obs/${id}` } } }))
+    if (!known) await attachLink(output, id)
+  }
+  // links no longer holding a slide: not followed any more
+  const gone = Object.keys(useLive.getState().links).filter(o => !used.includes(o))
+  if (gone.length) {
+    for (const o of gone) dropLink(o)
+    useLive.setState(st => {
+      const links = { ...st.links }, takes = { ...st.takes }
+      for (const o of gone) { delete links[o]; delete takes[o] }
+      return { links, takes }
+    })
+  }
 }
 
 /* ---------- takes (what is on air) ---------- */
 
-let takeChannel: RealtimeChannel | null = null
-let pendingTake: { slide: string; transition: string | null } | null = null
+/** per output: the channel its link's takes come in on */
+const takeChannels = new Map<string, RealtimeChannel>()
+/** per output: a take asked for before its link existed */
+const pendingTakes = new Map<string, { slide: string; transition: string | null }>()
 
-function applyTake(t: Take | null) {
-  const cur = useLive.getState().take
+function dropLink(output: string) {
+  const ch = takeChannels.get(output)
+  if (ch) void supabase?.removeChannel(ch)
+  takeChannels.delete(output)
+  pendingTakes.delete(output)
+  lastSent.delete(output)
+}
+
+function applyTake(output: string, t: Take | null) {
+  const cur = useLive.getState().takes[output]
   if (!t || (cur && cur.seq > t.seq)) return
-  useLive.setState({ take: t })
+  useLive.setState(st => ({ takes: { ...st.takes, [output]: t } }))
   const s = useStore.getState()
-  if (s.slides.some(x => x.id === t.slide) && s.onAir !== t.slide) s.setOnAir(t.slide)
+  // (a slide moved to another link since: that link decides whether it is on air)
+  const slide = s.slides.find(x => x.id === t.slide)
+  if (slide && outputOf(s.outputs, slide) === output && !s.onAir.includes(t.slide)) s.setOnAir(t.slide)
 }
 
 /** A link became known (first publish, or after a rename): follow its takes, and put something on air. */
-async function attachLink(id: string) {
+async function attachLink(output: string, id: string) {
   const sb = supabase!
-  if (takeChannel) void sb.removeChannel(takeChannel)
-  useLive.setState({ take: null })
-  takeChannel = sb.channel(deckChannel(id), { config: { private: true } })
-    .on('broadcast', { event: 'take' }, ({ payload }) => applyTake((payload as { take?: Take })?.take ?? null))
-    .subscribe()
+  const prev = takeChannels.get(output)
+  if (prev) void sb.removeChannel(prev)
+  useLive.setState(st => { const takes = { ...st.takes }; delete takes[output]; return { takes } })
+  takeChannels.set(output, sb.channel(deckChannel(id), { config: { private: true } })
+    .on('broadcast', { event: 'take' }, ({ payload }) => applyTake(output, (payload as { take?: Take })?.take ?? null))
+    .subscribe())
   const { data } = await sb.rpc('live_link', { p_id: id })
   const row = (data as { take: Take | null }[] | null)?.[0]
-  if (row?.take) applyTake(row.take)
+  if (row?.take) applyTake(output, row.take)
   const s = useStore.getState()
-  // nothing on air yet: the slide chosen here (or the first one) goes on air without a transition
-  const want = pendingTake ?? (!row?.take ? { slide: s.onAir ?? currentSlides(s).find(x => x.role === 'slide')!.id, transition: 'cut' } : null)
-  pendingTake = null
-  if (want) await sendTake(id, want.slide, want.transition)
+  // nothing on air yet: the slide chosen here (or the link's first one) goes on air without a transition
+  const mine = currentSlides(s).filter(x => x.role === 'slide' && outputOf(s.outputs, x) === output)
+  const first = mine.find(x => s.onAir.includes(x.id)) ?? mine[0]
+  const want = pendingTakes.get(output) ?? (!row?.take && first ? { slide: first.id, transition: 'cut' } : null)
+  pendingTakes.delete(output)
+  if (want) await sendTake(output, id, want.slide, want.transition)
 }
 
-/** Send a take to the live link. Before the link exists it is kept and sent after the first publish. */
+/** Send a take to the slide's live link. Before the link exists it is kept and sent after its first publish. */
 export async function takeLive(slide: string, transition: string | null) {
-  const { on, id } = useLive.getState()
-  if (!supabase || !on) return
-  if (!id) { pendingTake = { slide, transition }; return }
+  if (!supabase || !useLive.getState().on) return
+  const s = useStore.getState()
+  const x = s.slides.find(y => y.id === slide)
+  if (!x) return
+  const output = outputOf(s.outputs, x)
+  const id = useLive.getState().links[output]?.id
+  if (!id) { pendingTakes.set(output, { slide, transition }); return }
   // the scene must hold the slide before the server accepts it (a slide added a moment ago)
   if (timer || running || dirty) await flushNow()
-  await sendTake(id, slide, transition)
+  await sendTake(output, id, slide, transition)
 }
 
-async function sendTake(id: string, slide: string, transition: string | null) {
+async function sendTake(output: string, id: string, slide: string, transition: string | null) {
   if (!supabase) return
   const { data, error } = await supabase.rpc('take_slide', { p_id: id, p_slide: slide, p_transition: transition })
   if (error) {
@@ -253,7 +303,7 @@ async function sendTake(id: string, slide: string, transition: string | null) {
       ? 'Slides need the latest database update (supabase/migrations/0005_slides.sql).' : `Take failed: ${error.message}`)
     return
   }
-  applyTake(data as Take)
+  applyTake(output, data as Take)
   // fallback ping for players that can't join the private channel: they re-read the link
   void supabase.channel(liveChannel(id)).httpSend('update', {}).catch(() => {})
 }
@@ -317,14 +367,15 @@ export function setLive(on: boolean) {
   unsubscribe = undefined
   clearTimeout(timer)
   timer = undefined
-  if (takeChannel) { void supabase?.removeChannel(takeChannel); takeChannel = null }
-  if (!on || !supabase) return void useLive.setState({ on: false, status: 'off', id: null, error: null, take: null })
+  for (const o of [...takeChannels.keys()]) dropLink(o)
+  pendingTakes.clear()
+  lastSent.clear()
+  if (!on || !supabase) return void useLive.setState({ on: false, status: 'off', links: {}, error: null, takes: {} })
   useLive.setState({ on: true, status: 'syncing', error: null })
   unsubscribe = useStore.subscribe((s, p) => {
-    if (s.doc !== p.doc || s.bg !== p.bg || s.assets !== p.assets || s.fonts !== p.fonts || s.slides !== p.slides || s.deckName !== p.deckName
+    if (s.doc !== p.doc || s.bg !== p.bg || s.assets !== p.assets || s.fonts !== p.fonts || s.slides !== p.slides || s.outputs !== p.outputs || s.deckName !== p.deckName
       || s.transitions !== p.transitions || s.defaultTransition !== p.defaultTransition || s.tfiles !== p.tfiles) schedule()
   })
-  lastSent = ''
   schedule()
 }
 

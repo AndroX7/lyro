@@ -1,8 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { useAllSlides, useStore } from '../store'
+import { outputName, outputOf, useAllSlides, useStore } from '../store'
 import type { ParkedSlide } from '../types'
 import { Icon } from './icons'
-import { addBlankSlide, addDesignedTransition, deleteSlide, drawThumb, duplicateSlide, nextTransition, take } from '../lib/slides'
+import { NEW_LINK, addBlankSlide, addDesignedTransition, deleteSlide, drawThumb, duplicateSlide, linkFor, nextTransition, take } from '../lib/slides'
 import { useLive } from '../lib/liveScene'
 import { importSlide, pickAndImportSlide } from '../lib/actions'
 import { BACKGROUND_TYPES, sniffType } from '../lib/background'
@@ -21,9 +21,13 @@ export function SlideBar() {
   const transitions = useStore(s => s.transitions)
   const takeTransition = useStore(s => s.takeTransition)
   const defaultTransition = useStore(s => s.defaultTransition)
+  const outputs = useStore(s => s.outputs)
   const liveOn = useLive(s => s.on)
-  const by = useLive(s => s.take?.by)
+  const editingOutput = useStore(s => { const x = s.slides.find(y => y.id === s.slideId); return x ? outputOf(s.outputs, x) : '' })
+  const by = useLive(s => s.takes[editingOutput]?.by)
   const [addOpen, setAddOpen] = useState<React.CSSProperties | null>(null)
+  /** the live link a new slide goes to (the edited slide's, unless picked in the New slide panel) */
+  const [link, setLink] = useState('')
   const addRef = useRef<HTMLDivElement>(null)
   useClickAway(addRef, !!addOpen, () => setAddOpen(null))
   const [dropping, setDropping] = useState(false)
@@ -42,14 +46,17 @@ export function SlideBar() {
       e.stopPropagation()
       setDropping(false)
       const f = [...e.dataTransfer.files].find(x => BACKGROUND_TYPES.includes(sniffType(x)))
-      if (f) { close(); void importSlide(f, f.name) }
+      if (f) { close(); void importSlide(f, f.name, addOpen ? link : editingOutput) }
       else useStore.getState().showToast('Drop a PNG, JPG, WebP, GIF or MP4 to make a slide of it.')
     },
   }
 
   const air = all.filter(x => x.role === 'slide')
   const designed = all.filter(x => x.role === 'transition')
-  const onAirName = all.find(x => x.id === onAir)?.doc.name
+  // what is on air on each link (several links: named, one after the other)
+  const airs = ['', ...outputs.map(o => o.id)]
+    .map(o => ({ o, slide: air.find(x => onAir.includes(x.id) && outputOf(outputs, x) === o) }))
+    .filter(a => a.slide || (!a.o && !outputs.length))
   const editing = all.find(x => x.id === slideId)
   const { setTakeTransition, setTransitionsOpen } = useStore.getState()
   // what a take of the edited slide would use, from what is on air: its own "on start", the left
@@ -61,8 +68,10 @@ export function SlideBar() {
   return (
     <div className="slidebar" aria-label="Slides">
       <div className="sb-head">
-        <span className={'sb-onair' + (onAir ? ' on' : '')} title={by ? `Last switched by ${by}` : undefined}>
-          <i />{onAirName ? <>On air: <b>{onAirName}</b></> : 'Nothing on air'}{!liveOn && onAir && <span className="dim"> (OBS: go live)</span>}
+        <span className={'sb-onair' + (onAir.length ? ' on' : '')} title={by ? `Last switched by ${by}` : undefined}>
+          <i />{!airs.some(a => a.slide) ? 'Nothing on air' : <>On air: {airs.map((a, i) => (
+            <span key={a.o}>{i > 0 && ' · '}{outputs.length > 0 && <span className="dim">{outputName(outputs, a.o)} </span>}<b>{a.slide?.doc.name ?? '—'}</b></span>
+          ))}</>}{!liveOn && onAir.length > 0 && <span className="dim"> (OBS: go live)</span>}
         </span>
         <label className="sb-trans" title="Overrides the slides' own transitions for the next take only, then goes back to the slide's own">
           <span>Next take</span>
@@ -75,7 +84,7 @@ export function SlideBar() {
         </label>
         <div className="sb-btns">
         <button className="btn" onClick={() => setTransitionsOpen(true)} title="Edit transitions, stingers and the default"><Icon.transition />Transitions…</button>
-        <button className="btn primary take-btn" disabled={editing?.role !== 'slide' || (onAir === slideId)}
+        <button className="btn primary take-btn" disabled={editing?.role !== 'slide' || onAir.includes(slideId)}
           onClick={() => take(slideId)} title="Put the slide you are editing on air (Ctrl+Enter)">
           <Icon.play />Take
         </button>
@@ -85,27 +94,32 @@ export function SlideBar() {
         {air.map((x, i) => (
           <div key={x.id} className="sb-row">
             <span className="sb-idx" title={i < 9 ? `Alt+${i + 1} takes this slide` : undefined}>{i + 1}</span>
-            <SlideTile slide={x} editing={x.id === slideId} onAir={x.id === onAir} />
+            <SlideTile slide={x} editing={x.id === slideId} onAir={onAir.includes(x.id)} />
           </div>
         ))}
         <div className="menu-wrap sb-add" ref={addRef}>
-          <button className="sb-addbtn" onClick={e => { const st = anchorStyle(e.currentTarget, 380); setAddOpen(o => (o ? null : st)) }} aria-haspopup="dialog" aria-expanded={!!addOpen} title="Add a slide: import a file or start blank (or drop a file on the list)"><Icon.plus /><span>New slide</span></button>
+          <button className="sb-addbtn" onClick={e => { const st = anchorStyle(e.currentTarget, 380); setLink(editingOutput); setAddOpen(o => (o ? null : st)) }} aria-haspopup="dialog" aria-expanded={!!addOpen} title="Add a slide: import a file or start blank (or drop a file on the list)"><Icon.plus /><span>New slide</span></button>
           {addOpen && (
             <div className="menu sb-new" role="dialog" aria-label="New slide" style={addOpen}>
               <div className="eyebrow">New slide</div>
-              <button className={'sb-import' + (dropping ? ' on' : '')} onClick={() => { close(); void pickAndImportSlide() }}>
+              <label className="sb-link">
+                <span>Live link</span>
+                <LinkSelect value={link} onChange={setLink} />
+              </label>
+              <p className="help sub">{link === NEW_LINK ? 'The slide gets an OBS link of its own, with its own slide on air.' : 'Shown on this link: one of its slides is on air at a time.'}</p>
+              <button className={'sb-import' + (dropping ? ' on' : '')} onClick={() => { close(); void pickAndImportSlide(link) }}>
                 <Icon.upload />
                 <b>Import image, GIF or video</b>
                 <span>PNG, JPG, WebP, GIF or MP4 · or drop it here. The slide takes the file's size; big files can be resized or compressed first.</span>
               </button>
               <div className="sb-blank">
-                <button className="btn" onClick={() => { close(); void addBlankSlide() }} title="A transparent canvas the size of the slide you are editing">
+                <button className="btn" onClick={() => { close(); void addBlankSlide('slide', undefined, link) }} title="A transparent canvas the size of the slide you are editing">
                   <Icon.file />Blank, same size<span className="mono dim">{doc.width}×{doc.height}</span>
                 </button>
-                <BlankStart label="Or another size (transparent):" init={[doc.width, doc.height]} onCreate={(w, h) => { close(); void addBlankSlide('slide', { w, h }) }} />
+                <BlankStart label="Or another size (transparent):" init={[doc.width, doc.height]} onCreate={(w, h) => { close(); void addBlankSlide('slide', { w, h }, link) }} />
               </div>
               <div className="menu-sep" />
-              <button role="menuitem" onClick={() => { close(); void duplicateSlide(slideId) }}><Icon.copy />Duplicate this slide</button>
+              <button role="menuitem" onClick={() => { close(); void duplicateSlide(slideId, link) }}><Icon.copy />Duplicate this slide</button>
               <button role="menuitem" onClick={() => { close(); void addDesignedTransition() }}><Icon.transition />Design a transition…</button>
             </div>
           )}
@@ -116,6 +130,18 @@ export function SlideBar() {
         </>}
       </div>
     </div>
+  )
+}
+
+/** Pick a live link: the main one, the project's other links, or a new one. */
+function LinkSelect({ value, onChange }: { value: string; onChange: (link: string) => void }) {
+  const outputs = useStore(s => s.outputs)
+  return (
+    <select className="sel-in" value={value} onChange={e => onChange(e.target.value)} aria-label="Live link">
+      <option value="">{outputName(outputs, '')}</option>
+      {outputs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+      <option value={NEW_LINK}>New link…</option>
+    </select>
   )
 }
 
@@ -144,6 +170,8 @@ function useClickAway(ref: React.RefObject<HTMLElement | null>, open: boolean, c
 
 const SlideTile = memo(function SlideTile({ slide, editing, onAir }: { slide: ParkedSlide; editing: boolean; onAir: boolean }) {
   const transitions = useStore(s => s.transitions)
+  const outputs = useStore(s => s.outputs)
+  const link = outputOf(outputs, slide)
   const [menu, setMenu] = useState<React.CSSProperties | null>(null)
   const [renaming, setRenaming] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -162,6 +190,7 @@ const SlideTile = memo(function SlideTile({ slide, editing, onAir }: { slide: Pa
       <div className="sb-thumb">
         <Thumb slide={slide} live={editing} />
         {onAir && <span className="sb-badge air">ON AIR</span>}
+        {isAir && outputs.length > 0 && <span className="sb-badge link" title="The live link this slide is shown on">{outputName(outputs, link)}</span>}
         {isAir && !onAir && (
           <button className="sb-take" onClick={e => { e.stopPropagation(); take(slide.id) }} title="Take: put this slide on air"><Icon.play /></button>
         )}
@@ -187,6 +216,8 @@ const SlideTile = memo(function SlideTile({ slide, editing, onAir }: { slide: Pa
           <button role="menuitem" onClick={run(() => duplicateSlide(slide.id))}><Icon.copy />Duplicate</button>
           {isAir && <>
             <div className="menu-sep" />
+            <div className="menu-label">Live link <span className="dim">the OBS link it is shown on</span></div>
+            <LinkSelect value={link} onChange={v => { s.setSlideOutput(slide.id, linkFor(v)); close() }} />
             <div className="menu-label">▶ On start <span className="dim">when this slide goes on air</span></div>
             <select className="sel-in" value={slide.transIn ?? ''} onChange={e => s.setSlideMeta(slide.id, { transIn: e.target.value || null })} aria-label="Transition on start">
               <option value="">Default ({defName})</option>

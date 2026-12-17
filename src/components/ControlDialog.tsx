@@ -1,17 +1,23 @@
 import { useEffect, useState } from 'react'
-import { useAllSlides, useStore } from '../store'
+import { outputName, outputOf, useAllSlides, useStore } from '../store'
 import { Icon } from './icons'
 import { CopyRow } from './CopyRow'
 import { addOperator, clearControlToken, getControlToken, listOperators, removeOperator, rotateControlToken, useLive, type Operator } from '../lib/liveScene'
 
 /**
  * Who can switch slides on this link: operators (their own accounts, added by username), the
- * /control page, single-slide OBS links, and a secret key for Stream Deck / HTTP.
+ * /control page, single-slide OBS links, and a secret key for Stream Deck / HTTP. A project with
+ * several live links shows one link at a time (each has its own operators and key).
  */
 export function ControlDialog({ onClose }: { onClose: () => void }) {
-  const id = useLive(s => s.id)
-  const page = useLive(s => s.page)
-  const slides = useAllSlides().filter(x => x.role === 'slide')
+  const links = useLive(s => s.links)
+  const outputs = useStore(s => s.outputs)
+  const shown = ['', ...outputs.map(o => o.id)].filter(o => links[o])
+  const [picked, setPicked] = useState('')
+  const output = shown.includes(picked) ? picked : shown[0] ?? ''
+  const id = links[output]?.id ?? null
+  const page = links[output]?.page ?? null
+  const slides = useAllSlides().filter(x => x.role === 'slide' && outputOf(outputs, x) === output)
   const transitions = useStore(s => s.transitions)
   const [ops, setOps] = useState<Operator[] | null>(null)
   const [name, setName] = useState('')
@@ -41,6 +47,11 @@ export function ControlDialog({ onClose }: { onClose: () => void }) {
           <div><h3 id="ctlTitle">Operators & control</h3><p>Switch slides from another device, by other people, or from a Stream Deck.</p></div>
           <button className="btn icon ghost tr-x" onClick={onClose} aria-label="Close">×</button>
         </div>
+        {shown.length > 1 && (
+          <div className="seg ctl-links" role="tablist" aria-label="Live link">
+            {shown.map(o => <button key={o} role="tab" aria-selected={o === output} className={o === output ? 'on' : ''} onClick={() => { setPicked(o); setOps(null); setToken(undefined); setErr(null) }}>{outputName(outputs, o)}</button>)}
+          </div>
+        )}
         {!id ? <p className="help note">Publishing… the link appears in a moment.</p> : <>
           <div className="ctl-sec">
             <div className="eyebrow">Control page</div>

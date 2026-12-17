@@ -523,6 +523,10 @@ button.gname{justify-content:center}
 .sb-thumb canvas{width:100%;height:100%;object-fit:contain;display:block}
 .sb-badge{position:absolute;left:5px;top:5px;font:700 9px/1 var(--mono);letter-spacing:.06em;padding:3px 5px;border-radius:4px}
 .sb-badge.air{background:var(--danger);color:#1a0505}
+.sb-badge.link{left:auto;top:auto;right:5px;bottom:5px;max-width:calc(100% - 10px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(0,0,0,.65);color:#fff;letter-spacing:.02em}
+.sb-link{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-bottom:4px}
+.sb-link .sel-in{flex:1}
+.ctl-links{margin:0 0 12px}
 .ctl-tile-meta .sb-badge{position:static}
 .sb-num{position:absolute;right:5px;top:5px;font:600 10px/1 var(--mono);color:var(--muted);background:rgba(0,0,0,.55);padding:3px 5px;border-radius:4px}
 .sb-take{position:absolute;inset:auto 6px 6px auto;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--danger);color:#1a0505;opacity:0;transform:scale(.9);transition:opacity .12s,transform .12s}

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
-import type { Asset, Background, CustomFont, Doc, ExportFormat, FrameLayer, ShapeLayer, GroupFx, ImageLayer, Layer, LayerPatch, ParkedSlide, SlideRole, TFile, TextLayer, Tool, TransitionPreset } from './types'
+import type { Asset, Background, CustomFont, Doc, ExportFormat, FrameLayer, ShapeLayer, GroupFx, ImageLayer, Layer, LayerPatch, LiveOutput, ParkedSlide, SlideRole, TFile, TextLayer, Tool, TransitionPreset } from './types'
 import { cloneLayer, layerUnits, newFrameLayer, newImageLayer, newShapeLayer, newTextLayer, tidyGroups, uid } from './lib/layers'
 import { layerX, layerY } from './lib/geometry'
 import { disposeBackground, isAnimated } from './lib/background'
@@ -14,7 +14,7 @@ export const emptyDoc = (): Doc => ({ name: 'Untitled overlay', width: 1920, hei
 
 /** a slide as stored aside, with a fresh history */
 export function parkedSlide(doc: Doc, bg: Background | null, patch: Partial<ParkedSlide> = {}): ParkedSlide {
-  return { id: uid('S'), role: 'slide', transIn: null, transOut: null, doc, bg, past: [], future: [], lastSnap: JSON.stringify(doc), committedDoc: doc, ...patch }
+  return { id: uid('S'), role: 'slide', output: '', transIn: null, transOut: null, doc, bg, past: [], future: [], lastSnap: JSON.stringify(doc), committedDoc: doc, ...patch }
 }
 
 /** What a whole deck is made of (for loading, saving and publishing). */
@@ -26,7 +26,10 @@ export interface DeckData {
   transitions: TransitionPreset[]
   defaultTransition: string
   tfiles: Record<string, TFile>
-  onAir: string | null
+  /** extra live links (the main one is implicit) */
+  outputs: LiveOutput[]
+  /** the slide on air on each link (at most one per link) */
+  onAir: string[]
 }
 
 interface State {
@@ -41,8 +44,10 @@ interface State {
   defaultTransition: string
   /** files used by transitions (stinger videos, luma pictures, sounds) */
   tfiles: Record<string, TFile>
-  /** the slide on air in OBS (program) */
-  onAir: string | null
+  /** extra live links, besides the project's main one (output '') */
+  outputs: LiveOutput[]
+  /** the slides on air in OBS (program): at most one per live link */
+  onAir: string[]
   /** transition picked for the next take; null = the slide's own / the deck default */
   takeTransition: string | null
   transitionsOpen: boolean
@@ -157,12 +162,17 @@ interface State {
   removeSlide: (id: string) => void
   moveSlide: (id: string, dir: -1 | 1) => void
   setSlideMeta: (id: string, patch: { transIn?: string | null; transOut?: string | null; role?: SlideRole }) => void
+  /** move a slide to another live link ('' = the main one); it leaves the air of the one it was on */
+  setSlideOutput: (id: string, output: string) => void
+  /** a new, still empty live link (dropped again if no slide ends up on it) */
+  addOutput: () => string
   renameSlide: (id: string, name: string) => void
   setTransitions: (list: TransitionPreset[]) => void
   updateTransition: (id: string, patch: Partial<TransitionPreset>) => void
   setDefaultTransition: (id: string) => void
   addTFile: (f: TFile) => void
-  setOnAir: (id: string | null) => void
+  /** put a slide on air on its link (whatever was on air there leaves it) */
+  setOnAir: (id: string) => void
   setTakeTransition: (id: string | null) => void
   setTransitionsOpen: (open: boolean) => void
   replaceDeck: (deck: DeckData, fonts: CustomFont[], assets: Record<string, Asset>) => void
@@ -192,7 +202,8 @@ export const useStore = create<State>((set, get) => ({
   transitions: defaultPresets(),
   defaultTransition: DEFAULT_TRANSITION,
   tfiles: {},
-  onAir: null,
+  outputs: [],
+  onAir: [],
   takeTransition: null,
   transitionsOpen: false,
   doc: emptyDoc(),
@@ -458,7 +469,7 @@ export const useStore = create<State>((set, get) => ({
   setFonts: fonts => set({ fonts }),
   replaceProject: (doc, bg, fonts, assets) => {
     const slide = parkedSlide(doc, bg)
-    get().replaceDeck({ name: doc.name, slides: [slide], slideId: slide.id, transitions: defaultPresets(), defaultTransition: DEFAULT_TRANSITION, tfiles: {}, onAir: null }, fonts, assets)
+    get().replaceDeck({ name: doc.name, slides: [slide], slideId: slide.id, transitions: defaultPresets(), defaultTransition: DEFAULT_TRANSITION, tfiles: {}, outputs: [], onAir: [] }, fonts, assets)
   },
   showToast: msg => set({ toast: { msg, id: Date.now() } }),
 
@@ -483,7 +494,8 @@ export const useStore = create<State>((set, get) => ({
     const at = slides.findIndex(x => x.id === s.slideId)
     // designed transitions are kept after the slides
     const pos = slide.role === 'transition' ? slides.length : Math.min(at + 1, slides.filter(x => x.role === 'slide').length)
-    set({ slides: [...slides.slice(0, pos), slide, ...slides.slice(pos)] })
+    const next = [...slides.slice(0, pos), slide, ...slides.slice(pos)]
+    set({ slides: next, outputs: usedOutputs(s.outputs, next) })
     get().switchSlide(slide.id)
   },
   removeSlide: id => {
@@ -499,10 +511,12 @@ export const useStore = create<State>((set, get) => ({
     const after = get()
     const gone = after.slides.find(x => x.id === id)
     if (gone?.bg) disposeBackground(gone.bg)
+    const slidesLeft = after.slides.filter(x => x.id !== id)
     set({
-      slides: after.slides.filter(x => x.id !== id),
+      slides: slidesLeft,
       transitions: after.transitions.map(t => (t.slide === id ? { ...t, slide: null } : t)),
-      onAir: after.onAir === id ? null : after.onAir,
+      onAir: after.onAir.includes(id) ? after.onAir.filter(x => x !== id) : after.onAir,
+      outputs: usedOutputs(after.outputs, slidesLeft),
     })
   },
   moveSlide: (id, dir) => {
@@ -514,6 +528,20 @@ export const useStore = create<State>((set, get) => ({
     set({ slides: next })
   },
   setSlideMeta: (id, patch) => set(s => ({ slides: s.slides.map(x => (x.id === id ? { ...x, ...patch } : x)) })),
+  setSlideOutput: (id, output) => set(s => {
+    const target = s.slides.find(x => x.id === id)
+    if (!target || target.role !== 'slide' || target.output === output) return {}
+    const slides = s.slides.map(x => (x.id === id ? { ...x, output } : x))
+    return { slides, outputs: usedOutputs(s.outputs, slides), onAir: s.onAir.filter(x => x !== id) }
+  }),
+  addOutput: () => {
+    const names = new Set(get().outputs.map(o => o.name))
+    let n = 2
+    while (names.has(`Link ${n}`)) n++
+    const o = { id: uid('O'), name: `Link ${n}` }
+    set(s => ({ outputs: [...s.outputs, o] }))
+    return o.id
+  },
   renameSlide: (id, name) => {
     if (id === get().slideId) return get().setDocName(name)
     set(s => ({ slides: s.slides.map(x => (x.id === id ? { ...x, doc: { ...x.doc, name }, committedDoc: { ...x.committedDoc, name } } : x)) }))
@@ -528,7 +556,12 @@ export const useStore = create<State>((set, get) => ({
   updateTransition: (id, patch) => set(s => ({ transitions: s.transitions.map(t => (t.id === id ? { ...t, ...patch, id } : t)) })),
   setDefaultTransition: defaultTransition => set({ defaultTransition }),
   addTFile: f => set(s => ({ tfiles: { ...s.tfiles, [f.id]: f } })),
-  setOnAir: onAir => set({ onAir }),
+  setOnAir: id => set(s => {
+    const slide = s.slides.find(x => x.id === id)
+    if (!slide || s.onAir.includes(id)) return {}
+    const others = s.onAir.filter(x => s.slides.find(y => y.id === x)?.output !== slide.output)
+    return { onAir: [...others, id] }
+  }),
   setTakeTransition: takeTransition => set({ takeTransition }),
   setTransitionsOpen: transitionsOpen => set({ transitionsOpen, editing: null }),
   replaceDeck: (deck, fonts, assets) => {
@@ -539,7 +572,7 @@ export const useStore = create<State>((set, get) => ({
     const open = deck.slides.find(x => x.id === deck.slideId) ?? deck.slides[0]
     set({
       deckName: deck.name, slides: deck.slides, slideId: open.id, transitions: deck.transitions, defaultTransition: deck.defaultTransition,
-      tfiles: deck.tfiles, onAir: deck.onAir && deck.slides.some(x => x.id === deck.onAir) ? deck.onAir : null, takeTransition: null,
+      tfiles: deck.tfiles, outputs: usedOutputs(deck.outputs, deck.slides), onAir: oneOnAirPerLink(deck.onAir, deck.slides), takeTransition: null,
       doc: open.doc, bg: open.bg, fonts, assets, sel: [], editing: null, inspectGroup: null, zoom: null, tool: 'select', playhead: 0,
       playing: isAnimated(open.bg), animStart: null, groupReplay: {}, exportFormat: isAnimated(open.bg) ? 'mp4' : 'png',
     })
@@ -565,8 +598,31 @@ export function useAllSlides(): ParkedSlide[] {
 
 /** The whole deck as it is right now. */
 export function deckOf(s: State): DeckData {
-  return { name: s.deckName, slides: currentSlides(s), slideId: s.slideId, transitions: s.transitions, defaultTransition: s.defaultTransition, tfiles: s.tfiles, onAir: s.onAir }
+  return { name: s.deckName, slides: currentSlides(s), slideId: s.slideId, transitions: s.transitions, defaultTransition: s.defaultTransition, tfiles: s.tfiles, outputs: s.outputs, onAir: s.onAir }
 }
+
+/** the links still holding a slide (a slide on a link that is gone is on the main one) */
+function usedOutputs(outputs: LiveOutput[], slides: Pick<ParkedSlide, 'output'>[]) {
+  const kept = outputs.filter(o => slides.some(x => x.output === o.id))
+  return kept.length === outputs.length ? outputs : kept
+}
+
+/** the slides on air that still exist, at most one per link */
+function oneOnAirPerLink(onAir: string[], slides: Pick<ParkedSlide, 'id' | 'output' | 'role'>[]) {
+  const seen = new Set<string>()
+  return onAir.filter(id => {
+    const x = slides.find(y => y.id === id)
+    if (!x || x.role !== 'slide' || seen.has(x.output)) return false
+    seen.add(x.output)
+    return true
+  })
+}
+
+/** a live link's name ('' = the project's main link) */
+export const outputName = (outputs: LiveOutput[], id: string) => (id ? outputs.find(o => o.id === id)?.name ?? 'Main link' : 'Main link')
+
+/** the link a slide is shown on: its own, or the main one when that link is gone */
+export const outputOf = (outputs: LiveOutput[], slide: Pick<ParkedSlide, 'output'>) => (slide.output && outputs.some(o => o.id === slide.output) ? slide.output : '')
 
 /** the selected layer when exactly one is selected */
 export const selectedLayer = (s: Pick<State, 'doc' | 'sel'>) => (s.sel.length === 1 ? s.doc.layers.find(l => l.id === s.sel[0]) ?? null : null)

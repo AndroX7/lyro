@@ -1,4 +1,4 @@
-import { currentSlides, parkedSlide, useStore, type DeckData } from '../store'
+import { currentSlides, outputOf, parkedSlide, useStore, type DeckData } from '../store'
 import type { Background, ParkedSlide, TFile, TransitionKind } from '../types'
 import { createFrameReader, loadBackground } from './background'
 import { canvasToBlob, pickFile } from './files'
@@ -11,7 +11,8 @@ import { uid } from './layers'
 
 /**
  * Slides: one project holds several overlays, shown one at a time on the same OBS link.
- * The operator puts any slide on air ("Take") with a transition.
+ * The operator puts any slide on air ("Take") with a transition. Slides can also go to live links of
+ * their own (outputs): each link shows one of its slides, taken on its own.
  */
 
 const toast = (m: string) => useStore.getState().showToast(m)
@@ -20,8 +21,8 @@ const toast = (m: string) => useStore.getState().showToast(m)
 
 export function toStored(deck: DeckData): StoredDeck {
   return {
-    name: deck.name, slideId: deck.slideId, transitions: deck.transitions, defaultTransition: deck.defaultTransition, onAir: deck.onAir,
-    slides: deck.slides.map(x => ({ id: x.id, role: x.role, transIn: x.transIn, transOut: x.transOut, doc: x.doc, background: x.bg && { blob: x.bg.blob, name: x.bg.name } })),
+    name: deck.name, slideId: deck.slideId, transitions: deck.transitions, defaultTransition: deck.defaultTransition, outputs: deck.outputs, onAir: deck.onAir,
+    slides: deck.slides.map(x => ({ id: x.id, role: x.role, output: x.output, transIn: x.transIn, transOut: x.transOut, doc: x.doc, background: x.bg && { blob: x.bg.blob, name: x.bg.name } })),
     tfiles: Object.values(deck.tfiles).map(({ id, name, blob }) => ({ id, name, blob })),
   }
 }
@@ -39,14 +40,19 @@ export async function fromStored(d: StoredDeck): Promise<DeckData> {
       // slides that shared a file keep sharing it
       if (bg) bg.blob = x.background.blob
     }
-    slides.push(parkedSlide(doc, bg, { id: x.id, role: x.role, transIn: x.transIn, transOut: x.transOut }))
+    slides.push(parkedSlide(doc, bg, { id: x.id, role: x.role, output: x.output ?? '', transIn: x.transIn, transOut: x.transOut }))
   }
   const tfiles: Record<string, TFile> = {}
   for (const f of d.tfiles) tfiles[f.id] = makeTFile(f.id, f.name, f.blob)
-  return { name: d.name, slides, slideId: d.slideId, transitions: d.transitions, defaultTransition: d.defaultTransition, tfiles, onAir: d.onAir }
+  return { name: d.name, slides, slideId: d.slideId, transitions: d.transitions, defaultTransition: d.defaultTransition, tfiles, outputs: d.outputs ?? [], onAir: Array.isArray(d.onAir) ? d.onAir : d.onAir ? [d.onAir] : [] }
 }
 
 /* ---------- adding / removing ---------- */
+
+/** the link a new slide goes to: an existing one ('' = main), or NEW_LINK for a new link of its own */
+export const NEW_LINK = '+new'
+/** the link for a slide being added now (a new link is made here, once the slide is sure to exist) */
+export const linkFor = (target: string) => (target === NEW_LINK ? useStore.getState().addOutput() : target)
 
 async function blankBackground(w: number, h: number) {
   const c = document.createElement('canvas')
@@ -63,12 +69,12 @@ const nextName = (prefix: string) => {
 }
 
 /** A new empty slide: a transparent canvas, the size of the current one unless `size` is given. */
-export async function addBlankSlide(role: ParkedSlide['role'] = 'slide', size?: { w: number; h: number }) {
+export async function addBlankSlide(role: ParkedSlide['role'] = 'slide', size?: { w: number; h: number }, link = '') {
   const s = useStore.getState()
   try {
     const bg = await blankBackground(Math.round(size?.w ?? s.doc.width), Math.round(size?.h ?? s.doc.height))
     const name = nextName(role === 'transition' ? 'Transition' : 'Slide')
-    const slide = parkedSlide({ ...normalizeDoc({}), name, width: bg.width, height: bg.height }, bg, { role })
+    const slide = parkedSlide({ ...normalizeDoc({}), name, width: bg.width, height: bg.height }, bg, { role, output: role === 'slide' ? linkFor(link) : '' })
     useStore.getState().addSlide(slide)
     return slide
   } catch {
@@ -77,8 +83,8 @@ export async function addBlankSlide(role: ParkedSlide['role'] = 'slide', size?: 
   }
 }
 
-/** Copy a slide with its layers and overlay. */
-export async function duplicateSlide(id: string) {
+/** Copy a slide with its layers and overlay (on the same live link, unless `link` picks another). */
+export async function duplicateSlide(id: string, link?: string) {
   const src = currentSlides(useStore.getState()).find(x => x.id === id)
   if (!src) return
   try {
@@ -86,7 +92,8 @@ export async function duplicateSlide(id: string) {
     // same file as the original (its own decoder / video element): saved and uploaded once
     if (bg && src.bg) bg.blob = src.bg.blob
     const doc = { ...JSON.parse(JSON.stringify(src.doc)), name: `${src.doc.name} copy` }
-    useStore.getState().addSlide(parkedSlide(doc, bg, { role: src.role, transIn: src.transIn, transOut: src.transOut }))
+    const output = src.role === 'slide' ? (link == null ? src.output : linkFor(link)) : ''
+    useStore.getState().addSlide(parkedSlide(doc, bg, { role: src.role, output, transIn: src.transIn, transOut: src.transOut }))
     toast('Slide duplicated.')
   } catch {
     toast('Could not copy the slide.')
@@ -178,12 +185,20 @@ export function take(slideId: string, transition: string | null = useStore.getSt
   void takeLive(slideId, transition)
 }
 
-/** The transition a take of `toId` would use right now (from whatever is on air), and why. */
+/** The slide on air on `slide`'s live link, if any. */
+export function onAirBeside<T extends Pick<ParkedSlide, 'id' | 'output'>>(slides: T[], slide: Pick<ParkedSlide, 'output'>): T | undefined {
+  const { onAir, outputs } = useStore.getState()
+  const link = outputOf(outputs, slide)
+  return slides.find(x => onAir.includes(x.id) && outputOf(outputs, x) === link)
+}
+
+/** The transition a take of `toId` would use right now (from whatever is on air on its link), and why. */
 export function nextTransition(toId: string, picked = useStore.getState().takeTransition) {
   const s = useStore.getState()
   const slides = currentSlides(s)
   const to = slides.find(x => x.id === toId)
-  const from = slides.find(x => x.id === s.onAir && x.id !== toId)
+  const on = to && onAirBeside(slides, to)
+  const from = on && on.id !== toId ? on : undefined
   const preset = resolveTransition(s.transitions, picked, to?.transIn, s.defaultTransition, from?.transOut)
   return { preset, source: transitionSource(s.transitions, picked, to?.transIn, from?.transOut), from }
 }

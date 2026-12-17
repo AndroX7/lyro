@@ -1,5 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
-import type { CustomFont, Doc, SlideRole, TransitionPreset } from '../types'
+import type { CustomFont, Doc, LiveOutput, SlideRole, TransitionPreset } from '../types'
 import { normalizeWeather } from './weather'
 import { docAssetIds, layerFonts, normalizeElimFx, normalizeGroupFx, normalizeKey, normalizeLayer, tidyGroups } from './layers'
 import { DEFAULT_TRANSITION, normalizePresets, tfileType } from './transitions'
@@ -29,8 +29,9 @@ interface Manifest {
   doc?: Doc
   background?: FileRef | null
   /** v4 */
-  deck?: { name: string; slideId: string; defaultTransition: string; onAir: string | null; transitions: TransitionPreset[] }
-  slides?: { id: string; role: SlideRole; transIn: string | null; transOut?: string | null; doc: Doc; background: FileRef | null }[]
+  /** onAir: one slide id in projects saved before slides could have live links of their own */
+  deck?: { name: string; slideId: string; defaultTransition: string; onAir: string[] | string | null; outputs?: LiveOutput[]; transitions: TransitionPreset[] }
+  slides?: { id: string; role: SlideRole; output?: string; transIn: string | null; transOut?: string | null; doc: Doc; background: FileRef | null }[]
   tfiles?: (FileRef & { id: string })[]
   fonts: { family: string; file: string; fileName: string }[]
   assets?: { id: string; file: string; name: string; type: string }[]
@@ -42,6 +43,7 @@ export type StoredFile = StoredAsset
 export interface StoredSlide {
   id: string
   role: SlideRole
+  output: string
   transIn: string | null
   transOut: string | null
   doc: Doc
@@ -55,7 +57,9 @@ export interface StoredDeck {
   slideId: string
   transitions: TransitionPreset[]
   defaultTransition: string
-  onAir: string | null
+  outputs: LiveOutput[]
+  /** (a single id or null in older saves) */
+  onAir: string[] | string | null
   tfiles: StoredFile[]
 }
 
@@ -71,15 +75,20 @@ export interface LoadedProject {
 export function singleSlideDeck(doc: Doc, background: StoredSlide['background']): StoredDeck {
   const id = 'S' + crypto.randomUUID().replace(/-/g, '').slice(0, 10)
   return {
-    name: doc.name, slides: [{ id, role: 'slide', transIn: null, transOut: null, doc, background }],
-    slideId: id, transitions: normalizePresets(null), defaultTransition: DEFAULT_TRANSITION, onAir: null, tfiles: [],
+    name: doc.name, slides: [{ id, role: 'slide', output: '', transIn: null, transOut: null, doc, background }],
+    slideId: id, transitions: normalizePresets(null), defaultTransition: DEFAULT_TRANSITION, outputs: [], onAir: [], tfiles: [],
   }
 }
 
 /** Coerce an untrusted stored deck (keeps ids, fixes references). */
 export function normalizeDeck(d: StoredDeck): StoredDeck {
+  const outputs = (Array.isArray(d.outputs) ? d.outputs : [])
+    .filter(o => o && typeof o.id === 'string' && o.id && typeof o.name === 'string')
+    .map(o => ({ id: o.id, name: o.name.slice(0, 60) || 'Link' }))
   const slides = d.slides.filter(x => x && typeof x.id === 'string').map(x => ({
     id: x.id, role: (x.role === 'transition' ? 'transition' : 'slide') as SlideRole,
+    // a link that is not there (or a designed transition): the main one
+    output: x.role !== 'transition' && outputs.some(o => o.id === x.output) ? x.output : '',
     transIn: typeof x.transIn === 'string' ? x.transIn : null, transOut: typeof x.transOut === 'string' ? x.transOut : null,
     doc: normalizeDoc(x.doc), background: x.background,
   }))
@@ -91,7 +100,8 @@ export function normalizeDeck(d: StoredDeck): StoredDeck {
     slideId: slides.some(x => x.id === d.slideId) ? d.slideId : slides[0].id,
     transitions,
     defaultTransition: transitions.some(t => t.id === d.defaultTransition) ? d.defaultTransition : transitions[0].id,
-    onAir: slides.some(x => x.id === d.onAir) ? d.onAir : null,
+    outputs: outputs.filter(o => slides.some(x => x.output === o.id)),
+    onAir: (Array.isArray(d.onAir) ? d.onAir : d.onAir ? [d.onAir] : []).filter(id => slides.some(x => x.id === id && x.role === 'slide')),
     tfiles: d.tfiles ?? [],
   }
 }
@@ -128,12 +138,12 @@ export async function packProject(deck: StoredDeck, fonts: CustomFont[], assets:
         await add(ref.file, x.background.blob)
       }
     }
-    slides.push({ id: x.id, role: x.role, transIn: x.transIn, transOut: x.transOut, doc: x.doc, background: ref })
+    slides.push({ id: x.id, role: x.role, output: x.output, transIn: x.transIn, transOut: x.transOut, doc: x.doc, background: ref })
   }
   const manifest: Manifest = {
     app: 'lyro',
     version: PROJECT_VERSION,
-    deck: { name: deck.name, slideId: deck.slideId, defaultTransition: deck.defaultTransition, onAir: deck.onAir, transitions: deck.transitions },
+    deck: { name: deck.name, slideId: deck.slideId, defaultTransition: deck.defaultTransition, onAir: deck.onAir, outputs: deck.outputs, transitions: deck.transitions },
     slides,
     tfiles: tfiles.map(f => {
       const type = tfileType(f.blob, f.name)
@@ -216,8 +226,8 @@ export async function unpackProject(file: Blob): Promise<LoadedProject> {
     }
     const d = manifest.deck
     deck = normalizeDeck({
-      name: d?.name ?? '', slideId: d?.slideId ?? '', defaultTransition: d?.defaultTransition ?? '', onAir: d?.onAir ?? null, transitions: d?.transitions ?? [],
-      slides: manifest.slides.map(x => ({ id: String(x.id), role: x.role, transIn: x.transIn, transOut: x.transOut ?? null, doc: x.doc, background: bgOf(x.background) })),
+      name: d?.name ?? '', slideId: d?.slideId ?? '', defaultTransition: d?.defaultTransition ?? '', onAir: d?.onAir ?? null, outputs: d?.outputs ?? [], transitions: d?.transitions ?? [],
+      slides: manifest.slides.map(x => ({ id: String(x.id), role: x.role, output: typeof x.output === 'string' ? x.output : '', transIn: x.transIn, transOut: x.transOut ?? null, doc: x.doc, background: bgOf(x.background) })),
       tfiles: (manifest.tfiles ?? []).filter(f => entries[f.file]).map(f => ({ id: f.id, name: f.name, blob: new Blob([entries[f.file] as Uint8Array<ArrayBuffer>], { type: f.type }) })),
     })
   } else {
