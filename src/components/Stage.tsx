@@ -629,8 +629,9 @@ export function Stage() {
     }
 
     // A click picks the whole group, unless we are already inside it (a member was double-clicked).
+    // A split bracket's half is always picked on its own: it is moved and sized apart from its other half.
     const current = s.sel.length === 1 ? s.doc.layers.find(x => x.id === s.sel[0]) : undefined
-    const inside = !!l.group && current?.group === l.group
+    const inside = !!l.group && (current?.group === l.group || (l.kind === 'bracket' && !!l.split))
     const unit = l.group && !inside ? groupMembers(s.doc, l.group) : [l.id]
     if (e.shiftKey) { toggleSelect(unit); return }
     const ids = unit.every(id => s.sel.includes(id)) ? s.sel : unit
