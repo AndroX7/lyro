@@ -30,7 +30,7 @@ import { IMAGE_FX, imageFxInfo, imageFxNeedsGlow } from '../lib/imagefx'
 import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
 import { DEFAULT_STYLE, bracketSize, championOf, matchCount, matchInfo, resolve, roundTitle, type Match } from '../lib/bracket'
-import { clearResults, joinBracket, parsePlayers, pickEventLogo, pickTeamLogo, splitBracket, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
+import { clearResults, joinBracket, parsePlayers, pickEventLogo, pickTeamLogo, pickTravelImage, splitBracket, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
 import { bracketHeightFor, bracketLoopLength, defaultNameLook } from '../lib/bracketDraw'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
@@ -676,6 +676,32 @@ function ImageLookSection({ l }: { l: ImageLayer | FrameLayer }) {
         </>}
       </div>
       <p className="help sub">Follows the picture's own shape: a transparent PNG glows around its outline, not its box.</p>
+    </div>
+  )
+}
+
+/** How a bracket's winners travel to their next match: the name pill, or a picture dragging sparks. */
+function TravelSection({ l }: { l: BracketLayer }) {
+  const img = useStore(s => (l.travelImage ? s.assets[l.travelImage] : undefined))
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Winner's trip</span></div>
+      <div className="field">
+        <div className="seg" role="radiogroup" aria-label="Travelling winner">
+          <button role="radio" aria-checked={l.travel === 'pill'} className={l.travel === 'pill' ? 'on' : ''} onClick={() => updateBracket(l.id, { travel: 'pill' })}>Name pill</button>
+          <button role="radio" aria-checked={l.travel === 'image'} className={l.travel === 'image' ? 'on' : ''} onClick={() => (img ? updateBracket(l.id, { travel: 'image' }) : void pickTravelImage(l.id))}>Image</button>
+        </div>
+        <p className="help sub">{l.travel === 'image' ? 'The picture travels along the line to the next match, throwing sparks like metal dragged on the ground.' : 'The winner\'s logo and name travel along the line to the next match.'}</p>
+      </div>
+      {l.travel === 'image' && <>
+        <div className="bk-event">
+          <button className="bk-logo-thumb" onClick={() => void pickTravelImage(l.id)} title={img ? 'Replace the picture' : 'Choose a picture'} aria-label={img ? 'Replace travelling picture' : 'Choose travelling picture'}>
+            {img ? <img src={img.url} alt="" /> : <Icon.plus />}
+          </button>
+          <div><b>Travelling picture</b><span>{img ? img.name : 'None yet: the name pill is used until you pick one.'}</span></div>
+        </div>
+        <FxSlider label="Picture size" hint="The travelling picture's size (100% = the design's default)" min={30} max={400} value={Math.round(l.travelSize * 100)} onChange={v => updateBracket(l.id, { travelSize: v / 100 }, false)} />
+      </>}
     </div>
   )
 }
@@ -1458,6 +1484,7 @@ function BracketInspector({ l }: { l: BracketLayer }) {
       </div>
       </> },
       { id: 'motion', label: 'Motion', dot: moving(l, l.loop), render: () => <>
+      <TravelSection l={l} />
       <div className="sec">
         <div className="sec-h"><span className="eyebrow">Replay</span>{l.loop && <span className="pill auto">Loops</span>}</div>
         <div className="field">

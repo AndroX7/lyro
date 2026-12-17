@@ -767,7 +767,9 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
   // lines first, under the cards
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
-  const tokens: { link: Link; pts: Pt[]; u: number }[] = []
+  // the winner travelling as a picture (dragging sparks behind it), else as a pill with its name
+  const travelImg = l.travel === 'image' && l.travelImage ? assets[l.travelImage] : undefined
+  const tokens: { link: Link; pts: Pt[]; u: number; age: number }[] = []
   for (const link of lay.links) {
     const m = link.from.m
     const age = ages.get(m.id) ?? Infinity
@@ -785,7 +787,8 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
       stroke(ctx, lit, rgba(glowC, 0.12), pw + 7.4, radius)
       stroke(ctx, lit, rgba(glowC, 0.22), pw + 3.4, radius)
       stroke(ctx, lit, glowC, pw, radius)
-      if (u < 1) tokens.push({ link, pts, u })
+      // (a picture's last sparks still fly a moment after it has arrived)
+      if (u < 1 || (travelImg && age < TRAVEL + SPARK_LIFE)) tokens.push({ link, pts, u, age })
       // the loser's way: a stub out of its row that dims away as the result comes in (none left after)
       const gone = clamp01(age / DIM)
       if (!lay.vertical && gone < 1) {
@@ -824,6 +827,12 @@ export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer,
   // winners on their way to the next match, over everything
   for (const t of tokens) {
     const m = t.link.from.m
+    if (travelImg) {
+      const h = Math.round((esports ? 100 : 72) * (l.travelSize ?? 1))
+      drawSparks(ctx, t.pts, t.age, seedOf(`${l.id}:${m.id}`), h)
+      if (t.u < 1) drawTravelImage(ctx, travelImg, pointAlong(t.pts, t.u), t.u, h)
+      continue
+    }
     const team = typeof m.winner === 'number' ? l.players[m.winner] : undefined
     if (team) drawToken(ctx, l, team, assets[logoOf(l, team) ?? ''], pointAlong(t.pts, t.u), t.u, esports, glowC, fc)
   }
@@ -898,6 +907,100 @@ function drawToken(ctx: CanvasRenderingContext2D, l: BracketLayer, team: string,
   const shown = fit(ctx, label, tw), tx = lx + d + h * 0.25, ty = esports ? 2 : 0.5
   glowText(ctx, shown, tx, ty, esports ? Math.round(h * 0.62) : 13, rgba(glow, 0.8), 8, 1)
   ctx.fillText(shown, tx, ty)
+  ctx.restore()
+}
+
+/* ---------- the winner as a picture, dragging sparks ---------- */
+
+/** seconds a spark flies (the longest; within the result's animation time, so the canvas keeps redrawing) */
+const SPARK_LIFE = 0.5
+/** sparks are thrown this often while the picture moves (s) */
+const SPARK_TICK = 1 / 60
+
+/** a number 0..1 from an integer, always the same (the sparks are a function of time, like the replay) */
+function rand(n: number) {
+  let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b)
+  x ^= x >>> 13
+  x = Math.imul(x, 0xc2b2ae35)
+  x ^= x >>> 16
+  return (x >>> 0) / 4294967296
+}
+const seedOf = (key: string) => { let h = 7; for (let i = 0; i < key.length; i++) h = Math.imul(h, 31) + key.charCodeAt(i) | 0; return h }
+
+/** The travelling picture, upright, resting on the line (grows out of the row, lands in the next one, like the pill). */
+function drawTravelImage(ctx: CanvasRenderingContext2D, a: Asset, [x, y]: Pt, u: number, h: number) {
+  const s = u < 0.14 ? 1 - (1 - u / 0.14) ** 3 : u > 0.86 ? 1 - 0.4 * ((u - 0.86) / 0.14) : 1
+  const w = h * (a.img.naturalWidth || 1) / (a.img.naturalHeight || 1)
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(s, s)
+  ctx.globalAlpha *= Math.min(1, s * 1.4)
+  drawLogo(ctx, a, -w / 2, -h * 0.92, w, h)
+  ctx.restore()
+}
+
+/**
+ * Sparks thrown where the picture scrapes along the line, like metal dragged on the ground: backwards
+ * from the way it goes and up, falling and cooling (white, yellow, orange, red) as they fly. More while
+ * it moves fast. Each spark is fixed by its tick and number, so every renderer draws the very same ones.
+ */
+function drawSparks(ctx: CanvasRenderingContext2D, pts: Pt[], age: number, seed: number, h: number) {
+  if (age < 0) return
+  const base = ctx.globalAlpha
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.lineCap = 'round'
+  const g = h * 16
+  const last = Math.min(age, TRAVEL)
+  for (let i = Math.max(0, Math.floor((age - SPARK_LIFE) / SPARK_TICK)); i * SPARK_TICK <= last; i++) {
+    const te = i * SPARK_TICK, p = te / TRAVEL
+    // how fast the picture goes then (easeInOut's slope, 0..1)
+    const speed = (p < 0.5 ? 12 * p * p : 3 * (2 - 2 * p) ** 2) / 3
+    const n = Math.round(0.4 + speed * 3)
+    if (!n) continue
+    const ue = easeInOut(p)
+    const [ex, ey] = pointAlong(pts, ue)
+    const [ax, ay] = pointAlong(pts, Math.max(0, ue - 0.01)), [bx, by] = pointAlong(pts, Math.min(1, ue + 0.01))
+    const dl = Math.hypot(bx - ax, by - ay) || 1
+    const dx = (bx - ax) / dl, dy = (by - ay) / dl
+    for (let j = 0; j < n; j++) {
+      const r = (k: number) => rand(seed + i * 7919 + j * 131 + k * 17)
+      const life = SPARK_LIFE * (0.45 + 0.55 * r(1))
+      const t = age - te
+      if (t > life) continue
+      // backwards, spread ±40°, kicked up
+      const ang = (r(2) - 0.5) * 1.4, c = Math.cos(ang), sn = Math.sin(ang)
+      const sp = h * (1.8 + 3 * r(3))
+      const vx = sp * (-dx * c + dy * sn), vy = sp * (-dy * c - dx * sn) - h * (1 + 1.6 * r(4))
+      const px = ex + vx * t, py = ey + vy * t + 0.5 * g * t * t
+      const cvy = vy + g * t
+      const k = t / life, a = (1 - k) ** 0.8
+      const lw = Math.max(0.5, h * 0.02 * (1 - k * 0.5))
+      ctx.strokeStyle = k < 0.2 ? '#fffbe8' : k < 0.45 ? '#ffd45a' : k < 0.75 ? '#ff8a1f' : '#e0401a'
+      ctx.beginPath()
+      ctx.moveTo(px, py)
+      ctx.lineTo(px - vx * 0.04, py - cvy * 0.04)
+      // a soft halo, then the hot streak
+      ctx.globalAlpha = base * a * 0.18
+      ctx.lineWidth = lw * 3
+      ctx.stroke()
+      ctx.globalAlpha = base * a
+      ctx.lineWidth = lw
+      ctx.stroke()
+    }
+  }
+  // the hot spot where it scrapes the line
+  if (age < TRAVEL) {
+    const p = age / TRAVEL, [x, y] = pointAlong(pts, easeInOut(p))
+    const r = h * 0.22
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, r)
+    grad.addColorStop(0, 'rgba(255,240,200,0.9)')
+    grad.addColorStop(0.4, 'rgba(255,150,40,0.45)')
+    grad.addColorStop(1, 'rgba(255,90,20,0)')
+    ctx.globalAlpha = base * Math.min(1, p * 8, (1 - p) * 8)
+    ctx.fillStyle = grad
+    ctx.fillRect(x - r, y - r, r * 2, r * 2)
+  }
   ctx.restore()
 }
 

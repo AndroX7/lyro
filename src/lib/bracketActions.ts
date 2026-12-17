@@ -84,7 +84,7 @@ const current = (id: string) => useStore.getState().doc.layers.find((l): l is Br
  */
 
 /** what the two halves of a split bracket share */
-const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'fitNames', 'nameLook', 'textScale', 'cardW', 'cardH'] as const
+const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'fitNames', 'nameLook', 'textScale', 'cardW', 'cardH', 'travel', 'travelImage', 'travelSize'] as const
 
 /** the other half (halves) of a split bracket */
 export const splitPartners = (l: BracketLayer) =>
@@ -301,6 +301,22 @@ export async function pickEventLogo(id: string) {
     useStore.getState().addAsset(asset)
     updateBracket(id, { eventLogo: asset.id })
     toast('Event logo set.')
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'That picture could not be read.')
+  }
+}
+
+/** The picture a winner travels as (to the next match, dragging sparks). */
+export async function pickTravelImage(id: string) {
+  const f = await pickFile('image/png,image/webp,image/gif,image/jpeg,image/svg+xml,image/avif,.png,.webp,.gif,.jpg,.jpeg,.svg,.avif')
+  if (!f) return
+  try {
+    const { blob, name } = await logoFile(f)
+    const asset = await loadAsset(blob, name, uid('A'))
+    if (!current(id)) return
+    useStore.getState().addAsset(asset)
+    updateBracket(id, { travel: 'image', travelImage: asset.id })
+    toast('Winners now travel as this picture. A transparent PNG looks best.')
   } catch (e) {
     toast(e instanceof Error ? e.message : 'That picture could not be read.')
   }
