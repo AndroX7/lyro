@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { Aurora, AuroraShape, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
+import type { Aurora, AuroraShape, FlowerKind, LeafPalette, Mist, MistCover, Santa, SantaDir, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
 import { Swatch, Toggle } from './Inspector'
-import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_MIST, DEFAULT_THUNDER, FLOWERS, RATE_STOPS, REACH_STOPS, THICKNESS_STOPS, THUNDER_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
+import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_SANTA, DEFAULT_MIST, DEFAULT_THUNDER, FLOWERS, RATE_STOPS, REACH_STOPS, THICKNESS_STOPS, THUNDER_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
 import { drawWeatherPreview } from '../lib/weatherDraw'
 
 /**
@@ -43,6 +43,7 @@ export function WeatherSection() {
   const setMist = (patch: Partial<Mist>, now = false) => set({ mist: { ...w.mist, ...patch } }, now)
   const setAurora = (patch: Partial<Aurora>, now = false) => set({ aurora: { ...w.aurora, ...patch } }, now)
   const setThunder = (patch: Partial<Thunder>, now = false) => set({ thunder: { ...w.thunder, ...patch } }, now)
+  const setSanta = (patch: Partial<Santa>, now = false) => set({ santa: { ...w.santa, ...patch } }, now)
   // switched fully off (nothing left on) the project carries no weather at all
   const pickSeason = (s: Season) => {
     const next = w.season === s ? { ...w, season: null } : withSeason(w, s)
@@ -100,11 +101,15 @@ export function WeatherSection() {
             onChange={e => set({ wind: Number(e.target.value) / 100 })} onPointerUp={() => commit()} onKeyUp={() => commit()} /><span>→</span></div>
         </div>
 
-        {w.season === 'winter' && (
+        {w.season === 'winter' && <>
           <div className="field">
             <div className="lbl fx"><span>Snowstorms <span className="dim">now and then, the wind turning</span></span><Toggle label="Snowstorms" on={w.storms} onClick={() => set({ storms: !w.storms }, true)} /></div>
           </div>
-        )}
+          <div className="field">
+            <div className="lbl fx"><span>Santa flying by <span className="dim">gold glitter & falling stars</span></span><Toggle label="Santa flying by" on={w.santa.on} onClick={() => setSanta({ on: !w.santa.on }, true)} /></div>
+          </div>
+          {w.santa.on && <SantaControls s={w.santa} set={setSanta} commit={commit} />}
+        </>}
         {w.season === 'fall' && <>
           <div className="field">
             <div className="lbl fx"><span>Swirling gusts <span className="dim">leaves spin round</span></span><Toggle label="Swirling gusts" on={w.gusts} onClick={() => set({ gusts: !w.gusts }, true)} /></div>
@@ -194,6 +199,35 @@ export function WeatherSection() {
       {w.thunder.on && <ThunderControls t={w.thunder} set={setThunder} commit={commit} />}
     </div>
   )
+}
+
+const DIRS: { id: SantaDir; label: string }[] = [{ id: 'ltr', label: 'Left → right' }, { id: 'rtl', label: '← Right to left' }, { id: 'alt', label: '⇄ Both ways' }]
+
+/** Santa's sleigh: how often it comes, how long a crossing takes, where it flies and how far its gold falls */
+function SantaControls({ s, set, commit }: { s: Santa; set: (p: Partial<Santa>, now?: boolean) => void; commit: () => void }) {
+  const slider = (label: string, key: keyof Omit<Santa, 'on' | 'dir'>, min: number, max: number, step: number, fmt: (v: number) => string, hint: string) => (
+    <div className="field">
+      <div className="lbl fx"><span title={hint}>{label}</span><span className="mono dim">{fmt(s[key])}</span></div>
+      <div className="range-row"><input type="range" min={min} max={max} step={step} value={s[key]} aria-label={label} title={hint}
+        onChange={e => set({ [key]: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} /></div>
+    </div>
+  )
+  const pct = (v: number) => `${Math.round(v * 100)}%`
+  return <>
+    <div className="wx-head"><span>🎅</span>Santa</div>
+    {slider('Comes every', 'every', 3, 120, 1, v => `${Math.round(v)} s`, 'Seconds from one pass to the next')}
+    {slider('Crossing time', 'duration', 1.5, 30, 0.5, v => `${v.toFixed(1)} s`, 'How long one crossing takes: shorter is faster')}
+    <div className="field">
+      <div className="lbl">Direction</div>
+      <div className="seg">{DIRS.map(d => <button key={d.id} className={s.dir === d.id ? 'on' : ''} onClick={() => set({ dir: d.id }, true)}>{d.label}</button>)}</div>
+    </div>
+    {slider('Flies at', 'height', 0.02, 0.6, 0.01, v => `${pct(v)} down`, 'How far below the top edge the sleigh flies')}
+    {slider('Size', 'size', 0.3, 3, 0.05, v => `${v.toFixed(1)}×`, 'How big the sleigh and reindeer are')}
+    {slider('Glitter', 'glitter', 0, 1, 0.01, pct, 'How much gold glitter and how many falling stars trail behind')}
+    {slider('Falls down to', 'fall', 0.05, 1, 0.01, v => `${pct(v)} of the screen`, 'How far down the glitter and stars fall before fading out')}
+    {s.every < s.duration && <p className="help sub">It comes again before the last one has crossed, so several sleighs fly at once.</p>}
+    <button className="linkbtn" onClick={() => set({ ...DEFAULT_SANTA, on: true }, true)}>Reset Santa</button>
+  </>
 }
 
 const REACH_TEXT: Record<MistCover, { label: string; stops: string[]; hint: string }> = {

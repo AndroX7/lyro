@@ -1,6 +1,7 @@
 import type { Weather } from '../types'
 import { WeatherEngine, passesOf } from './weatherGl'
 import { drawSnow } from './snow'
+import { drawSanta, santaOn } from './santa'
 
 /**
  * Draws the weather onto the overlay: the back pass before the layers, the front pass after them
@@ -17,11 +18,13 @@ export function drawWeather(ctx: CanvasRenderingContext2D, W: number, H: number,
     if (w.season !== 'winter') return
     const front = w.layer !== 'behind'
     if ((which === 'front') === front) drawSnow(ctx, W, H, { amount: w.amount, size: w.size, speed: w.speed, wind: w.wind, front }, clock)
-    return
+  } else {
+    const pass = passesOf(w)[which]
+    const c = e.render(w, W, H, clock, instant ? { ...pass, instant } : pass)
+    if (c) ctx.drawImage(c, 0, 0, W, H)
   }
-  const pass = passesOf(w)[which]
-  const c = e.render(w, W, H, clock, instant ? { ...pass, instant } : pass)
-  if (c) ctx.drawImage(c, 0, 0, W, H)
+  // Santa flies over the snow: over the text too, unless the snow stays behind it
+  if (santaOn(w) && (which === 'front') === (w.layer !== 'behind')) drawSanta(ctx, W, H, w, clock)
 }
 
 /**

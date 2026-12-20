@@ -1,4 +1,4 @@
-import type { Aurora, AuroraShape, Doc, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
+import type { Aurora, AuroraShape, Doc, Santa, SantaDir, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
 
 /**
  * Weather effects: one season at a time (winter, fall, spring, summer) plus mist, over the overlay.
@@ -35,6 +35,8 @@ export const DEFAULT_THUNDER: Thunder = {
   on: false, c1: '#ffffff', c2: '#8fc4ff', c3: '#6a4dff', zone: 'across', reach: 0.42, rate: 24, branches: 0.75, width: 1.15, glow: 0.8, flash: 0.75, intensity: 1, front: false,
 }
 
+export const DEFAULT_SANTA: Santa = { on: false, every: 20, duration: 7, height: 0.14, size: 1, dir: 'ltr', fall: 0.6, glitter: 0.7 }
+
 /** quick picks for how far down the lightning reaches */
 export const THUNDER_STOPS: { name: string; reach: number }[] = [{ name: 'Short', reach: 0.26 }, { name: 'Mid', reach: 0.42 }, { name: 'Long', reach: 0.65 }]
 /** quick picks for how often it strikes (per loop) */
@@ -62,6 +64,7 @@ export function defaultWeather(season: Season | null = 'winter'): Weather {
     mist: { ...DEFAULT_MIST },
     aurora: { ...DEFAULT_AURORA },
     thunder: { ...DEFAULT_THUNDER },
+    santa: { ...DEFAULT_SANTA },
     ...(season ? SEASON_DEFAULTS[season] : {}),
   }
 }
@@ -97,6 +100,8 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
   const da = DEFAULT_AURORA
   const tr = (r.thunder && typeof r.thunder === 'object' ? r.thunder : {}) as Record<string, unknown>
   const dt = DEFAULT_THUNDER
+  const sa = (r.santa && typeof r.santa === 'object' ? r.santa : {}) as Record<string, unknown>
+  const ds = DEFAULT_SANTA
   const flowers = Array.isArray(r.flowers) ? r.flowers.filter((f): f is FlowerKind => FLOWERS.some(x => x.id === f)) : d.flowers
   return {
     season: r.season == null ? null : oneOf<Season>(r.season, ['winter', 'fall', 'spring', 'summer'], 'winter'),
@@ -128,6 +133,11 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
       reach: num(tr.reach, dt.reach, 0.12, 0.9), rate: Math.round(num(tr.rate, dt.rate, 1, 48)), branches: num(tr.branches, dt.branches, 0, 1),
       width: num(tr.width, dt.width, 0.4, 2.5), glow: num(tr.glow, dt.glow, 0, 1), flash: num(tr.flash, dt.flash, 0, 1),
       intensity: num(tr.intensity, dt.intensity, 0.1, 1), front: bool(tr.front, false),
+    },
+    santa: {
+      on: bool(sa.on, false), every: num(sa.every, ds.every, 3, 120), duration: num(sa.duration, ds.duration, 1.5, 30),
+      height: num(sa.height, ds.height, 0.02, 0.6), size: num(sa.size, ds.size, 0.3, 3), dir: oneOf<SantaDir>(sa.dir, ['ltr', 'rtl', 'alt'], ds.dir),
+      fall: num(sa.fall, ds.fall, 0.05, 1), glitter: num(sa.glitter, ds.glitter, 0, 1),
     },
   }
 }

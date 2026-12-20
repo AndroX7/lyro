@@ -6,6 +6,7 @@ import { marqueeLength } from './render'
 import { scrolls, tableLoopLength, tableLoops } from './tableDraw'
 import { GEN_LOOP, docHasGenFx } from './genFx'
 import { bracketLoopLength, bracketNameFx } from './bracketDraw'
+import { santaLoop } from './santa'
 
 /** a visible bracket replaying its results */
 const bracketLoops = (doc: Doc) => doc.layers.some(l => l.kind === 'bracket' && bracketLoopLength(l) > 0)
@@ -25,4 +26,4 @@ export const hasSmoothMotion = (doc: Doc) => hasMarquee(doc) || bracketLoops(doc
 export const hasMarquee = (doc: Doc) => doc.layers.some(l => l.kind === 'text' && l.visible && !!l.marquee && !!l.text.trim())
 
 /** Seconds an export needs to show every endless loop at least once (0 if none). */
-export const endlessLoopLength = (doc: Doc) => Math.max(fxLength(doc), imageFxLength(doc), hasWeather(doc) ? WEATHER_LOOP : 0, docHasGenFx(doc) ? GEN_LOOP : 0, Math.min(60, marqueeLength(doc)), Math.min(60, Math.max(0, ...doc.layers.map(l => (l.kind === 'bracket' ? Math.max(bracketLoopLength(l), bracketNameFx(l)) : 0)))), Math.min(60, Math.max(0, ...doc.layers.map(l => (l.kind === 'table' && l.visible ? tableLoopLength(l) : 0)))))
+export const endlessLoopLength = (doc: Doc) => Math.max(fxLength(doc), imageFxLength(doc), hasWeather(doc) ? Math.max(WEATHER_LOOP, santaLoop(doc.weather!)) : 0, docHasGenFx(doc) ? GEN_LOOP : 0, Math.min(60, marqueeLength(doc)), Math.min(60, Math.max(0, ...doc.layers.map(l => (l.kind === 'bracket' ? Math.max(bracketLoopLength(l), bracketNameFx(l)) : 0)))), Math.min(60, Math.max(0, ...doc.layers.map(l => (l.kind === 'table' && l.visible ? tableLoopLength(l) : 0)))))

@@ -734,6 +734,27 @@ export interface Thunder {
   front: boolean
 }
 
+/** which way Santa flies: left to right, right to left, or turning round every pass */
+export type SantaDir = 'ltr' | 'rtl' | 'alt'
+
+/** winter: Santa's sleigh crossing the top now and then, gold glitter and falling stars trailing down behind it */
+export interface Santa {
+  on: boolean
+  /** seconds from one pass to the next */
+  every: number
+  /** seconds one crossing takes (smaller = faster) */
+  duration: number
+  /** how high it flies: 0..1 of the screen from the top */
+  height: number
+  /** size multiplier */
+  size: number
+  dir: SantaDir
+  /** how far down the glitter and stars fall before fading out: 0..1 of the screen from the top */
+  fall: number
+  /** 0..1 how much glitter and how many stars */
+  glitter: number
+}
+
 /**
  * Weather effects over the overlay: one season at a time (or none) plus mist. Drawn with WebGL;
  * every particle's position is a pure function of the clock, so the editor, OBS and exports match
@@ -754,6 +775,8 @@ export interface Weather {
   layer: WeatherLayer
   /** winter: a snowstorm now and then, with the wind turning */
   storms: boolean
+  /** winter: Santa flying past */
+  santa: Santa
   /** fall: gusts that swirl the leaves around */
   gusts: boolean
   leaves: LeafPalette

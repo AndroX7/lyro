@@ -370,12 +370,12 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'snow', title: 'Weather: seasons & mist', group: 'Effects', keywords: 'snow snowflake winter christmas weather particles falling overlay effect wind storm fall autumn leaves gust spring flowers sakura blossom bloom summer sun rays clouds light mist fog smoke aurora wave ribbon glow neon thunder thunderstorm lightning bolt storm flash season 3d webgl',
+    id: 'snow', title: 'Weather: seasons & mist', group: 'Effects', keywords: 'snow snowflake winter christmas santa sleigh reindeer glitter gold falling star weather particles falling overlay effect wind storm fall autumn leaves gust spring flowers sakura blossom bloom summer sun rays clouds light mist fog smoke aurora wave ribbon glow neon thunder thunderstorm lightning bolt storm flash season 3d webgl',
     summary: 'Winter, fall, spring or summer over the overlay, plus mist, an aurora wave and a thunderstorm; drawn in 3D with WebGL.',
     body: () => <>
       <p>Open <b>+ Add → Weather</b> on the canvas toolbar, or the <b>Weather</b> section in the Canvas panel's <b>Scene</b> tab (click an empty spot so nothing is selected). Every card is a live preview: hover it to see it move, click to switch it on (click again to switch it off). One season at a time; <b>Mist</b>, <b>Aurora wave</b> and <b>Thunderstorm</b> are add-ons that work with any season, together, or on their own.</p>
       <div className="fix-grid">
-        <div className="fix reveal"><b>❄ Winter</b><span>Snow with crystal flakes up close. <i>Snowstorms</i>: now and then the wind turns and picks up, flakes streak sideways and white gusts blow across.</span></div>
+        <div className="fix reveal"><b>❄ Winter</b><span>Snow with crystal flakes up close. <i>Snowstorms</i>: now and then the wind turns and picks up, flakes streak sideways and white gusts blow across. <i>Santa flying by</i>: his sleigh crosses the top every few seconds (you set how often, how fast, how high and which way), trailing gold glitter and falling stars down to the depth you pick.</span></div>
         <div className="fix reveal"><b>🍂 Fall</b><span>Maple, oak, ginkgo and birch leaves tumbling in 3D. <i>Swirling gusts</i> sweep across and spin them round. Leaves: mixed, red maple or golden.</span></div>
         <div className="fix reveal"><b>🌸 Spring</b><span>Sakura, daisies, plumeria and violets drifting down with loose petals; a <i>blooming garden</i> opens flowers along the bottom edge. Opacity to keep it subtle.</span></div>
         <div className="fix reveal"><b>☀ Summer</b><span>A sun just above the top (left, centre or right) with slowly turning light rays, thin white clouds drifting along the top, and floating warm glints.</span></div>
