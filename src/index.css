@@ -1105,3 +1105,4 @@ button.gname{justify-content:center}
 .adblock .key-color{display:flex;gap:4px}
 .account-btn{gap:8px;padding-left:6px}
 .account-btn .avatar{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#fff;font-weight:700;font-size:12px;flex:none}
+.linkbtn.danger-link{color:var(--danger,#ff5d5d);margin-top:8px}

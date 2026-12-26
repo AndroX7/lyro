@@ -1,59 +1,80 @@
 import { useStore } from '../store'
 import type { Doc, Layer, ShapeLayer, TextLayer } from '../types'
-import { DEFAULT_GEN_FX, newFrameLayer, newShapeLayer, newTextLayer, uid } from './layers'
+import { DEFAULT_GEN_FX, newFrameLayer, newShapeLayer, newTextLayer, tidyGroups, uid } from './layers'
 import { DEFAULT_COUNT, GENERATOR_ASSET, counterLayers, ensureGeneratorAsset } from './generator'
 import { groupDoc } from './grouping'
+import { memberIds } from './groups'
 import { AD_DEFAULTS, adBreakOf } from './ads'
 import { loadAsset } from './media'
 import { pickFile } from './files'
 
 /**
- * Game set: one click adds a whole match's components, each its own group so it can be laid out
- * freely (and every picture / number / name inside it on its own, like any hook counter):
+ * Two one-click widgets, each groups inside a group so they can be laid out freely:
  *
- *   Game set
- *   ├─ Scoreboard: a generator, the killer's name tag (picture + name), four survivors' hook counters
- *   └─ Ads: the ad break panels, shown only during a break (Show ads / Hide ads)
- *       ├─ Side panel: hero art, name + role, "why this pick", three titled explanations
- *       ├─ Combo: title, two heroes with names and "+", synergy title and explanation
- *       └─ Counter pick: a hero with its name, title and explanation, and a mascot picture
- *
- * The ad panels are laid out for the break's default size: a column on the left and a band along the
- * bottom, around the main picture shrunk into the top-right corner.
+ *  - Game set (Scoreboard): a generator, the killer's name tag (picture + name) and four survivors'
+ *    hook counters; every picture / number / name inside moves on its own, like any hook counter.
+ *  - Ads (ad break): eleven blocks, each with a background of its own, shown only during a break.
+ *    Show ads shrinks everything else on the slide (the background too) into the top-right corner and
+ *    uncovers the blocks in the space it leaves; Hide ads grows it all back.
+ *      ├─ Side panel: hero art, name + role, "why this pick", three titles with their reasons
+ *      ├─ Combo: title, two heroes with names and "+", synergy title and explanation
+ *      ├─ Counter pick: a hero with its name, title and explanation, and a mascot picture
+ *      └─ Picture frame: the line around the shrunk picture
+ * The blocks are laid out for the break's default size: a column on the left and a band along the
+ * bottom, around the picture shrunk into the top-right corner.
  */
 
 const toast = (m: string) => useStore.getState().showToast(m)
 
 const GOLD: [string, string] = ['#fff1c1', '#c99a3e']
 
-export async function addGameSet() {
-  const s0 = useStore.getState()
-  if (!s0.bg) return toast('Import an overlay (or make a blank canvas) first.')
-  try { await ensureGeneratorAsset() } catch { return toast('The generator picture could not be loaded.') }
-  const s = useStore.getState()
-  const { width: W, height: H } = s.doc
-  // designed on 1920 × 1080, fitted to this canvas
+/** Layer makers on a 1920 × 1080 design, fitted to the canvas. */
+function makers(doc: Doc) {
+  const { width: W, height: H } = doc
   const sx = W / 1920, sy = H / 1080, u = Math.min(sx, sy)
   const X = (v: number) => Math.round(v * sx), Y = (v: number) => Math.round(v * sy), U = (v: number) => Math.max(1, Math.round(v * u))
-  let n = s.doc.layers.length
+  let n = doc.layers.length
   const next = () => n++
-
-  const text = (name: string, t: string, x: number, y: number, w: number, size: number, more: Partial<TextLayer> = {}) =>
-    newTextLayer({ name, text: t, x: X(x), y: Y(y), w: X(w), size: U(size), font: 'Montserrat', weight: 700, align: 'center', lh: 1.15, ...more }, next())
-  const box = (name: string, x: number, y: number, w: number, h: number, more: Partial<ShapeLayer> = {}) =>
-    newShapeLayer({ name, form: 'rect', x: X(x), y: Y(y), w: X(w), h: Y(h), radius: 0, paint: 'solid', c1: '#101218', c2: '#101218', ...more }, next())
-  const frame = (name: string, x: number, y: number, w: number, h: number, shape: 'circle' | 'rect') =>
+  return {
+    X, Y, U, next,
+    text: (name: string, t: string, x: number, y: number, w: number, size: number, more: Partial<TextLayer> = {}) =>
+      newTextLayer({ name, text: t, x: X(x), y: Y(y), w: X(w), size: U(size), font: 'Montserrat', weight: 700, align: 'center', lh: 1.15, ...more }, next()),
+    box: (name: string, x: number, y: number, w: number, h: number, more: Partial<ShapeLayer> = {}) =>
+      newShapeLayer({ name, form: 'rect', x: X(x), y: Y(y), w: X(w), h: Y(h), radius: 0, paint: 'solid', c1: '#101218', c2: '#101218', ...more }, next()),
     // round portraits keep their shape on any canvas; boxes follow the layout
-    newFrameLayer({ name, x: X(x), y: Y(y), w: shape === 'circle' ? U(w) : X(w), h: shape === 'circle' ? U(h) : Y(h), shape, border: shape === 'circle', borderC: '#d9b36a', borderW: U(4) }, next())
+    frame: (name: string, x: number, y: number, w: number, h: number, shape: 'circle' | 'rect') =>
+      newFrameLayer({ name, x: X(x), y: Y(y), w: shape === 'circle' ? U(w) : X(w), h: shape === 'circle' ? U(h) : Y(h), shape, border: shape === 'circle', borderC: '#d9b36a', borderW: U(4) }, next()),
+  }
+}
 
-  /* ---------- scoreboard ---------- */
+/** Put new layers on top and group them: each part, then all of them under `outer`. */
+function insertGrouped(doc: Doc, parts: { name: string; layers: Layer[] }[], nest: { name: string; parts: string[] }[], outer: string) {
+  let d: Doc = { ...doc, layers: [...parts.flatMap(p => p.layers), ...doc.layers] }
+  const groupOf = (layers: Layer[], name: string) => {
+    const made = groupDoc(d, layers.map(l => l.id), name)!
+    d = made.doc
+    return made.group
+  }
+  const of = (names: string[]) => parts.filter(p => names.includes(p.name)).flatMap(p => p.layers)
+  for (const p of parts) groupOf(p.layers, p.name)
+  for (const g of nest) groupOf(of(g.parts), g.name)
+  const group = groupOf(parts.flatMap(p => p.layers), outer)
+  return { doc: d, group }
+}
+
+/** Game set: a generator, the killer's name tag and four survivors' hook counters, in a Scoreboard group. */
+export async function addGameSet() {
+  if (!useStore.getState().bg) return toast('Import an overlay (or make a blank canvas) first.')
+  try { await ensureGeneratorAsset() } catch { return toast('The generator picture could not be loaded.') }
+  const s = useStore.getState()
+  const m = makers(s.doc)
+  const { X, Y, U, next, text } = m
   const side = U(110)
   const gen = counterLayers(
     { name: 'Generator', assetId: GENERATOR_ASSET, borderC: '#7a0d12' },
     { name: 'Generator count', text: String(DEFAULT_COUNT), countFrom: DEFAULT_COUNT, genFx: { ...DEFAULT_GEN_FX } },
     { side, x: X(60), y: Y(60) }, next(),
   )
-  n += 2
   const killer = [
     text('Killer name', 'KILLER', 1560, 232, 320, 44, { font: 'Bebas Neue', weight: 400, stroke: true, strokeC: '#000000', strokeW: U(3) }),
     newFrameLayer({ name: 'Killer picture', x: X(1640), y: Y(50), w: U(160), h: U(170), shape: 'rect', border: true, borderC: '#a3000f', borderW: U(4) }, next()),
@@ -62,10 +83,21 @@ export async function addGameSet() {
   const survivors = [0, 1, 2, 3].map(i => counterLayers(
     { name: `Survivor ${i + 1}`, assetId: '', shape: 'rect', border: false },
     { name: `Survivor ${i + 1} hooks`, text: '', countFrom: 0, countMode: 'roman', clawC: '#a3000f' },
-    { side, x: X(60), y: Y(330 + i * 175) }, (n += 3) - 3, `Player ${i + 1}`,
+    { side, x: X(60), y: Y(330 + i * 175) }, next(), `Player ${i + 1}`,
   ))
+  const parts = [{ name: 'Generator', layers: gen }, { name: 'Killer', layers: killer }, ...survivors.map((layers, i) => ({ name: `Survivor ${i + 1}`, layers }))]
+  const made = insertGrouped(s.doc, parts, [], 'Scoreboard')
+  useStore.setState({ doc: made.doc, sel: [], editing: null, tool: 'select' })
+  useStore.getState().commit()
+  toast('Game set added. Drop pictures on the frames; double-click to go into a group and move any piece on its own.')
+}
 
-  /* ---------- ads: eleven blocks, each with a background of its own ---------- */
+/** Ads: the ad break's eleven blocks (ice blue to begin with), with Show ads / Hide ads. One per slide. */
+export function addAdBreak() {
+  const s = useStore.getState()
+  if (!s.bg) return toast('Import an overlay (or make a blank canvas) first.')
+  if (adBreakOf(s.doc)) return toast('This slide already has ads: Show ads on the canvas toolbar, or remove them in the Ad break card (Replace tab).')
+  const { U, text, box, frame } = makers(s.doc)
   const scale = AD_DEFAULTS.scale
   const colW = 1920 * (1 - scale), top = 1080 * scale, bandH = 1080 - top
   // the left column's blocks, top to bottom, in proportion to the reference (210 px wide there)
@@ -118,36 +150,24 @@ export async function addGameSet() {
     text('Counter text', 'How this hero breaks the\nenemy draft and when to\npick it, in a few lines.', kL + 160, top + 66, 360, 17, { weight: 400, align: 'left' }),
     frame('Mascot', kL + kW - 160, top + 6, 150, bandH - 12, 'rect'),
   ])
-  const frameLine = box('Picture frame', colW, 0, 1920 - colW, top, { paint: 'none', stroke: true, strokeC: '#8fdcff', strokeW: U(4) })
-  // a break is one per slide: a second set comes without ads
-  const withAds = !adBreakOf(s.doc)
-
-  // top first: the ads over the scoreboard, so their backgrounds never cover it while they slide in
-  const blocks = withAds ? [...column, combo, counter] : []
-  const score = [{ name: 'Generator', layers: gen }, { name: 'Killer', layers: killer }, ...survivors.map((layers, i) => ({ name: `Survivor ${i + 1}`, layers }))]
-  const ownAds = withAds ? [frameLine] : []
-  let doc: Doc = { ...s.doc, layers: [...ownAds, ...blocks.flatMap(b => b.layers), ...score.flatMap(p => p.layers), ...s.doc.layers] }
-  const groupOf = (layers: Layer[], name: string) => {
-    const made = groupDoc(doc, layers.map(l => l.id), name)!
-    doc = made.doc
-    return made.group
-  }
-  const all = (from: { layers: Layer[] }[]) => from.flatMap(p => p.layers)
-  for (const p of [...blocks, ...score]) groupOf(p.layers, p.name)
-  groupOf(all(score), 'Scoreboard')
-  let adsGroup: string | null = null
-  if (withAds) {
-    groupOf(all(column), 'Side panel')
-    groupOf([frameLine], 'Picture frame')
-    adsGroup = groupOf([frameLine, ...all(blocks)], 'Ads')
-  }
-  groupOf([...ownAds, ...all(blocks), ...all(score)], 'Game set')
-  if (adsGroup) doc = { ...doc, ads: { group: adsGroup, on: false, ...AD_DEFAULTS } }
-  useStore.setState({ doc, sel: [], editing: null, tool: 'select' })
+  const frameLine = { name: 'Picture frame', layers: [box('Picture frame', colW, 0, 1920 - colW, top, { paint: 'none', stroke: true, strokeC: '#8fdcff', strokeW: U(4) })] }
+  // on top of everything: the blocks only ever show outside the shrunk picture anyway
+  const parts = [frameLine, ...column, combo, counter]
+  const made = insertGrouped(s.doc, parts, [{ name: 'Side panel', parts: column.map(b => b.name) }], 'Ads')
+  useStore.setState({ doc: { ...made.doc, ads: { group: made.group, on: false, ...AD_DEFAULTS } }, sel: [], editing: null, tool: 'select' })
   useStore.getState().commit()
-  toast(withAds
-    ? 'Game set added. Show ads (canvas toolbar or Replace tab) to see the ad blocks; pick each block\'s background in the Ad break card.'
-    : 'Game set added (without ads: this slide already has an ad break).')
+  toast('Ads added. Show ads (canvas toolbar) shrinks the slide and uncovers the blocks; pick each block\'s background in the Ad break card (Replace tab).')
+}
+
+/** Remove the ad break: its blocks go, and the slide stays full size. One undo step. */
+export function removeAdBreak() {
+  const s = useStore.getState()
+  const ads = adBreakOf(s.doc)
+  if (!ads) return
+  const ids = new Set(memberIds(s.doc, ads.group))
+  useStore.setState({ doc: tidyGroups({ ...s.doc, layers: s.doc.layers.filter(l => !ids.has(l.id)), ads: null }), sel: [], editing: null })
+  s.commit()
+  toast('Ads removed. Ctrl+Z brings them back.')
 }
 
 /** Show or hide the ad break (one undo step); OBS follows when live. */

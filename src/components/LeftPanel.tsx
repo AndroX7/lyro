@@ -13,7 +13,7 @@ import { assetLabel } from '../lib/media'
 import { BG_ASSET, isBaseLayer, isBgLayer } from '../lib/layers'
 import { unitsIn } from '../lib/groups'
 import { adBreakOf } from '../lib/ads'
-import { pickShapeImage, setAdBreak, setAdSpeed } from '../lib/gameSet'
+import { pickShapeImage, removeAdBreak, setAdBreak, setAdSpeed } from '../lib/gameSet'
 import { inGroup } from '../lib/groups'
 import { useShallow } from 'zustand/react/shallow'
 import { Swatch } from './Inspector'
@@ -196,6 +196,7 @@ function AdBreakCard() {
         onChange={e => setAdSpeed(Number(e.target.value))} onPointerUp={() => useStore.getState().commit()} onKeyUp={() => useStore.getState().commit()} /></div>
       <p className="help sub">{ads.on ? 'Editing the ad blocks now. Hide ads to edit the scoreboard.' : 'The ad blocks show while the break is on: Show ads to edit them.'}</p>
       <AdBlocks group={ads.group} />
+      <button className="linkbtn danger-link" onClick={removeAdBreak} title="Remove the ad blocks; the slide stays full size">Remove ads</button>
     </div>
   )
 }

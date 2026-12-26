@@ -319,10 +319,11 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'game-set', title: 'Game set & ad break', group: 'Effects', keywords: 'game set match generator killer name tag survivor hook counters ads ad break commercial sponsor show hide panels shrink resize why this pick combo counter pick hero',
-    summary: 'A whole match in one click, plus ad break panels: Show ads shrinks the picture into the corner and slides the panels in.',
+    id: 'game-set', title: 'Game set & ads', group: 'Effects', keywords: 'game set match generator killer name tag survivor hook counters ads ad break commercial sponsor show hide panels shrink resize why this pick combo counter pick hero',
+    summary: 'A whole match in one click, and ads on their own: Show ads shrinks the slide into the corner and uncovers the ad blocks.',
     body: () => <>
-      <p><b>Game set</b> (<b>+ Add</b> → Widgets) adds a group with everything a match needs, each part a group of its own: a <b>generator</b>, the <b>killer</b>'s name tag (picture + name) and four <b>survivors</b>' hook counters, all in <b>Scoreboard</b>, and the <b>Ads</b> panels. Like any hook counter, every picture, number and name moves on its own: double-click to go into a group, then drag.</p>
+      <p><b>Game set</b> (<b>+ Add</b> → Widgets) adds a <b>Scoreboard</b> group with everything a match needs, each part a group of its own: a <b>generator</b>, the <b>killer</b>'s name tag (picture + name) and four <b>survivors</b>' hook counters. Like any hook counter, every picture, number and name moves on its own: double-click to go into a group, then drag.</p>
+      <p><b>Ads</b> (<b>+ Add</b> → Widgets) is separate: it adds the ad blocks and the Show / Hide ads switch to any slide, with or without a game set. One per slide; <i>Remove ads</i> in the Ad break card takes them out again.</p>
       <ul className="ticks">
         <li><b>Show ads</b> (canvas toolbar, or the Ad break card in the Replace tab): the picture (background included) and everything on it shrink smoothly into the top-right corner, and the ad blocks are uncovered in the space it leaves, never a see-through gap: a column on the left (hero art, name and role, "Why this pick?", three titles with their reasons) and a band along the bottom (combo; counter pick).</li>
         <li><b>Hide ads</b>: it all grows back to its full size just as smoothly, covering the blocks again. Speed sets how long it takes. OBS plays it live.</li>
