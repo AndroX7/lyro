@@ -3,13 +3,13 @@ import { AddMenu } from './AddMenu'
 import { BlankStart } from './BlankStart'
 import { selectedGroup, useStore } from '../store'
 import { clickUnit, stepIn } from '../lib/groups'
-import { itemsSlotAt } from '../lib/itemsDraw'
-import { pickItemsSlot } from '../lib/items'
+import { adjAt, itemsLayout, itemsSlotAt } from '../lib/itemsDraw'
+import { pickItemsSlot, setSlotAdj } from '../lib/items'
 import { adBreakOf, adsAnimating, hiddenByAds } from '../lib/ads'
 import { onPopWake, popAnimating } from '../lib/itemsPop'
 import { setAdBreak } from '../lib/gameSet'
 import { adsOf, switchAd } from '../lib/adContent'
-import type { BracketLayer, FrameLayer, ImageLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
+import type { BracketLayer, FrameLayer, ImageLayer, ItemsLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
 import { quadOk } from '../lib/screens'
 import { Icon } from './icons'
 import { drawScene, frameImageRect } from '../lib/render'
@@ -45,6 +45,8 @@ type Drag =
   | { kind: 'scale'; orig: Layer[]; box: Rect; sx: number; sy: number; moved: boolean }
   /** turn a picture / frame around its centre: `a0` the pointer's angle and `r0` the layer's turn at the start */
   | { kind: 'rotate'; id: string; sx: number; sy: number; cx: number; cy: number; a0: number; r0: number; moved: boolean }
+  /** move a Player's Item picture inside its slot (offsets are shares of the slot: `rw`, `rh` its size) */
+  | { kind: 'ipan'; id: string; part: 'pic' | 'gear'; i: number; sx: number; sy: number; ox: number; oy: number; rw: number; rh: number; moved: boolean }
   /** move the image inside a frame */
   | { kind: 'pan'; id: string; sx: number; sy: number; px: number; py: number; ovx: number; ovy: number; moved: boolean }
   /** a table's column line (between column i and i + 1) or row line (under row i) */
@@ -260,6 +262,47 @@ function useMediaPlayback(redraw: () => void) {
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
   }, [media, fx, redraw])
+}
+
+/**
+ * Moving / zooming a Player's Item picture: the wheel zooms it (one undo step once the wheel rests);
+ * Esc, picking something else or the card going away ends it.
+ */
+function useItemsEdit(boardRef: React.RefObject<HTMLDivElement | null>) {
+  const ed = useStore(s => s.itemsEdit)
+  const sel = useStore(s => s.sel)
+  const exists = useStore(s => !!s.itemsEdit && s.doc.layers.some(l => l.id === s.itemsEdit!.id && l.kind === 'items' && l.visible))
+  useEffect(() => {
+    if (ed && (!exists || !sel.includes(ed.id))) useStore.setState({ itemsEdit: null })
+  }, [ed, exists, sel])
+  useEffect(() => {
+    const board = boardRef.current
+    if (!ed || !board) return
+    let t = 0
+    const wheel = (e: WheelEvent) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-layer]')
+      if (el?.dataset.layer !== ed.id) return
+      e.preventDefault()
+      const l = useStore.getState().doc.layers.find(x => x.id === ed.id)
+      if (l?.kind !== 'items') return
+      setSlotAdj(ed.id, ed.part, ed.i, { z: adjAt(l, ed.part, ed.i).z * Math.exp(-e.deltaY * 0.0015) })
+      clearTimeout(t)
+      t = window.setTimeout(() => useStore.getState().commit(), 300)
+    }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') useStore.setState({ itemsEdit: null }) }
+    board.addEventListener('wheel', wheel, { passive: false })
+    window.addEventListener('keydown', key)
+    return () => { board.removeEventListener('wheel', wheel); window.removeEventListener('keydown', key); clearTimeout(t); useStore.getState().commit() }
+  }, [ed, boardRef])
+}
+
+/** The slot whose picture is being moved / zoomed, outlined on the card. */
+function SlotOutline({ l }: { l: ItemsLayer }) {
+  const ed = useStore(s => s.itemsEdit)
+  if (!ed || ed.id !== l.id) return null
+  const r = (ed.part === 'pic' ? itemsLayout(l).pics : itemsLayout(l).gear)[ed.i]
+  if (!r) return null
+  return <span className="slot-edit" style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />
 }
 
 /** Show / hide the ad break, right on the canvas toolbar (the Replace tab has it too, with its settings). */
@@ -636,6 +679,7 @@ export function Stage() {
   useChatPlayback(redraw)
   useBracketAnim(redraw)
   useAdsAnim(redraw)
+  useItemsEdit(boardRef)
   // the 3D effect art loads in the background: draw again once it is there
   useEffect(() => onFxReady(redraw), [redraw])
 
@@ -667,6 +711,17 @@ export function Stage() {
     if (tool === 'text') {
       setDraft({ x: p.x, y: p.y, w: 0, h: 0 })
       return startDrag(e, { kind: 'draw', sx: p.x, sy: p.y })
+    }
+    // moving a Player's Item picture: drags in its card pan it; anywhere else ends it
+    const ed = s.itemsEdit
+    if (ed && layerEl?.dataset.layer !== ed.id) useStore.setState({ itemsEdit: null })
+    else if (ed) {
+      const il = s.doc.layers.find(x => x.id === ed.id)
+      if (il?.kind === 'items') {
+        const r = (ed.part === 'pic' ? itemsLayout(il).pics : itemsLayout(il).gear)[ed.i]
+        const a = adjAt(il, ed.part, ed.i)
+        if (r) return startDrag(e, { kind: 'ipan', id: il.id, part: ed.part, i: ed.i, sx: p.x, sy: p.y, ox: a.x, oy: a.y, rw: r.w, rh: r.h, moved: false })
+      }
     }
     if (!layerEl) { select(null); return }
 
@@ -771,6 +826,8 @@ export function Stage() {
       if (e.shiftKey) deg = Math.round(deg / 15) * 15
       else { const q = Math.round(deg / 90) * 90; if (Math.abs(deg - q) < 3) deg = q }
       setLayer(d.id, { rotation: Math.round(deg * 10) / 10 === -180 ? 180 : Math.round(deg * 10) / 10 })
+    } else if (d.kind === 'ipan') {
+      setSlotAdj(d.id, d.part, d.i, { x: d.ox + dx / d.rw, y: d.oy + dy / d.rh })
     } else if (d.kind === 'pan') {
       // a turned frame: the drag in its own axes
       const pl = useStore.getState().doc.layers.find(x => x.id === d.id)
@@ -834,7 +891,14 @@ export function Stage() {
     if (l.kind === 'items') {
       const p = toBoard(e)
       const hit = itemsSlotAt(l, p.x - layerX(l, W), p.y - layerY(l, H))
-      if (hit && hit.part !== 'bar') void pickItemsSlot(l.id, hit.part, hit.i)
+      // an empty slot asks for its picture; a filled one goes into moving / zooming it (again: back out)
+      const filled = hit && hit.part !== 'bar' && !!(hit.part === 'pic' ? l.pics : l.gear)[hit.i]
+      const ed = useStore.getState().itemsEdit
+      if (hit && hit.part !== 'bar' && filled) {
+        const same = ed?.id === l.id && ed.part === hit.part && ed.i === hit.i
+        useStore.setState({ itemsEdit: same ? null : { id: l.id, part: hit.part, i: hit.i } })
+        if (!same) showToast('Drag to move the picture in its slot, scroll to zoom. Esc or a click outside when done.')
+      } else if (hit && hit.part !== 'bar') void pickItemsSlot(l.id, hit.part, hit.i)
       else if (hit) showToast(`Type player ${hit.i + 1}'s name in the inspector (Players) or the Replace tab.`)
       return
     }
@@ -949,6 +1013,7 @@ export function Stage() {
                   >
                     {ghost && asset && <img className="frame-ghost" src={asset.url} alt="" style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
                     {missing && <span className="missing-label">Missing image</span>}
+                    {l.kind === 'items' && <SlotOutline l={l} />}
                     {l.kind === 'frame' && !l.assetId && (
                       <span className="frame-hint" style={{ clipPath: frameClip(l) }}><span>{l.id === dropFrame ? 'Drop to fill' : 'Drop image or video'}</span></span>
                     )}

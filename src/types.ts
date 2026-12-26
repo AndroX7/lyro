@@ -618,6 +618,9 @@ export interface ItemsLayer extends LayerBase {
   pics: string[]
   gear: string[]
   tags: string[]
+  /** how each picture sits in its slot: zoom and offset (absent = as it fits) */
+  picAdj?: SlotAdj[]
+  gearAdj?: SlotAdj[]
   /** colours: the panel, its glowing edges, the flames and corner accents, the name bars, the names */
   panelC: string
   edgeC: string
@@ -632,6 +635,9 @@ export interface ItemsLayer extends LayerBase {
   /** off screen until shown: Show flies it in, it stays a while, then it sinks back the way it came */
   pop: ItemsPop
 }
+
+/** A picture's zoom (1 = as it fits: players cover their slot, items fit inside) and offset, as shares of the slot (-1..1). */
+export interface SlotAdj { z: number; x: number; y: number }
 
 /** How a Player's Item shows: where it flies in from (and leaves to), how fast, how long it stays. */
 export interface ItemsPop {

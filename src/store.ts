@@ -88,6 +88,8 @@ interface State {
   tableOpen: boolean
   /** the ads popup (create the ad break, or edit its ads) */
   adsOpen: boolean
+  /** a Player's Item slot whose picture is being moved / zoomed on the canvas */
+  itemsEdit: { id: string; part: 'pic' | 'gear'; i: number } | null
   /** a big file waiting for the "reduce before import" choice */
   reduceReq: ReduceRequest | null
   exportFormat: ExportFormat
@@ -242,6 +244,7 @@ export const useStore = create<State>((set, get) => ({
   bracketOpen: false,
   tableOpen: false,
   adsOpen: false,
+  itemsEdit: null,
   reduceReq: null,
   exportFormat: 'png',
   gifMatte: '#000000',

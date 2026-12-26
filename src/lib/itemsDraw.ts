@@ -1,4 +1,4 @@
-import type { Asset, ItemsLayer } from '../types'
+import type { Asset, ItemsLayer, SlotAdj } from '../types'
 import { layerX, layerY } from './geometry'
 
 /**
@@ -145,8 +145,20 @@ function panelPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, p: Rect, m: num
   ctx.stroke()
 }
 
+const NO_ADJ: SlotAdj = { z: 1, x: 0, y: 0 }
+/** a slot's zoom / offset */
+export const adjAt = (l: ItemsLayer, part: 'pic' | 'gear', i: number): SlotAdj => (part === 'pic' ? l.picAdj : l.gearAdj)?.[i] ?? NO_ADJ
+
+/** where a picture goes in its slot: fitted (`cover`: filling it, else inside it), then zoomed and moved */
+function placed(r: Rect, iw: number, ih: number, cover: boolean, a: SlotAdj, inset = 0) {
+  const bw = r.w - inset * 2, bh = r.h - inset * 2
+  const k = (cover ? Math.max(bw / iw, bh / ih) : Math.min(bw / iw, bh / ih)) * a.z
+  const w = iw * k, h = ih * k
+  return { x: r.x + (r.w - w) / 2 + a.x * r.w, y: r.y + (r.h - h) / 2 + a.y * r.h, w, h }
+}
+
 /** a player's slot: glowing edge, dark glass with a diagonal sheen, the picture covering it */
-function picPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: number, pic: HTMLImageElement | undefined) {
+function picPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: number, pic: HTMLImageElement | undefined, a: SlotAdj) {
   const lw = m * 0.006
   ctx.save()
   ctx.beginPath()
@@ -158,9 +170,8 @@ function picPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: numbe
   ctx.fill()
   ctx.clip()
   if (pic?.naturalWidth) {
-    const k = Math.max(r.w / pic.naturalWidth, r.h / pic.naturalHeight)
-    const iw = pic.naturalWidth * k, ih = pic.naturalHeight * k
-    ctx.drawImage(pic, r.x + (r.w - iw) / 2, r.y + (r.h - ih) / 2, iw, ih)
+    const d = placed(r, pic.naturalWidth, pic.naturalHeight, true, a)
+    ctx.drawImage(pic, d.x, d.y, d.w, d.h)
   } else {
     // the empty slot's glass: a soft diagonal band
     ctx.beginPath()
@@ -208,7 +219,7 @@ function barPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, name: st
 }
 
 /** an item's slot: cut corners with accent tips at the bottom, the picture fitted inside */
-function gearPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: number, pic: HTMLImageElement | undefined) {
+function gearPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: number, pic: HTMLImageElement | undefined, a: SlotAdj) {
   const c = Math.min(r.w, r.h) * 0.12
   const lw = m * 0.006
   chamfer(ctx, r, c)
@@ -235,14 +246,11 @@ function gearPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: numb
     ctx.fill()
   }
   if (pic?.naturalWidth) {
-    const inset = Math.min(r.w, r.h) * 0.12
-    const bw = r.w - inset * 2, bh = r.h - inset * 2
-    const k = Math.min(bw / pic.naturalWidth, bh / pic.naturalHeight)
-    const iw = pic.naturalWidth * k, ih = pic.naturalHeight * k
+    const d = placed(r, pic.naturalWidth, pic.naturalHeight, false, a, Math.min(r.w, r.h) * 0.12)
     ctx.save()
     chamfer(ctx, r, c)
     ctx.clip()
-    ctx.drawImage(pic, r.x + (r.w - iw) / 2, r.y + (r.h - ih) / 2, iw, ih)
+    ctx.drawImage(pic, d.x, d.y, d.w, d.h)
     ctx.restore()
   }
 }
@@ -315,7 +323,7 @@ function picsOf(l: ItemsLayer, assets: Record<string, Asset> | undefined) {
 function sigOf(l: ItemsLayer, res: number, p: ReturnType<typeof picsOf>) {
   const ready = (i: HTMLImageElement | undefined) => (i ? `${i.src.slice(-12)}:${i.naturalWidth}` : '')
   const fonts = typeof document !== 'undefined' && document.fonts ? +document.fonts.check(`700 20px "${l.font}"`) : 1
-  return [l.layout, l.w, l.h, l.slots, l.flames, l.panelC, l.edgeC, l.accentC, l.barC, l.inkC, l.font, fonts, res, l.tags.join('\u0001'), p.pics.map(ready).join(), p.gear.map(ready).join()].join('|')
+  return [l.layout, l.w, l.h, l.slots, l.flames, l.panelC, l.edgeC, l.accentC, l.barC, l.inkC, l.font, fonts, res, l.tags.join('\u0001'), p.pics.map(ready).join(), p.gear.map(ready).join(), JSON.stringify(l.picAdj ?? ''), JSON.stringify(l.gearAdj ?? '')].join('|')
 }
 
 function render(l: ItemsLayer, res: number, p: ReturnType<typeof picsOf>): Cached {
@@ -330,9 +338,9 @@ function render(l: ItemsLayer, res: number, p: ReturnType<typeof picsOf>): Cache
   const m = Math.min(l.w, l.h)
   if (l.flames) { flamePart(ctx, l, lay, -1); flamePart(ctx, l, lay, 1) }
   panelPart(ctx, l, lay.panel, m)
-  lay.pics.forEach((r, i) => picPart(ctx, l, r, m, p.pics[i]))
+  lay.pics.forEach((r, i) => picPart(ctx, l, r, m, p.pics[i], adjAt(l, 'pic', i)))
   lay.bars.forEach((r, i) => barPart(ctx, l, r, l.tags[i] ?? ''))
-  lay.gear.forEach((r, i) => gearPart(ctx, l, r, m, p.gear[i]))
+  lay.gear.forEach((r, i) => gearPart(ctx, l, r, m, p.gear[i], adjAt(l, 'gear', i)))
   return { sig: sigOf(l, res, p), canvas, res }
 }
 

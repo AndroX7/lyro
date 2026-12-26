@@ -1154,3 +1154,8 @@ button.gname{justify-content:center}
 select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 @media (max-width:760px){.ads-edit,.ads-create{grid-template-columns:1fr}}
 .ads-text .in{color:var(--text);font-size:13px}
+.slot-edit{position:absolute;pointer-events:none;outline:calc(2px*var(--inv)) solid var(--accent);outline-offset:calc(2px*var(--inv));box-shadow:0 0 0 9999px rgba(0,0,0,.18);border-radius:2px}
+.slot-adj{position:absolute;bottom:-6px;right:-6px;width:18px;height:18px;border-radius:50%;border:0;background:var(--panel-2);color:var(--text);font-size:11px;line-height:18px;padding:0;display:none}
+.slot-pick:hover .slot-adj,.slot-adj.on{display:block}
+.slot-adj.on{background:var(--accent);color:#fff}
+.slot-adjust{margin-top:10px;padding:10px;border:1px solid var(--accent);border-radius:10px}

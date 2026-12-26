@@ -1,5 +1,5 @@
 import { useStore } from '../store'
-import type { ItemsLayer } from '../types'
+import type { ItemsLayer, SlotAdj } from '../types'
 import { MAX_ITEM_SLOTS, newItemsLayer, uid } from './layers'
 import { loadAsset } from './media'
 import { pickFile } from './files'
@@ -103,3 +103,18 @@ export function setItemsPop(id: string, patch: Partial<ItemsLayer['pop']>, commi
   useStore.getState().setLayer(id, { pop: { ...l.pop, ...patch } })
   if (commit) useStore.getState().commit()
 }
+
+/** A picture's zoom / offset in its slot (no commit while dragging or wheeling). */
+export function setSlotAdj(id: string, part: 'pic' | 'gear', i: number, patch: Partial<SlotAdj>, commit = false) {
+  const l = current(id)
+  if (!l) return
+  const key = part === 'pic' ? 'picAdj' : 'gearAdj'
+  const list = Array.from({ length: MAX_ITEM_SLOTS }, (_, j) => l[key]?.[j] ?? { z: 1, x: 0, y: 0 })
+  const a = { ...list[i], ...patch }
+  list[i] = { z: Math.min(5, Math.max(0.2, a.z)), x: Math.min(1, Math.max(-1, a.x)), y: Math.min(1, Math.max(-1, a.y)) }
+  useStore.getState().setLayer(id, { [key]: list })
+  if (commit) useStore.getState().commit()
+}
+
+/** Back to fitting its slot. */
+export const resetSlotAdj = (id: string, part: 'pic' | 'gear', i: number) => setSlotAdj(id, part, i, { z: 1, x: 0, y: 0 }, true)

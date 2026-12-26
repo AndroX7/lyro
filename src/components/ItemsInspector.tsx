@@ -1,22 +1,26 @@
 import { useStore } from '../store'
-import type { ItemsLayer } from '../types'
+import type { ItemsLayer, SlotAdj } from '../types'
+import { adjAt } from '../lib/itemsDraw'
 import { LayerTabs, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
 import { Slider } from './ShapeInspector'
 import { Icon } from './icons'
 import { BUILTIN_FONTS } from '../lib/fonts'
-import { ITEMS_PRESETS, clearItemsSlot, hideItems, itemSlotsMax, itemsHeightFor, pickItemsSlot, setItemsName, setItemsPop, showItems } from '../lib/items'
+import { ITEMS_PRESETS, clearItemsSlot, hideItems, itemSlotsMax, itemsHeightFor, pickItemsSlot, resetSlotAdj, setItemsName, setItemsPop, setSlotAdj, showItems } from '../lib/items'
 
 /** A slot's picture: click to pick (or change) it, × to empty it. */
 export function SlotPick({ l, part, i }: { l: ItemsLayer; part: 'pic' | 'gear'; i: number }) {
   const id = (part === 'pic' ? l.pics : l.gear)[i]
   const url = useStore(s => (id ? s.assets[id]?.url : undefined))
   const what = part === 'pic' ? `Player ${i + 1}'s picture` : `Player ${i + 1}'s item`
+  const editing = useStore(s => s.itemsEdit?.id === l.id && s.itemsEdit.part === part && s.itemsEdit.i === i)
   return (
     <span className={'slot-pick ' + part}>
       <button onClick={() => void pickItemsSlot(l.id, part, i)} title={url ? `Change ${what}` : `Pick ${what}`} aria-label={what}>
         {url ? <img src={url} alt="" /> : <Icon.plus />}
       </button>
       {url && <button className="slot-x" onClick={() => clearItemsSlot(l.id, part, i)} title={`Remove ${what}`} aria-label={`Remove ${what}`}>×</button>}
+      {url && <button className={'slot-adj' + (editing ? ' on' : '')} onClick={() => { useStore.getState().select(l.id); useStore.setState({ itemsEdit: editing ? null : { id: l.id, part, i } }) }}
+        title={`Size and position ${what}`} aria-label={`Size and position ${what}`} aria-pressed={editing}>⤢</button>}
     </span>
   )
 }
@@ -71,6 +75,33 @@ function ShowSection({ l }: { l: ItemsLayer }) {
   )
 }
 
+/** The picture being sized: zoom and position in its slot (it stays cut to the slot, part of the card). */
+function SlotAdjust({ l }: { l: ItemsLayer }) {
+  const ed = useStore(s => (s.itemsEdit?.id === l.id ? s.itemsEdit : null))
+  if (!ed) return null
+  const a = adjAt(l, ed.part, ed.i)
+  const set = (p: Partial<SlotAdj>) => setSlotAdj(l.id, ed.part, ed.i, p)
+  const commit = () => useStore.getState().commit()
+  const row = (label: string, v: number, min: number, max: number, on: (v: number) => void) => (
+    <div className="field">
+      <div className="lbl fx"><span>{label}</span><span className="mono dim">{Math.round(v)}%</span></div>
+      <div className="range-row"><input type="range" min={min} max={max} value={Math.round(v)} aria-label={label} onChange={e => on(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} /></div>
+    </div>
+  )
+  return (
+    <div className="slot-adjust">
+      <div className="lbl">{`Player ${ed.i + 1}'s ${ed.part === 'pic' ? 'picture' : 'item'}`} <span className="dim">size and position</span></div>
+      {row('Zoom', a.z * 100, 20, 500, v => set({ z: v / 100 }))}
+      {row('Left / right', a.x * 100, -100, 100, v => set({ x: v / 100 }))}
+      {row('Up / down', a.y * 100, -100, 100, v => set({ y: v / 100 }))}
+      <div className="mini-btns">
+        <button className="btn" onClick={() => resetSlotAdj(l.id, ed.part, ed.i)}>Fit again</button>
+        <button className="btn primary" onClick={() => useStore.setState({ itemsEdit: null })}>Done</button>
+      </div>
+    </div>
+  )
+}
+
 export function ItemsInspector({ l }: { l: ItemsLayer }) {
   const { setLayer, commit } = useStore.getState()
   const fonts = useStore(s => s.fonts)
@@ -84,7 +115,8 @@ export function ItemsInspector({ l }: { l: ItemsLayer }) {
         <div className="sec-h"><span className="eyebrow">Players</span><span className="rmeta">picture · item · name</span></div>
         <Slider label="Players" value={l.slots} min={1} max={itemSlotsMax} onChange={slots => set({ slots })} />
         {rows.map(i => <ItemsRow key={i} l={l} i={i} />)}
-        <p className="help sub">Or double-click a slot on the canvas to pick its picture. Players fill their slot; items fit inside theirs.</p>
+        <SlotAdjust l={l} />
+        <p className="help sub">Double-click an empty slot on the canvas to pick its picture; double-click a filled one (or ⤢) to size and move it: drag to move, scroll to zoom.</p>
       </div> },
       { id: 'style', label: 'Style', render: () => <div className="sec">
         <div className="field">

@@ -123,6 +123,17 @@ export const ITEMS_DEFAULTS: Omit<ItemsLayer, 'id' | 'name' | 'dot'> = {
 }
 export const MAX_ITEM_SLOTS = 6
 
+/** pictures' zoom / offset in their slots: kept only when something is moved */
+function adjOf(key: 'picAdj' | 'gearAdj', v: unknown) {
+  if (!Array.isArray(v)) return {}
+  const n = (x: unknown, d: number, a: number, b: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(b, Math.max(a, x)) : d)
+  const list = Array.from({ length: MAX_ITEM_SLOTS }, (_, i) => {
+    const o = (v[i] && typeof v[i] === 'object' ? v[i] : {}) as Record<string, unknown>
+    return { z: n(o.z, 1, 0.2, 5), x: n(o.x, 0, -1, 1), y: n(o.y, 0, -1, 1) }
+  })
+  return list.some(a => a.z !== 1 || a.x || a.y) ? { [key]: list } : {}
+}
+
 export function newItemsLayer(patch: Partial<ItemsLayer>, index: number): ItemsLayer {
   return { ...ITEMS_DEFAULTS, name: "Player's Item", dot: DOTS[index % DOTS.length], ...patch, kind: 'items', id: uid() }
 }
@@ -312,6 +323,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       layout: r.layout === 'bar' ? 'bar' : 'card',
       w: num(r.w, d.w, 20, 100000), h: num(r.h, d.h, 20, 100000), lockAspect: bool(r.lockAspect, d.lockAspect),
       slots, pics: list(r.pics, () => ''), gear: list(r.gear, () => ''), tags: list(r.tags, i => `PLAYER ${i + 1}`),
+      ...adjOf('picAdj', r.picAdj), ...adjOf('gearAdj', r.gearAdj),
       panelC: color(r.panelC, d.panelC), edgeC: color(r.edgeC, d.edgeC), accentC: color(r.accentC, d.accentC),
       barC: color(r.barC, d.barC), inkC: color(r.inkC, d.inkC), font: str(r.font, d.font).slice(0, 80),
       flames: bool(r.flames, d.flames), opacity: num(r.opacity, d.opacity, 0, 1),
