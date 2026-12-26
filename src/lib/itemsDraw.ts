@@ -23,8 +23,9 @@ export interface ItemsLayout {
 }
 
 /** where everything goes, in the layer's own box (0, 0, w, h) */
-export function itemsLayout(l: Pick<ItemsLayer, 'w' | 'h' | 'slots' | 'flames'>): ItemsLayout {
+export function itemsLayout(l: Pick<ItemsLayer, 'w' | 'h' | 'slots' | 'flames' | 'layout'>): ItemsLayout {
   const { w, h } = l
+  if (l.layout === 'bar') return barLayout(l)
   const m = Math.min(w, h)
   const flame = l.flames ? m * 0.1 : 0
   const top = l.flames ? h * 0.08 : h * 0.02
@@ -44,6 +45,29 @@ export function itemsLayout(l: Pick<ItemsLayer, 'w' | 'h' | 'slots' | 'flames'>)
     pics: range.map(i => ({ x: col(i), y: inner.y, w: cw, h: picH })),
     bars: range.map(i => ({ x: col(i), y: inner.y + picH + g2, w: cw, h: barH })),
     gear: range.map(i => ({ x: col(i), y: inner.y + picH + barH + g2 * 2, w: cw, h: gearH })),
+  }
+}
+
+/** The bar: one strip; each player a picture with their name under it, and their item beside both. */
+function barLayout(l: Pick<ItemsLayer, 'w' | 'h' | 'slots' | 'flames'>): ItemsLayout {
+  const { w, h } = l
+  const flame = l.flames ? h * 0.42 : 0
+  const top = l.flames ? h * 0.16 : h * 0.03
+  const panel = { x: flame * 0.85, y: top, w: w - flame * 1.7, h: h - top - h * 0.03 }
+  const pad = panel.h * 0.09
+  const inner = { x: panel.x + pad * 1.2, y: panel.y + pad, w: panel.w - pad * 2.4, h: panel.h - pad * 2 }
+  const n = Math.max(1, l.slots)
+  const gap = inner.w * 0.012
+  const gw = (inner.w - gap * (n - 1)) / n
+  const iw = Math.min(gw * 0.26, inner.h * 0.82), gap2 = gw * 0.025
+  const picW = gw - iw - gap2
+  const range = Array.from({ length: n }, (_, i) => i)
+  const gx = (i: number) => inner.x + i * (gw + gap)
+  return {
+    panel, flame,
+    pics: range.map(i => ({ x: gx(i), y: inner.y, w: picW, h: inner.h * 0.66 })),
+    bars: range.map(i => ({ x: gx(i), y: inner.y + inner.h * 0.75, w: picW, h: inner.h * 0.25 })),
+    gear: range.map(i => ({ x: gx(i) + picW + gap2, y: inner.y, w: iw, h: inner.h })),
   }
 }
 
@@ -88,14 +112,16 @@ function chamfer(ctx: CanvasRenderingContext2D, r: Rect, c: number) {
 /** the panel: a dip in the middle of its top edge, cut corners, a dark gradient and two glowing edge lines */
 function panelPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, p: Rect, m: number) {
   const c = m * 0.03, dip = m * 0.025
+  const bar = l.layout === 'bar'
+  // the top edge: the card dips in the middle; the bar is low with two raised tabs, like the reference
+  const edgeTop = bar
+    ? [[0.35, 0.64], [0.79, 0.985]].flatMap(([a, b]) => [[a - 0.008, dip], [a, 0], [b, 0], [b + 0.008, dip]])
+    : [[0.38, 0], [0.4, dip], [0.6, dip], [0.62, 0]]
   const path = () => {
     ctx.beginPath()
-    ctx.moveTo(p.x + c, p.y)
-    ctx.lineTo(p.x + p.w * 0.38, p.y)
-    ctx.lineTo(p.x + p.w * 0.4, p.y + dip)
-    ctx.lineTo(p.x + p.w * 0.6, p.y + dip)
-    ctx.lineTo(p.x + p.w * 0.62, p.y)
-    ctx.lineTo(p.x + p.w - c, p.y)
+    ctx.moveTo(p.x + c, p.y + (bar ? dip : 0))
+    for (const [fx, dy] of edgeTop) ctx.lineTo(p.x + p.w * fx, p.y + dy)
+    ctx.lineTo(p.x + p.w - c, p.y + (bar ? dip : 0))
     ctx.lineTo(p.x + p.w, p.y + c)
     ctx.lineTo(p.x + p.w, p.y + p.h - c)
     ctx.lineTo(p.x + p.w - c, p.y + p.h)
@@ -237,7 +263,9 @@ function flamePart(ctx: CanvasRenderingContext2D, l: ItemsLayer, lay: ItemsLayou
   }
   ctx.lineJoin = 'round'
   // the horn: a thick crescent from the top corner, curling up and in
-  const hx = side < 0 ? p.x + p.w * 0.12 : p.x + p.w * 0.88
+  const bar = l.layout === 'bar'
+  // the card's horns curl in over its top corners; the bar's stay at its ends
+  const hx = bar ? X(-f * 0.9) : side < 0 ? p.x + p.w * 0.12 : p.x + p.w * 0.88
   ctx.beginPath()
   ctx.moveTo(X(f * 0.15), p.y + p.h * 0.22)
   ctx.bezierCurveTo(X(f * 1.15), p.y + p.h * 0.02, X(f * 0.7), 0, hx, 0)
@@ -250,15 +278,16 @@ function flamePart(ctx: CanvasRenderingContext2D, l: ItemsLayer, lay: ItemsLayou
   ctx.stroke()
   // tongues up the side, top to bottom so the lower ones overlap; each bulges out and ends in a tip
   // pointing up and out; a lighter lick inside each
-  const tongues = 5
-  const y0 = p.y + p.h * 0.16, y1 = p.y + p.h * 0.98
+  const tongues = bar ? 3 : 5
+  const y0 = p.y + p.h * (bar ? 0.22 : 0.16), y1 = p.y + p.h * 0.98
   const seg = (y1 - y0) / tongues
   for (const [k, light] of [[1, 0], [0.55, 0.35]] as const) {
     for (let i = 0; i < tongues; i++) {
       // (the lowest one ends at the panel's bottom, inside the card's box)
       const yt = y0 + seg * i, yb = Math.min(yt + seg * 1.45, p.y + p.h)
       // alternating long and short tongues, flicking up and out like fire
-      const reach = f * k * (i % 2 ? 0.78 : 1.05)
+      // (the bar's end flames stay inside its box)
+      const reach = f * k * (i % 2 ? 0.78 : 1.05) * (bar ? 0.78 : 1)
       const tipY = yt - seg * 0.75 * k
       ctx.beginPath()
       ctx.moveTo(X(-f * 0.2), yb)
@@ -286,7 +315,7 @@ function picsOf(l: ItemsLayer, assets: Record<string, Asset> | undefined) {
 function sigOf(l: ItemsLayer, res: number, p: ReturnType<typeof picsOf>) {
   const ready = (i: HTMLImageElement | undefined) => (i ? `${i.src.slice(-12)}:${i.naturalWidth}` : '')
   const fonts = typeof document !== 'undefined' && document.fonts ? +document.fonts.check(`700 20px "${l.font}"`) : 1
-  return [l.w, l.h, l.slots, l.flames, l.panelC, l.edgeC, l.accentC, l.barC, l.inkC, l.font, fonts, res, l.tags.join('\u0001'), p.pics.map(ready).join(), p.gear.map(ready).join()].join('|')
+  return [l.layout, l.w, l.h, l.slots, l.flames, l.panelC, l.edgeC, l.accentC, l.barC, l.inkC, l.font, fonts, res, l.tags.join('\u0001'), p.pics.map(ready).join(), p.gear.map(ready).join()].join('|')
 }
 
 function render(l: ItemsLayer, res: number, p: ReturnType<typeof picsOf>): Cached {

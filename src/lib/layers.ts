@@ -116,7 +116,7 @@ export function newImageLayer(patch: Partial<ImageLayer> & { assetId: string }, 
 
 /** Player's Item: four players, a wide card for a landscape overlay, in the reference's blues and purple */
 export const ITEMS_DEFAULTS: Omit<ItemsLayer, 'id' | 'name' | 'dot'> = {
-  kind: 'items', x: null, y: null, w: 1120, h: 600, lockAspect: false, visible: true, locked: false, group: null, anim: null,
+  kind: 'items', x: null, y: null, w: 1760, h: 264, layout: 'bar', lockAspect: false, visible: true, locked: false, group: null, anim: null,
   slots: 4, pics: ['', '', '', ''], gear: ['', '', '', ''], tags: ['PLAYER 1', 'PLAYER 2', 'PLAYER 3', 'PLAYER 4'],
   panelC: '#0d2a6b', edgeC: '#2fd4ff', accentC: '#a24cff', barC: '#8fd0ff', inkC: '#0a1f4d', font: 'Montserrat', flames: true, opacity: 1,
 }
@@ -307,6 +307,8 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     return {
       ...base, kind: 'items',
       name: str(r.name, "Player's Item").slice(0, 80),
+      // cards saved before the bar layout existed stay cards
+      layout: r.layout === 'bar' ? 'bar' : 'card',
       w: num(r.w, d.w, 20, 100000), h: num(r.h, d.h, 20, 100000), lockAspect: bool(r.lockAspect, d.lockAspect),
       slots, pics: list(r.pics, () => ''), gear: list(r.gear, () => ''), tags: list(r.tags, i => `PLAYER ${i + 1}`),
       panelC: color(r.panelC, d.panelC), edgeC: color(r.edgeC, d.edgeC), accentC: color(r.accentC, d.accentC),

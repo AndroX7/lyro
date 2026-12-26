@@ -322,7 +322,7 @@ export const SECTIONS: Section[] = [
     id: 'players-item', title: "Player's Item", group: 'Effects', keywords: 'player item card frame players pictures carried items loadout names team roster flames horns colours animation',
     summary: 'A framed card for a team: each player\'s picture, name and carried item, moving and animating as one.',
     body: () => <>
-      <p><b>Player's Item</b> (<b>+ Add</b> → Widgets) adds a card drawn by Lyro: a dark panel with glowing edges and flames up its sides, one column per player (up to six): their <b>picture</b> on top, their <b>name</b> on a bar, the <b>item</b> they carry below.</p>
+      <p><b>Player's Item</b> (<b>+ Add</b> → Widgets) adds a card drawn by Lyro: a dark panel with glowing edges and flames, one part per player (up to six): their <b>picture</b>, their <b>name</b> on a bar, and the <b>item</b> they carry. Two layouts (Style → Layout): <b>Bar</b>, one long strip along the bottom with each item beside its player, flames at the ends; and <b>Card</b>, taller, pictures on top and items below, flames up the sides.</p>
       <ul className="ticks">
         <li>Double-click a slot on the canvas (or click it in the inspector's Players tab, or the Replace tab) to pick its picture. Players fill their slot; items fit inside theirs.</li>
         <li>Type the names in the Players tab or the Replace tab; a long name shrinks to fit its bar.</li>
@@ -396,7 +396,7 @@ export const SECTIONS: Section[] = [
       </div>
       <ul className="ticks">
         <li>Switching a mark on or off animates (the card fades to dark, the skull pops in), in the editor and live in OBS.</li>
-        <li><b>Eliminated effect:</b> import a video, GIF or animated WebP (frost, fire, blood, glitch…) in the inspector of an eliminated card, or in the Canvas panel. It plays each time a card is eliminated, over the whole overlay (or, if you pick it, just over the card, cut to its shape), once or looping. Its background is removed live: <b>Black screen</b> for effects filmed on black (the light stays, glow included) or <b>Green screen</b> with the same keyer as the green-screen removal. Turn <b>Skull too</b> off to show only the effect.</li>
+        <li><b>Eliminated effect:</b> import a video, GIF or animated WebP (frost, fire, blood, glitch…) in the <b>Elim</b> tab (left panel), the inspector of an eliminated card, or the Canvas panel; the Elim tab also lists what is eliminated now. It plays each time a card is eliminated, in full (from its first frame to its last), over the whole overlay (or, if you pick it, just over the card, cut to its shape), once or looping. Its background is removed live: <b>Black screen</b> for effects filmed on black (the light stays, glow included) or <b>Green screen</b> with the same keyer as the green-screen removal. Turn <b>Skull too</b> off to show only the effect.</li>
         <li>Exports show the end state. The mark is saved with the project; templates always come in unmarked.</li>
       </ul>
     </>,

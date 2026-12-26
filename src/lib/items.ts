@@ -14,13 +14,16 @@ const current = (id: string) => {
   return l?.kind === 'items' ? l : null
 }
 
-/** Add a Player's Item card, sized for the canvas (wide, about 58% of a landscape canvas) and centred. */
+/** the height that suits a layout at a width */
+export const itemsHeightFor = (layout: ItemsLayer['layout'], w: number) => Math.round(w * (layout === 'bar' ? 0.15 : 0.535))
+
+/** Add a Player's Item, sized for the canvas (the bar almost its whole width, near the bottom) and centred. */
 export function addItemsCard() {
   const s = useStore.getState()
   if (!s.bg) return toast('Import an overlay (or make a blank canvas) first.')
   const { width: W, height: H } = s.doc
-  const w = Math.round(Math.min(W * 0.58, H * 1.04)), h = Math.round(w * 0.535)
-  const l = newItemsLayer({ w, h }, s.doc.layers.length)
+  const w = Math.round(Math.min(W * 0.92, H * 1.65)), h = itemsHeightFor('bar', w)
+  const l = newItemsLayer({ w, h, y: Math.round(H - h - H * 0.03) }, s.doc.layers.length)
   s.insertLayers([l], {})
   toast("Player's Item added. Double-click a slot to pick its picture; type the names in the inspector or the Replace tab.")
 }

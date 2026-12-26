@@ -609,6 +609,9 @@ export interface ItemsLayer extends LayerBase {
   kind: 'items'
   h: number
   lockAspect: boolean
+  /** bar: one long strip, each player's picture and name with their item beside it (flames at the ends);
+   *  card: a taller card, pictures on top, names, items below (flames up the sides) */
+  layout: 'bar' | 'card'
   /** players across, 1..6 */
   slots: number
   /** per player: their picture, the item they carry (asset ids, '' = empty) and their name */

@@ -12,7 +12,9 @@ import { markTargets, toggleMarked, pickAndFillFrame, replaceLayerImage, replayG
 import { groupHasAnimation } from '../lib/anim'
 import { assetLabel } from '../lib/media'
 import { BG_ASSET, isBaseLayer, isBgLayer } from '../lib/layers'
-import { unitsIn } from '../lib/groups'
+import { memberIds, unitsIn } from '../lib/groups'
+import { ElimFxSection } from './ElimFxPanel'
+import { previewElimFx } from '../lib/elimFx'
 import { adBreakOf } from '../lib/ads'
 import { pickShapeImage, removeAdBreak, setAdBreak, setAdSpeed } from '../lib/gameSet'
 import { inGroup } from '../lib/groups'
@@ -189,6 +191,38 @@ function ItemsCard({ l, selected }: { l: ItemsLayer; selected: boolean }) {
         <EyeButton ids={[l.id]} visible={l.visible} />
       </div>
       <div onClick={e => e.stopPropagation()}>{Array.from({ length: l.slots }, (_, i) => <ItemsRow key={i} l={l} i={i} />)}</div>
+    </div>
+  )
+}
+
+/** What is eliminated now: one row per card (a whole group / template counts once), with its mark to clear. */
+function EliminatedList() {
+  const doc = useStore(s => s.doc)
+  const dead = doc.layers.filter(l => l.dead && l.visible)
+  if (!dead.length) return <p className="help sub">Nothing is eliminated right now. Mark a card with K or its skull button to see the effect.</p>
+  // a group whose members are all marked shows as the group
+  const seen = new Set<string>()
+  const rows: { key: string; name: string; ids: string[] }[] = []
+  for (const l of dead) {
+    const g = l.group && memberIds(doc, l.group).every(id => doc.layers.find(x => x.id === id)?.dead) ? l.group : null
+    const key = g ?? l.id
+    if (seen.has(key)) continue
+    seen.add(key)
+    rows.push({ key, name: g ? doc.groups[g] : l.name, ids: g ? memberIds(doc, g) : [l.id] })
+  }
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Eliminated now</span><span className="rmeta">{rows.length}</span></div>
+      {rows.map(r => (
+        <div key={r.key} className="lrow" onClick={() => useStore.getState().select(r.ids)}>
+          <span className="lname">{r.name}</span>
+          <MarkButton ids={r.ids} dead />
+        </div>
+      ))}
+      <div className="mini-btns">
+        <button className="btn" onClick={() => previewElimFx()} disabled={!doc.elimFx}>Play effect again</button>
+        <button className="btn" onClick={() => toggleMarked(dead.map(l => l.id))}>Clear all marks</button>
+      </div>
     </div>
   )
 }
@@ -431,8 +465,8 @@ function TemplateList() {
   )
 }
 
-type Tab = 'slides' | 'replace' | 'layers' | 'templates'
-const TABS: [Tab, string][] = [['slides', 'Slides'], ['replace', 'Replace'], ['layers', 'Layers'], ['templates', 'Templates']]
+type Tab = 'slides' | 'replace' | 'layers' | 'elim' | 'templates'
+const TABS: [Tab, string][] = [['slides', 'Slides'], ['replace', 'Replace'], ['layers', 'Layers'], ['elim', 'Elim'], ['templates', 'Templates']]
 
 export function LeftPanel() {
   // the tab is remembered across visits (Replace the first time)
@@ -455,6 +489,13 @@ export function LeftPanel() {
             <div className="pane-head"><span className="eyebrow">Live fields</span>{count > 0 && <span className="rmeta">{count} fields</span>}</div>
             <p className="help">Type new text, swap images, or hide what you don't need. The layout stays where you placed it.</p>
             <ReplaceList />
+          </div>
+        ) : tab === 'elim' ? (
+          <div className="pane">
+            <div className="pane-head"><span className="eyebrow">Eliminated</span><span className="rmeta">For every card</span></div>
+            <p className="help">The effect that plays when anything is marked eliminated (K, the skull, or a hook counter at III), on every card and template.</p>
+            <ElimFxSection />
+            <EliminatedList />
           </div>
         ) : tab === 'layers' ? (
           <div className="pane">

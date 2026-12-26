@@ -5,7 +5,7 @@ import { Slider } from './ShapeInspector'
 import { Icon } from './icons'
 import { moving } from '../lib/inspectorTab'
 import { BUILTIN_FONTS } from '../lib/fonts'
-import { ITEMS_PRESETS, clearItemsSlot, itemSlotsMax, pickItemsSlot, setItemsName } from '../lib/items'
+import { ITEMS_PRESETS, clearItemsSlot, itemSlotsMax, itemsHeightFor, pickItemsSlot, setItemsName } from '../lib/items'
 
 /** A slot's picture: click to pick (or change) it, × to empty it. */
 export function SlotPick({ l, part, i }: { l: ItemsLayer; part: 'pic' | 'gear'; i: number }) {
@@ -51,6 +51,15 @@ export function ItemsInspector({ l }: { l: ItemsLayer }) {
         <p className="help sub">Or double-click a slot on the canvas to pick its picture. Players fill their slot; items fit inside theirs.</p>
       </div> },
       { id: 'style', label: 'Style', render: () => <div className="sec">
+        <div className="field">
+          <div className="lbl">Layout</div>
+          <div className="seg">
+            {([['bar', 'Bar'], ['card', 'Card']] as const).map(([v, label]) => (
+              <button key={v} className={l.layout === v ? 'on' : ''} onClick={() => set({ layout: v, h: itemsHeightFor(v, l.w) }, true)}
+                title={v === 'bar' ? 'One long strip: each picture and name with the item beside it' : 'A taller card: pictures on top, names, items below'}>{label}</button>
+            ))}
+          </div>
+        </div>
         <div className="sec-h"><span className="eyebrow">Colours</span></div>
         <div className="wx-presets">
           {ITEMS_PRESETS.map(p => {

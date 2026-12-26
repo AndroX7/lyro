@@ -1,6 +1,7 @@
 import type { Asset, Doc, ElimFx } from '../types'
 import { DEFAULT_KEY, DEFAULT_LUMA, applyKey, applyLumaKey, sourceSize } from './chroma'
 import { assetFrame } from './media'
+import { layerAssetIds } from './layers'
 import type { Rect } from './geometry'
 
 /**
@@ -32,6 +33,12 @@ let busyUntil = 0
 let loopSeen = -Infinity
 let previewAt = -Infinity
 const restarted = new Map<string, number>()
+/**
+ * A video effect's current run: it lasts until the video itself has played through (not a timer from
+ * the mark, which a slow first frame or a slow seek would cut short), and shows nothing while the
+ * restart is still seeking (that would flash the old frame from the middle).
+ */
+const runs = new Map<string, { mark: number; max: number; done: boolean }>()
 const previewers = new Set<() => void>()
 
 /* ---------- sound ---------- */
@@ -72,6 +79,13 @@ export function previewElimFx() {
 export function onElimPreview(f: () => void) { previewers.add(f); return () => { previewers.delete(f) } }
 
 const durationOf = (a: Asset) => a.media?.duration ?? STILL_S
+
+/** an effect video with nothing to show is paused (it would keep decoding in the background), unless a layer shows it too */
+function rest(doc: Doc, a: Asset) {
+  if (a.media?.kind !== 'video' || a.media.video.paused) return
+  if (doc.layers.some(l => layerAssetIds(l).includes(a.id))) return
+  a.media.video.pause()
+}
 
 /* ---------- keying ---------- */
 
@@ -134,7 +148,7 @@ export function drawElimFx(ctx: CanvasRenderingContext2D, doc: Doc, assets: Reco
   if (!fx || !a || fx.opacity <= 0) return
   const on = spots.filter(s => s.on)
   // nothing eliminated any more: its sound stops with it
-  if (!on.length) { if (!instant) stopSound(); return }
+  if (!on.length) { if (!instant) { stopSound(); if (!fx.loop) rest(doc, a) } return }
   const screen: Rect = { x: 0, y: 0, w: doc.width, h: doc.height }
 
   if (instant) {
@@ -152,15 +166,26 @@ export function drawElimFx(ctx: CanvasRenderingContext2D, doc: Doc, assets: Reco
   if (Number.isFinite(latest) && latest > (restarted.get(a.id) ?? -Infinity)) {
     restarted.set(a.id, latest)
     const v = a.media?.kind === 'video' ? a.media.video : null
-    if (v) { v.currentTime = 0; void v.play().catch(() => {}) }
+    if (v) { v.currentTime = 0; void v.play().catch(() => {}); runs.set(a.id, { mark: latest, max: 0, done: false }) }
     playSound(fx, a)
+  }
+  // a video playing once: follow the element (seeking, played through, wrapped round to the start)
+  const v = !fx.loop && a.media?.kind === 'video' ? a.media.video : null
+  const run = v ? runs.get(a.id) : undefined
+  if (v && run && !run.done) {
+    const t = v.currentTime
+    if (v.ended || (!v.seeking && t + 0.25 < run.max)) run.done = true
+    else if (!v.seeking) run.max = Math.max(run.max, t)
+    if (!run.done) busyUntil = Math.max(busyUntil, now + 300)
+    else rest(doc, a)
   }
   // the volume follows the slider while it plays
   const snd = sounds.get(a.id)
   if (snd && !snd.paused) { if (!fx.sound || muted) snd.pause(); else if (snd.volume !== fx.volume) snd.volume = fx.volume }
   if (fx.loop) loopSeen = now
-  else if (Number.isFinite(latest)) busyUntil = Math.max(busyUntil, latest + dur)
-  const showing = (st: number) => fx.loop || now - st < dur
+  else if (!v && Number.isFinite(latest)) busyUntil = Math.max(busyUntil, latest + dur)
+  // a video shows on the cards its run started for, until it has played through (not while seeking)
+  const showing = (st: number) => fx.loop || (v ? !!run && !run.done && !v.seeking && st >= run.mark - 50 : now - st < dur)
   // a GIF plays from its own start; a video shows its (restarted) element
   const frameAt = (st: number) => (a.media?.kind === 'anim' && Number.isFinite(st) ? assetFrame(a, (now - st) / 1000) : assetFrame(a))
 
