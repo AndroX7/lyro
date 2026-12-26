@@ -5,7 +5,8 @@ import { setTab, subscribeTabs, tabOf, tabsVersion } from '../lib/inspectorTab'
 import { FORM_LABELS } from '../lib/shapeDraw'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { selectedGroup, useStore } from '../store'
-import type { FrameLayer, ImageLayer, Layer, ShapeLayer, TextLayer } from '../types'
+import type { FrameLayer, ImageLayer, ItemsLayer, Layer, ShapeLayer, TextLayer } from '../types'
+import { ItemsRow } from './ItemsInspector'
 import { Icon } from './icons'
 import { markTargets, toggleMarked, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
@@ -163,8 +164,9 @@ function ReplaceList() {
   const genList = gens.map(g => <GeneratorCard key={g} link={g} />)
   const sel = useStore(s => s.sel)
   const hasBg = useStore(s => !!s.bg)
+  const cards = all.filter((l): l is ItemsLayer => l.kind === 'items')
   const frameList = pictures.map(l => <ImageField key={l.id} l={l} selected={sel.includes(l.id)} />)
-  const ads = <AdBreakCard key="ads" />
+  const ads = <><AdBreakCard key="ads" />{cards.map(l => <ItemsCard key={l.id} l={l} selected={sel.includes(l.id)} />)}</>
   if (!layers.length) {
     if (pictures.length || gens.length) return <>{ads}{genList}{frameList}</>
     return (
@@ -174,6 +176,21 @@ function ReplaceList() {
     )
   }
   return <>{ads}{genList}{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} />)}{frameList}</>
+}
+
+/** A Player's Item card in the Replace tab: each player's picture, item and name. */
+function ItemsCard({ l, selected }: { l: ItemsLayer; selected: boolean }) {
+  return (
+    <div className={'rfield' + (selected ? ' sel' : '') + (l.visible ? '' : ' off')} onClick={() => useStore.getState().select(l.id)}>
+      <div className="rfield-top">
+        <span className="dot" style={{ background: l.dot }} />
+        <span className="rname">{l.name}</span>
+        <span className="rmeta">{l.visible ? `${l.slots} players` : 'Hidden'}</span>
+        <EyeButton ids={[l.id]} visible={l.visible} />
+      </div>
+      <div onClick={e => e.stopPropagation()}>{Array.from({ length: l.slots }, (_, i) => <ItemsRow key={i} l={l} i={i} />)}</div>
+    </div>
+  )
 }
 
 /** The ad break's switch, for the operator: Show ads shrinks the picture and slides the panels in. */
@@ -248,6 +265,7 @@ function LayerKind({ l }: { l: Layer }) {
   if (l.kind === 'bracket') return <span className="kind" title="Bracket"><Icon.bracket /></span>
   if (l.kind === 'chat') return <span className="kind" title="Live comments"><Icon.chat /></span>
   if (l.kind === 'table') return <span className="kind" title="Table"><Icon.table /></span>
+  if (l.kind === 'items') return <span className="kind" title="Player's Item"><Icon.frame /></span>
   if (l.kind === 'shape') return <span className="kind" title={FORM_LABELS[l.form]}><FormThumb form={l.form} look={l} size={16} /></span>
   if (l.kind === 'frame' && !l.assetId) return <span className="kind" title="Frame"><Icon.frame /></span>
   return <span className={'kind' + (l.kind === 'frame' ? ' round' : '')} title={l.kind === 'frame' ? 'Frame' : assetLabel(asset)}>{url ? <img src={url} alt="" /> : <Icon.warn />}</span>

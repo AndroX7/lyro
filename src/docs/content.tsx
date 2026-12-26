@@ -319,6 +319,19 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
+    id: 'players-item', title: "Player's Item", group: 'Effects', keywords: 'player item card frame players pictures carried items loadout names team roster flames horns colours animation',
+    summary: 'A framed card for a team: each player\'s picture, name and carried item, moving and animating as one.',
+    body: () => <>
+      <p><b>Player's Item</b> (<b>+ Add</b> → Widgets) adds a card drawn by Lyro: a dark panel with glowing edges and flames up its sides, one column per player (up to six): their <b>picture</b> on top, their <b>name</b> on a bar, the <b>item</b> they carry below.</p>
+      <ul className="ticks">
+        <li>Double-click a slot on the canvas (or click it in the inspector's Players tab, or the Replace tab) to pick its picture. Players fill their slot; items fit inside theirs.</li>
+        <li>Type the names in the Players tab or the Replace tab; a long name shrinks to fit its bar.</li>
+        <li>It is one layer: drag a corner to size it (wide for a landscape overlay, or taller; the slots follow), and give it an animation in Motion (for example Fly in from bottom, then exit): the frame, pictures and names all move together.</li>
+        <li>Style: colour sets (Frost, Inferno, Toxic, Royal, Mono) or each colour on its own (panel, edges, flames, name bars, names), the names' font, and the flames on or off.</li>
+      </ul>
+    </>,
+  },
+  {
     id: 'game-set', title: 'Game set & ads', group: 'Effects', keywords: 'game set match generator killer name tag survivor hook counters ads ad break commercial sponsor show hide panels shrink resize why this pick combo counter pick hero',
     summary: 'A whole match in one click, and ads on their own: Show ads shrinks the slide into the corner and uncovers the ad blocks.',
     body: () => <>

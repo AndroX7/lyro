@@ -1,0 +1,90 @@
+import { useStore } from '../store'
+import type { ItemsLayer } from '../types'
+import { AnimationSection, LayerTabs, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
+import { Slider } from './ShapeInspector'
+import { Icon } from './icons'
+import { moving } from '../lib/inspectorTab'
+import { BUILTIN_FONTS } from '../lib/fonts'
+import { ITEMS_PRESETS, clearItemsSlot, itemSlotsMax, pickItemsSlot, setItemsName } from '../lib/items'
+
+/** A slot's picture: click to pick (or change) it, × to empty it. */
+export function SlotPick({ l, part, i }: { l: ItemsLayer; part: 'pic' | 'gear'; i: number }) {
+  const id = (part === 'pic' ? l.pics : l.gear)[i]
+  const url = useStore(s => (id ? s.assets[id]?.url : undefined))
+  const what = part === 'pic' ? `Player ${i + 1}'s picture` : `Player ${i + 1}'s item`
+  return (
+    <span className={'slot-pick ' + part}>
+      <button onClick={() => void pickItemsSlot(l.id, part, i)} title={url ? `Change ${what}` : `Pick ${what}`} aria-label={what}>
+        {url ? <img src={url} alt="" /> : <Icon.plus />}
+      </button>
+      {url && <button className="slot-x" onClick={() => clearItemsSlot(l.id, part, i)} title={`Remove ${what}`} aria-label={`Remove ${what}`}>×</button>}
+    </span>
+  )
+}
+
+/** One player's row: picture, item and name. */
+export function ItemsRow({ l, i }: { l: ItemsLayer; i: number }) {
+  const commit = useStore.getState().commit
+  return (
+    <div className="items-row">
+      <SlotPick l={l} part="pic" i={i} />
+      <SlotPick l={l} part="gear" i={i} />
+      <input className="in" value={l.tags[i] ?? ''} placeholder={`Player ${i + 1}`} aria-label={`Player ${i + 1}'s name`}
+        onChange={e => setItemsName(l.id, i, e.target.value)} onBlur={() => commit()} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+    </div>
+  )
+}
+
+export function ItemsInspector({ l }: { l: ItemsLayer }) {
+  const { setLayer, commit } = useStore.getState()
+  const fonts = useStore(s => s.fonts)
+  const set = (p: Partial<ItemsLayer>, now = false) => { setLayer(l.id, p); if (now) commit() }
+  const setW = (w: number) => set(l.lockAspect ? { w, h: Math.max(20, Math.round(w * l.h / l.w)) } : { w })
+  const setH = (h: number) => set(l.lockAspect ? { h, w: Math.max(20, Math.round(h * l.w / l.h)) } : { h })
+  const rows = Array.from({ length: l.slots }, (_, i) => i)
+  return (
+    <LayerTabs l={l} tabs={[
+      { id: 'players', label: 'Players', render: () => <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Players</span><span className="rmeta">picture · item · name</span></div>
+        <Slider label="Players" value={l.slots} min={1} max={itemSlotsMax} onChange={slots => set({ slots })} />
+        {rows.map(i => <ItemsRow key={i} l={l} i={i} />)}
+        <p className="help sub">Or double-click a slot on the canvas to pick its picture. Players fill their slot; items fit inside theirs.</p>
+      </div> },
+      { id: 'style', label: 'Style', render: () => <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Colours</span></div>
+        <div className="wx-presets">
+          {ITEMS_PRESETS.map(p => {
+            const on = p.patch.panelC === l.panelC && p.patch.edgeC === l.edgeC && p.patch.accentC === l.accentC
+            return (
+              <button key={p.name} className={'wx-preset' + (on ? ' on' : '')} onClick={() => set(p.patch, true)} title={p.name}>
+                <i style={{ background: `linear-gradient(90deg, ${p.patch.panelC}, ${p.patch.edgeC}, ${p.patch.accentC})` }} />{p.name}
+              </button>
+            )
+          })}
+        </div>
+        <div className="field items-colors">
+          {([['panelC', 'Panel'], ['edgeC', 'Edges'], ['accentC', 'Flames'], ['barC', 'Name bars'], ['inkC', 'Names']] as const).map(([k, label]) => (
+            <label key={k} className="items-color"><Swatch label={label} value={l[k]} onChange={c => set({ [k]: c })} /><span>{label}</span></label>
+          ))}
+        </div>
+        <div className="field">
+          <div className="lbl">Name font</div>
+          <select className="sel-in" value={l.font} aria-label="Name font" onChange={e => set({ font: e.target.value }, true)}>
+            {BUILTIN_FONTS.map(f => <option key={f.family}>{f.family}</option>)}
+            {fonts.length > 0 && <optgroup label="Your fonts">{fonts.map(f => <option key={f.family}>{f.family}</option>)}</optgroup>}
+          </select>
+        </div>
+        <div className="field"><div className="lbl fx"><span>Flames <span className="dim">and horns</span></span><Toggle label="Flames" on={l.flames} onClick={() => set({ flames: !l.flames }, true)} /></div></div>
+        <Slider label="Opacity" value={Math.round(l.opacity * 100)} min={0} max={100} unit="%" onChange={v => set({ opacity: v / 100 })} />
+      </div> },
+      { id: 'motion', label: 'Motion', dot: moving(l), render: () => <AnimationSection l={l} /> },
+      { id: 'layout', label: 'Layout', render: () => <PositionSection l={l}>
+        <div className="field grid2">
+          <div><div className="lbl">Width</div><NumIn k="W" label="Width" min={20} value={l.w} onChange={v => v != null && v >= 20 && setW(Math.round(v))} /></div>
+          <div><div className="lbl">Height</div><NumIn k="H" label="Height" min={20} value={l.h} onChange={v => v != null && v >= 20 && setH(Math.round(v))} /></div>
+        </div>
+        <div className="aspect-row"><span>Keep proportions</span><Toggle label="Keep proportions" on={l.lockAspect} onClick={() => set({ lockAspect: !l.lockAspect }, true)} /></div>
+      </PositionSection> },
+    ]} />
+  )
+}

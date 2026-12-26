@@ -9,6 +9,7 @@ import { GenFxSection } from './GenFxPanel'
 import { isFixed } from '../lib/genFx'
 import { TableInspector } from './TableInspector'
 import { ShapeInspector } from './ShapeInspector'
+import { ItemsInspector } from './ItemsInspector'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { realBoldWeight } from '../lib/fontList'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
@@ -905,7 +906,7 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
     const dx = x == null ? 0 : x - b.x, dy = y == null ? 0 : y - b.y
     putLayers(picked.map(l => ({ ...l, x: layerX(l, doc.width) + dx, y: layerY(l, doc.height) + dy })))
   }
-  const kinds = { text: 0, image: 0, frame: 0, bracket: 0, chat: 0, table: 0, shape: 0 }
+  const kinds = { text: 0, image: 0, frame: 0, bracket: 0, chat: 0, table: 0, shape: 0, items: 0 }
   for (const l of picked) kinds[l.kind]++
   const summary = [...(Object.entries(kinds) as [keyof typeof kinds, number][]).filter(([, n]) => n).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`), ...(withBg ? ['background'] : [])].join(' · ')
   const canMerge = picked.filter(l => l.visible).length + (withBg ? 1 : 0) >= 2
@@ -1581,6 +1582,7 @@ export function Inspector() {
   else if (l.kind === 'chat') body = <ChatInspector key={l.id} l={l} />
   else if (l.kind === 'table') body = <TableInspector key={l.id} l={l} />
   else if (l.kind === 'shape') body = <ShapeInspector key={l.id} l={l} />
+  else if (l.kind === 'items') body = <ItemsInspector key={l.id} l={l} />
   else body = <TextInspector key={l.id} l={l} />
   return (
     <aside className="side right">

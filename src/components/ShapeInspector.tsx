@@ -55,7 +55,7 @@ export function FormThumb({ form, look, size = 34 }: { form: ShapeForm; look?: P
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
-function Slider({ label, value, min, max, step = 1, unit = '', onChange }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void }) {
+export function Slider({ label, value, min, max, step = 1, unit = '', onChange }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void }) {
   const commit = useStore.getState().commit
   return (
     <div className="field">

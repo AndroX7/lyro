@@ -3,6 +3,8 @@ import { AddMenu } from './AddMenu'
 import { BlankStart } from './BlankStart'
 import { selectedGroup, useStore } from '../store'
 import { clickUnit, stepIn } from '../lib/groups'
+import { itemsSlotAt } from '../lib/itemsDraw'
+import { pickItemsSlot } from '../lib/items'
 import { adBreakOf, adsAnimating, hiddenByAds } from '../lib/ads'
 import { setAdBreak } from '../lib/gameSet'
 import type { BracketLayer, FrameLayer, ImageLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
@@ -813,6 +815,14 @@ export function Stage() {
       return
     }
     if (l.kind === 'text' && !l.locked) setEditing(l.id)
+    // Player's Item: a picture slot asks for its picture; a name bar points to where names are typed
+    if (l.kind === 'items') {
+      const p = toBoard(e)
+      const hit = itemsSlotAt(l, p.x - layerX(l, W), p.y - layerY(l, H))
+      if (hit && hit.part !== 'bar') void pickItemsSlot(l.id, hit.part, hit.i)
+      else if (hit) showToast(`Type player ${hit.i + 1}'s name in the inspector (Players) or the Replace tab.`)
+      return
+    }
     // a bracket: double-click a player to make them the winner of that match (again to undo)
     if (l.kind === 'bracket') {
       const p = toBoard(e)

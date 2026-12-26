@@ -17,6 +17,7 @@ import { bracketNameFx, drawBracketLayer } from './bracketDraw'
 import { drawChatLayer } from './chatDraw'
 import { drawTableLayer } from './tableDraw'
 import { drawShapeLayer, traceForm } from './shapeDraw'
+import { drawItemsLayer } from './itemsDraw'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 import { BG_ASSET, isBaseLayer, isBgLayer } from './layers'
 import { adFrame } from './ads'
@@ -677,6 +678,7 @@ export function drawScene(
       else if (l.kind === 'table') drawTableLayer(c as CanvasRenderingContext2D, l, W, H, { instant: !!opts.instantMarks, clock, placeholder: !!opts.placeholders, t: gf.t, assets, text: drawTextBox })
       else if (l.kind === 'chat') drawChatLayer(c as CanvasRenderingContext2D, l, W, H, { placeholder: !!opts.placeholders })
       else if (l.kind === 'shape') drawShapeLayer(c as CanvasRenderingContext2D, l, W, H, assets)
+      else if (l.kind === 'items') drawItemsLayer(c as CanvasRenderingContext2D, l, W, H, assets)
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)
       c.restore()
     }

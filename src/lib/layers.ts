@@ -3,7 +3,7 @@ import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import { ALIGNS } from './textAlign'
 import type { ElimFx, ElimKeyMode, GenFx } from '../types'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, TableTextRole, TextLook, RowIntro } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, ItemsLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { arrange, chainOf, unitsIn } from './groups'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
@@ -112,6 +112,18 @@ export function overlayToLayer(doc: Doc): { doc: Doc; id: string } {
 
 export function newImageLayer(patch: Partial<ImageLayer> & { assetId: string }, index: number): ImageLayer {
   return { ...IMAGE_DEFAULTS, name: `Image ${index + 1}`, dot: DOTS[index % DOTS.length], ...patch, kind: 'image', id: uid() }
+}
+
+/** Player's Item: four players, a wide card for a landscape overlay, in the reference's blues and purple */
+export const ITEMS_DEFAULTS: Omit<ItemsLayer, 'id' | 'name' | 'dot'> = {
+  kind: 'items', x: null, y: null, w: 1120, h: 600, lockAspect: false, visible: true, locked: false, group: null, anim: null,
+  slots: 4, pics: ['', '', '', ''], gear: ['', '', '', ''], tags: ['PLAYER 1', 'PLAYER 2', 'PLAYER 3', 'PLAYER 4'],
+  panelC: '#0d2a6b', edgeC: '#2fd4ff', accentC: '#a24cff', barC: '#8fd0ff', inkC: '#0a1f4d', font: 'Montserrat', flames: true, opacity: 1,
+}
+export const MAX_ITEM_SLOTS = 6
+
+export function newItemsLayer(patch: Partial<ItemsLayer>, index: number): ItemsLayer {
+  return { ...ITEMS_DEFAULTS, name: "Player's Item", dot: DOTS[index % DOTS.length], ...patch, kind: 'items', id: uid() }
 }
 
 export function newBracketLayer(patch: Partial<BracketLayer>, index: number): BracketLayer {
@@ -286,6 +298,20 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       ifx: oneOf<ImageFx>(r.ifx, IMAGE_FX_IDS, d.ifx), ifxSpeed: num(r.ifxSpeed, d.ifxSpeed, 0.3, 20), ifxC: color(r.ifxC, d.ifxC),
       ifxOp: num(r.ifxOp, d.ifxOp, 0, 1), ifxDen: num(r.ifxDen, d.ifxDen, 0.25, 2),
       rotation: num(r.rotation, d.rotation, -360, 360),
+    }
+  }
+  if (r.kind === 'items') {
+    const d = ITEMS_DEFAULTS
+    const slots = Math.round(num(r.slots, d.slots, 1, MAX_ITEM_SLOTS))
+    const list = (v: unknown, fill: (i: number) => string) => Array.from({ length: MAX_ITEM_SLOTS }, (_, i) => (Array.isArray(v) && typeof v[i] === 'string' ? (v[i] as string).slice(0, 200) : fill(i)))
+    return {
+      ...base, kind: 'items',
+      name: str(r.name, "Player's Item").slice(0, 80),
+      w: num(r.w, d.w, 20, 100000), h: num(r.h, d.h, 20, 100000), lockAspect: bool(r.lockAspect, d.lockAspect),
+      slots, pics: list(r.pics, () => ''), gear: list(r.gear, () => ''), tags: list(r.tags, i => `PLAYER ${i + 1}`),
+      panelC: color(r.panelC, d.panelC), edgeC: color(r.edgeC, d.edgeC), accentC: color(r.accentC, d.accentC),
+      barC: color(r.barC, d.barC), inkC: color(r.inkC, d.inkC), font: str(r.font, d.font).slice(0, 80),
+      flames: bool(r.flames, d.flames), opacity: num(r.opacity, d.opacity, 0, 1),
     }
   }
   if (r.kind === 'shape') {
@@ -515,7 +541,7 @@ function normalizeMarquee(raw: unknown): Marquee | null {
 
 /** Font families a layer draws with (for loading, saving and uploading the custom ones). */
 export function layerFonts(l: Layer): string[] {
-  if (l.kind === 'text' || l.kind === 'chat') return [l.font]
+  if (l.kind === 'text' || l.kind === 'chat' || l.kind === 'items') return [l.font]
   if (l.kind === 'bracket') return [...(l.design === 'classic' ? [l.style.font] : [l.style.font, l.style.nameFont]), ...(l.nameLook ? [l.nameLook.font] : [])]
   if (l.kind === 'table') return [l.style.font, l.style.headFont, ...Object.values(l.looks ?? {}).map(k => k!.font)]
   return []
@@ -530,6 +556,7 @@ export function layerAssetIds(l: Layer): string[] {
   if (l.kind === 'bracket') return [...Object.values(l.logos), ...(l.eventLogo ? [l.eventLogo] : []), ...(l.travelImage ? [l.travelImage] : [])]
   if (l.kind === 'table') return l.style.panelImg ? [l.style.panelImg] : []
   if (l.kind === 'shape') return l.img ? [l.img] : []
+  if (l.kind === 'items') return [...l.pics, ...l.gear].filter(Boolean)
   return []
 }
 
@@ -548,6 +575,7 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
   if (l.kind === 'bracket') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)) }
   if (l.kind === 'table') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)), ...(l.unit != null ? { unit: l.unit * k } : {}) }
   if (l.kind === 'chat') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(40, Math.round(l.h * k)), size: Math.max(8, Math.round(l.size * k)), radius: Math.round(l.radius * k) }
+  if (l.kind === 'items') return { ...l, ...pos, w: Math.max(20, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)) }
   if (l.kind === 'shape') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), radius: Math.round(l.radius * k), strokeW: Math.round(l.strokeW * k * 10) / 10, glowB: Math.round(l.glowB * k) }
   const box = { w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), glowB: Math.round(l.glowB * k), strokeW: Math.round(l.strokeW * k * 10) / 10 }
   if (l.kind === 'image') return { ...l, ...pos, ...box }

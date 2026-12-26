@@ -54,6 +54,10 @@ export async function ensureFonts(layers: Layer[]) {
       for (const w of [400, 700, 800]) specs.set(`${w} 64px "${l.style.headFont}"`, all)
       continue
     }
+    if (l.kind === 'items') {
+      specs.set(`700 64px "${l.font}"`, l.tags.join('') || 'A')
+      continue
+    }
     if (l.kind === 'chat') {
       for (const w of [500, 700]) specs.set(`${w} 64px "${l.font}"`, 'Aa')
       continue

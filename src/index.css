@@ -1106,3 +1106,14 @@ button.gname{justify-content:center}
 .account-btn{gap:8px;padding-left:6px}
 .account-btn .avatar{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#fff;font-weight:700;font-size:12px;flex:none}
 .linkbtn.danger-link{color:var(--danger,#ff5d5d);margin-top:8px}
+.items-row{display:flex;align-items:center;gap:6px;margin-top:6px}
+.items-row .in{flex:1;min-width:0}
+.slot-pick{position:relative;flex:none}
+.slot-pick>button:first-child{width:38px;height:46px;border-radius:6px;border:1px solid var(--line-2);background:var(--field);display:grid;place-items:center;overflow:hidden;color:var(--faint);padding:0}
+.slot-pick.gear>button:first-child{width:38px;height:38px}
+.slot-pick img{width:100%;height:100%;object-fit:cover;display:block}
+.slot-pick.gear img{object-fit:contain}
+.slot-x{position:absolute;top:-6px;right:-6px;width:16px;height:16px;border-radius:50%;border:0;background:var(--panel-2);color:var(--text);font-size:11px;line-height:16px;padding:0;display:none}
+.slot-pick:hover .slot-x{display:block}
+.items-colors{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px}
+.items-color{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}

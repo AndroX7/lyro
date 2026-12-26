@@ -600,10 +600,38 @@ export interface ShapeLayer extends LayerBase {
   block?: string
 }
 
-export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer | ChatLayer | TableLayer | ShapeLayer
+/**
+ * Player's Item: a framed card for a team, one column per player: their picture on top, their name
+ * on a bar, and the item they carry below. Drawn by Lyro (frame, flames, bars) around the pictures, it
+ * is one layer: it moves, scales and animates as a whole, everything in it following.
+ */
+export interface ItemsLayer extends LayerBase {
+  kind: 'items'
+  h: number
+  lockAspect: boolean
+  /** players across, 1..6 */
+  slots: number
+  /** per player: their picture, the item they carry (asset ids, '' = empty) and their name */
+  pics: string[]
+  gear: string[]
+  tags: string[]
+  /** colours: the panel, its glowing edges, the flames and corner accents, the name bars, the names */
+  panelC: string
+  edgeC: string
+  accentC: string
+  barC: string
+  inkC: string
+  font: string
+  /** the flames along the sides (and their horns at the top) */
+  flames: boolean
+  /** 0..1 */
+  opacity: number
+}
+
+export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer | ChatLayer | TableLayer | ShapeLayer | ItemsLayer
 
 /** Fields that can be patched on any layer (all kinds share x/y/w/name/…). */
-export type LayerPatch = Partial<Omit<TextLayer, 'id' | 'kind'> & Omit<ImageLayer, 'id' | 'kind'> & Omit<FrameLayer, 'id' | 'kind'> & Omit<ChatLayer, 'id' | 'kind'> & Omit<TableLayer, 'id' | 'kind' | 'style'> & Omit<ShapeLayer, 'id' | 'kind'>>
+export type LayerPatch = Partial<Omit<TextLayer, 'id' | 'kind'> & Omit<ImageLayer, 'id' | 'kind'> & Omit<FrameLayer, 'id' | 'kind'> & Omit<ChatLayer, 'id' | 'kind'> & Omit<TableLayer, 'id' | 'kind' | 'style'> & Omit<ShapeLayer, 'id' | 'kind'> & Omit<ItemsLayer, 'id' | 'kind'>>
 
 export interface Doc {
   name: string
