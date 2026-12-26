@@ -1,6 +1,6 @@
 import type { Asset, Doc, ElimFx } from '../types'
 import { DEFAULT_KEY, DEFAULT_LUMA, applyKey, applyLumaKey, sourceSize } from './chroma'
-import { assetFrame } from './media'
+import { assetFrame, touchVideo } from './media'
 import { layerAssetIds } from './layers'
 import type { Rect } from './geometry'
 
@@ -53,8 +53,8 @@ let muted = false
 const sounds = new Map<string, HTMLAudioElement>()
 export function setElimFxMuted(m: boolean) { muted = m; if (m) stopSound() }
 function stopSound() { for (const s of sounds.values()) if (!s.paused) s.pause() }
-function playSound(fx: ElimFx, a: Asset) {
-  if (muted || !fx.sound || fx.volume <= 0 || a.media?.kind !== 'video') return
+/** the effect's sound element, made (and loading) ahead of its first use */
+function soundOf(a: Asset & { media: { kind: 'video'; src: string } }) {
   let s = sounds.get(a.id)
   if (!s || s.src !== a.media.src) {
     s?.pause()
@@ -62,6 +62,11 @@ function playSound(fx: ElimFx, a: Asset) {
     s = Object.assign(new Audio(), { preload: 'auto', src: a.media.src })
     sounds.set(a.id, s)
   }
+  return s
+}
+function playSound(fx: ElimFx, a: Asset) {
+  if (muted || !fx.sound || fx.volume <= 0 || a.media?.kind !== 'video') return
+  const s = soundOf(a as Asset & { media: { kind: 'video'; src: string } })
   for (const x of sounds.values()) if (x !== s) x.pause()
   s.volume = fx.volume
   s.currentTime = 0
@@ -157,6 +162,16 @@ function keyedFrame(fx: ElimFx, src: CanvasImageSource): CanvasImageSource {
   return canvas
 }
 
+/**
+ * Get the effect ready before it is needed (called when idle): the keyer's shaders and canvases at the
+ * effect's size, and its sound loaded, so the first frame of an elimination / Play now does not stall.
+ */
+export function warmElimFx(fx: ElimFx, a: Asset | undefined) {
+  if (!a) return
+  try { if (fx.key !== 'none') keyedFrame(fx, a.img) } catch { /* it is only a head start */ }
+  if (!muted && fx.sound && a.media?.kind === 'video') soundOf(a as Asset & { media: { kind: 'video'; src: string } })
+}
+
 /** Draw `src` (already keyed) into `area` by the effect's fit and size, at its opacity. */
 function place(ctx: CanvasRenderingContext2D, fx: ElimFx, src: CanvasImageSource, area: Rect, clip: boolean | ((ctx: CanvasRenderingContext2D) => void)) {
   const { w: iw, h: ih } = sourceSize(src)
@@ -211,7 +226,8 @@ export function drawElimFx(ctx: CanvasRenderingContext2D, doc: Doc, assets: Reco
     const t = v.currentTime
     if (v.ended || (!v.seeking && t + 0.25 < run.max)) run.done = true
     else if (!v.seeking) run.max = Math.max(run.max, t)
-    if (!run.done) busyUntil = Math.max(busyUntil, now + 300)
+    // (kept playing through the restart's seek, when nothing draws it yet)
+    if (!run.done) { busyUntil = Math.max(busyUntil, now + 300); touchVideo(v) }
     else rest(doc, a)
   }
   // the volume follows the slider while it plays

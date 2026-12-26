@@ -2,12 +2,15 @@ import type { Asset, Doc } from '../types'
 import { loadImage } from './files'
 import { VIDEO_TYPES, ownCopy, sniffType } from './background'
 import { keyAssetIds, layerAssetIds } from './layers'
+import { offByAds } from './ads'
 
 /**
  * Assets placed on top of the overlay (image layers and frames) can be still pictures, videos
  * (MP4 / WebM / MOV) or animated GIF / WebP. Every asset keeps a still `img` (the picture itself, or
  * the first frame) for sizes, thumbnails and colour sampling; moving ones also carry `media`:
- *  - video: one muted, looping <video> that plays on its own (editor and OBS draw its current frame)
+ *  - video: one muted, looping <video> that plays while it is being drawn (editor and OBS draw its
+ *    current frame) and is paused once nothing has drawn it for a moment: a video on another slide,
+ *    hidden, removed or in an ad that is off costs no decoding (several videos used to all keep playing)
  *  - anim:  every frame decoded up front into bitmaps, so any time can be drawn synchronously
  */
 
@@ -89,7 +92,7 @@ export async function loadAsset(file: Blob, name: string, id: string): Promise<A
       tooLarge(video.videoWidth, video.videoHeight)
       if (!Number.isFinite(video.duration) || video.duration <= 0) throw new Error('This video has no readable duration.')
       const { img, url } = await poster(video, video.videoWidth, video.videoHeight)
-      void video.play().catch(() => {})
+      // (it starts playing when something first draws it)
       return { id, name, blob, url, img, media: { kind: 'video', video, src, duration: video.duration } }
     } catch (e) {
       URL.revokeObjectURL(src)
@@ -118,6 +121,31 @@ export function disposeAsset(a: Asset) {
   if (a.media?.kind === 'anim') a.media.frames.forEach(f => f.close())
 }
 
+/* ---------- videos play only while on screen ---------- */
+
+/** when each playing video was last drawn */
+const drawnAt = new Map<HTMLVideoElement, number>()
+let sweeper: ReturnType<typeof setInterval> | 0 = 0
+/** not drawn for this long: paused (longer than any gap between redraws while it shows) */
+const IDLE_MS = 600
+
+/** A video is being drawn (or is about to be): it plays, and stays playing while this keeps being called. */
+export function touchVideo(v: HTMLVideoElement) {
+  drawnAt.set(v, performance.now())
+  if (v.paused && !v.ended) void v.play().catch(() => {})
+  sweeper ||= setInterval(sweep, 250)
+}
+
+function sweep() {
+  const now = performance.now()
+  for (const [v, at] of drawnAt) {
+    if (now - at < IDLE_MS) continue
+    if (!v.paused) v.pause()
+    drawnAt.delete(v)
+  }
+  if (!drawnAt.size && sweeper) { clearInterval(sweeper); sweeper = 0 }
+}
+
 const animIndex = (m: AnimMedia, t: number) => {
   const tt = ((t % m.duration) + m.duration) % m.duration
   let lo = 0, hi = m.starts.length - 1
@@ -132,7 +160,7 @@ const animIndex = (m: AnimMedia, t: number) => {
 export function assetFrame(a: Asset, t?: number): CanvasImageSource {
   const m = a.media
   if (!m) return a.img
-  if (m.kind === 'video') return m.video.readyState >= 2 ? m.video : a.img
+  if (m.kind === 'video') { touchVideo(m.video); return m.video.readyState >= 2 ? m.video : a.img }
   return m.frames[animIndex(m, t ?? performance.now() / 1000)]
 }
 
@@ -140,7 +168,8 @@ export function assetFrame(a: Asset, t?: number): CanvasImageSource {
 export function movingAssets(doc: Doc, assets: Record<string, Asset>): Asset[] {
   const out = new Map<string, Asset>()
   for (const l of doc.layers) {
-    if (!l.visible) continue
+    // (ad blocks while the break is off, and other ads' media, are not drawn)
+    if (!l.visible || offByAds(doc, l)) continue
     for (const id of layerAssetIds(l)) {
       const a = assets[id]
       if (a?.media) out.set(a.id, a)

@@ -11,7 +11,7 @@ import { drawGenFx, genFxFrame } from './genFx'
 import { realBoldWeight } from './fontList'
 import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, markStart, marksAnimating, skullSpots } from './marks'
-import { drawElimFx, elimCueLive } from './elimFx'
+import { drawElimFx, elimCueLive, warmElimFx } from './elimFx'
 import { SHADOW, drop3d, mixHex, tones } from './blood3d'
 import { bracketNameFx, drawBracketLayer } from './bracketDraw'
 import { drawChatLayer } from './chatDraw'
@@ -21,7 +21,7 @@ import { drawItemsLayer } from './itemsDraw'
 import { popFrame } from './itemsPop'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 import { BG_ASSET, isBaseLayer, isBgLayer } from './layers'
-import { adFrame } from './ads'
+import { adBreakOf, adFrame } from './ads'
 import { anchorX, canvasAlign, lineStart, spreadWords, spreads } from './textAlign'
 
 /**
@@ -594,6 +594,8 @@ export function drawScene(
   assets: Record<string, Asset>, opts: SceneOptions = {},
 ) {
   const { width: W, height: H } = doc
+  // the editor / OBS (not exports): get the next big moments ready while idle
+  if (!opts.instantMarks) warmAhead(doc, bg, assets)
   ctx.clearRect(0, 0, W, H)
   if (opts.matte) {
     ctx.fillStyle = opts.matte
@@ -722,4 +724,36 @@ export function drawScene(
     if (doc.elimFx?.skull !== false) for (const s of spots) if (s.p > 0) drawSkull(ctx, s.box, s.p)
     if (squeeze) ctx.restore()
   }
+}
+
+/**
+ * Warm-up: the first frame of a break coming in, or of the eliminated effect, would otherwise build the
+ * ad blocks' bitmaps / compile the keyer then and there (a dropped frame on a slower laptop). A while
+ * after the doc last changed, when the browser is idle, the ads-on picture is drawn once off screen (in
+ * the export mode, which leaves every timing alone) and the effect is readied. Exports never do this.
+ */
+let warmSig: unknown[] = []
+let warmTimer: ReturnType<typeof setTimeout> | undefined
+/** run `f` in a roomy idle moment (a video playing leaves short ones: wait for a longer gap, a few tries, then go) */
+const idle = (f: () => void, tries = 0) => {
+  if (typeof requestIdleCallback !== 'function') { setTimeout(f, 50); return }
+  requestIdleCallback(d => (d.timeRemaining() >= 10 || tries >= 30 ? f() : idle(f, tries + 1)))
+}
+function warmAhead(doc: Doc, bg: CanvasImageSource | null, assets: Record<string, Asset>) {
+  const ads = adBreakOf(doc), fx = doc.elimFx
+  const breakDue = !!ads && !ads.on
+  const sig = [breakDue ? doc.layers : null, breakDue ? ads!.current : null, breakDue ? bg : null, fx?.assetId, fx?.key, fx?.sound, fx ? assets[fx.assetId] : null, doc.width, doc.height]
+  if (sig.length === warmSig.length && sig.every((v, i) => v === warmSig[i])) return
+  warmSig = sig
+  clearTimeout(warmTimer)
+  warmTimer = setTimeout(() => idle(() => {
+    if (breakDue) {
+      const c = document.createElement('canvas')
+      c.width = doc.width; c.height = doc.height
+      const x = c.getContext('2d')
+      if (x) drawScene(x, { ...doc, ads: { ...ads!, on: true } }, bg, assets, { instantMarks: true, placeholders: true })
+      c.width = c.height = 0
+    }
+    if (fx) warmElimFx(fx, assets[fx.assetId])
+  }), 600)
 }

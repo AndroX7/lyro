@@ -125,3 +125,13 @@ export function hiddenByAds(doc: Doc, l: Layer): boolean {
   const panel = panelIds(doc, ads.group).has(l.id)
   return panel !== ads.on || (panel && isOtherAd(ads, l))
 }
+
+/**
+ * Whether a layer's media need not keep the picture moving because of the break: an ad panel while the
+ * break is off (sliding out it is still redrawn, as the break animates), or another ad's own media.
+ */
+export function offByAds(doc: Doc, l: Layer): boolean {
+  const ads = adBreakOf(doc)
+  if (!ads || !panelIds(doc, ads.group).has(l.id)) return false
+  return !ads.on || isOtherAd(ads, l)
+}
