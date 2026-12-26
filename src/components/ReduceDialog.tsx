@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { Icon } from './icons'
 import {
+  SMOOTH_FPS, heavyVideo,
   ReduceCancelled, defaultSide, estimate, fmtBytes, outSize, reduceMedia, reducedName, resizeSides,
   type Estimate, type ReduceChoice, type ReduceMode, type ReduceRequest, type Strength,
 } from '../lib/reduce'
@@ -61,7 +62,7 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
   const apply = async () => {
     if (mode === 'original') return done({ blob: file, name })
     // compressing something already well packed can come out bigger; then the original is better
-    const keep = (r: { blob: Blob; name: string }) => (mode === 'compress' && r.blob.size >= file.size ? { blob: file, name } : r)
+    const keep = (r: { blob: Blob; name: string }) => (mode === 'compress' && !heavy && r.blob.size >= file.size ? { blob: file, name } : r)
     const e = estRef.current[keyOf(mode)]
     if (typeof e === 'object' && e.blob) return done(keep({ blob: e.blob, name: reducedName(name, e.blob) }))
     const ac = new AbortController()
@@ -90,15 +91,19 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
   }
 
   const what = stinger ? 'stinger' : p.kind === 'video' ? 'video' : p.kind === 'anim' ? 'animation' : 'image'
+  // 4K or 50 / 60 fps: decoding it is heavy, and 50 fps on a 60 Hz screen / stream moves unevenly;
+  // Resize and Compress both give 30 fps, which a 60 fps stream shows evenly (every frame twice)
+  const heavy = heavyVideo(p)
+  const heavyWhy = [Math.max(p.width, p.height) > 1920 ? '4K' : '', (p.fps ?? 0) > SMOOTH_FPS ? `${p.fps} fps` : ''].filter(Boolean).join(', ')
   const compressDesc = stinger ? `Same size, WebM (${p.ffmpeg ? 'VP8' : 'VP9'}) at a lower bitrate.`
-    : p.kind === 'video' ? 'Same size, MP4 at a lower bitrate.'
+    : p.kind === 'video' ? 'Same size, MP4 at a lower bitrate, 30 fps.'
     : p.kind === 'anim' ? `Same size, fewer colours${strength === 'strong' ? ' and half the frames' : ''}.`
     : 'Same size, saved as WebP at a lower quality.'
 
   const cards: { id: ReduceMode; title: string; desc: string; controls?: React.ReactNode }[] = [
-    { id: 'original', title: 'Keep original', desc: `Import the ${what} as it is.` },
+    { id: 'original', title: 'Keep original', desc: heavy ? `As it is: ${heavyWhy}, so it may stutter on slower laptops and in OBS.` : `Import the ${what} as it is.` },
     {
-      id: 'resize', title: 'Resize', desc: 'Scale the longest side down.',
+      id: 'resize', title: 'Resize', desc: p.kind === 'video' ? 'Scale the longest side down, 30 fps.' : 'Scale the longest side down.',
       controls: <div className="seg">{sides.map(s => <button key={s} disabled={!!progress} className={side === s ? 'on' : ''} onClick={() => setSide(s)}>{s}px</button>)}</div>,
     },
     {
@@ -114,10 +119,11 @@ function ReduceDialogInner({ req }: { req: ReduceRequest }) {
       <div className="dialog wide">
         <div className="dialog-head">
           <h3 id="reduceTitle">{p.convert ? 'Convert this stinger for OBS' : stinger ? (big ? 'Large stinger' : 'Stinger video') : `Large ${what}`}</h3>
-          <p><span className="mono">{name}</span> · {p.width}×{p.height}{stinger ? ` · ${p.duration.toFixed(1)} s` : ''} · {fmtBytes(file.size)}. {p.convert
+          <p><span className="mono">{name}</span> · {p.width}×{p.height}{p.kind === 'video' && p.fps ? ` · ${p.fps} fps` : ''}{stinger ? ` · ${p.duration.toFixed(1)} s` : ''} · {fmtBytes(file.size)}. {p.convert
             ? `This is ${p.codec === 'prores' ? 'Apple ProRes' : `a ${p.codec ?? 'video'} file`}, which OBS's Browser Source and web browsers can't show (only its sound would play). It is converted to WebM (${p.ffmpeg ? 'VP8' : 'VP9'}${p.alpha ? ' with transparency' : ''}${p.audio ? ' + sound' : ''}), which OBS plays.`
             : stinger
             ? 'Resize or compress it so it loads instantly in OBS and live uploads stay quick. Transparency and sound are kept.'
+            : heavy ? `It is ${heavyWhy}: heavy to play, and it moves unevenly on a 60 fps stream. Resize (or Compress) makes it 30 fps and lighter, so it plays smoothly everywhere.`
             : 'Make it lighter before importing, so editing, saving and going live stay fast.'}</p>
         </div>
         <div className="rs-options rd-options" role="radiogroup" aria-label="Reduce option">

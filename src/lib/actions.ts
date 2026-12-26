@@ -131,9 +131,11 @@ export async function pickScreenMedia(): Promise<string | null> {
  */
 export async function pickEffectMedia(): Promise<string | null> {
   const f = await pickFile(MEDIA_ACCEPT)
-  if (!f) return null
+  // a 4K / 50 fps effect gets the reduce dialog too (it plays over the whole overlay)
+  const picked = f && await offerReduce(f, f.name)
+  if (!picked) return null
   try {
-    const asset = await makeAsset(f, f.name)
+    const asset = await makeAsset(picked.blob, picked.name)
     useStore.getState().addAsset(asset)
     return asset.id
   } catch (e) {

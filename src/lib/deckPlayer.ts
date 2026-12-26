@@ -370,7 +370,7 @@ export function createPlayer(opts: PlayerOptions) {
       drawTransition(ctx, { W, H, from: run.from?.canvas ?? null, to: run.to.canvas, time, length: run.length, preset: run.preset, luma: run.luma })
       // stinger / designed transition on top
       if (run.stinger && run.stinger.readyState >= 2) {
-        ctx.drawImage(run.preset.key ? applyKey(run.stinger, run.preset.key) : run.stinger, 0, 0, W, H)
+        ctx.drawImage(run.preset.key ? applyKey(run.stinger, run.preset.key, W, H) : run.stinger, 0, 0, W, H)
       } else if (run.overlay) {
         const o = run.overlay
         sizeTo(o.canvas, o.scene.doc.width, o.scene.doc.height)

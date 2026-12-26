@@ -331,7 +331,7 @@ function TransitionPreview({ t, stingerLen }: { t: TransitionPreset; stingerLen:
       if (!alive) return
       const time = (performance.now() - start) / 1000
       drawTransition(ctx, { W, H, from: from ? still.from : null, to: still.to, time, length, preset: t, luma: lumaEl })
-      if (stingerEl && stingerEl.readyState >= 2) ctx.drawImage(t.key ? applyKey(stingerEl, t.key) : stingerEl, 0, 0, W, H)
+      if (stingerEl && stingerEl.readyState >= 2) ctx.drawImage(t.key ? applyKey(stingerEl, t.key, W, H) : stingerEl, 0, 0, W, H)
       else if (ov) ov.draw(ctx, time, W, H)
       if (time < length + 0.3) raf = requestAnimationFrame(frame)
       else finish()

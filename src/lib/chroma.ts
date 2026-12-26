@@ -260,12 +260,18 @@ const moving = new WeakMap<HTMLVideoElement, { sig: string; time: number; canvas
 
 /**
  * Remove the key colour from `src`. The returned canvas is reused by the next call (except for
- * cached still images), so draw it right away.
+ * cached still images), so draw it right away. `maxW` × `maxH`: the size it is drawn at (moving sources
+ * are keyed no larger).
  */
-export function applyKey(src: CanvasImageSource, k: ChromaKey): CanvasImageSource {
-  const { w, h } = sourceSize(src)
-  if (!w || !h) return src
+export function applyKey(src: CanvasImageSource, k: ChromaKey, maxW = Infinity, maxH = Infinity): CanvasImageSource {
+  const size = sourceSize(src)
+  if (!size.w || !size.h) return src
   const cacheable = src instanceof HTMLImageElement
+  // a moving source is keyed at the size it is drawn at, never larger: a 4K video shown on a 1080p
+  // canvas is keyed at 1080p (the GPU samples the full frame down), a quarter of the work and memory
+  // per frame; still pictures are keyed once at full size and kept
+  const fit = cacheable ? 1 : Math.min(1, maxW / size.w, maxH / size.h)
+  const w = Math.max(1, Math.round(size.w * fit)), h = Math.max(1, Math.round(size.h * fit))
   const sig = `${k.color}|${k.similarity}|${k.smoothness}|${k.spill}`
   if (cacheable) {
     const hit = still.get(src)

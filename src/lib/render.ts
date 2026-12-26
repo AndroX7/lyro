@@ -303,7 +303,7 @@ export function drawImageLayer(ctx: CanvasRenderingContext2D, l: ImageLayer, W: 
   ctx.imageSmoothingQuality = 'high'
   // what its green screens show goes under the keyed picture, so things in front stay in front
   if (l.key?.screens && assets) drawScreens(ctx, l.key, layerX(l, W), layerY(l, H), l.w, l.h, assets, frames)
-  ctx.drawImage(l.key ? applyKey(src, l.key) : src, layerX(l, W), layerY(l, H), l.w, l.h)
+  ctx.drawImage(l.key ? applyKey(src, l.key, l.w, l.h) : src, layerX(l, W), layerY(l, H), l.w, l.h)
   ctx.restore()
 }
 
@@ -339,7 +339,7 @@ export function drawFrameLayer(ctx: CanvasRenderingContext2D, l: FrameLayer, W: 
   if (asset && src) {
     const r = frameImageRect(l, X, Y, asset.img.naturalWidth, asset.img.naturalHeight)
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(l.key ? applyKey(src, l.key) : src, r.x, r.y, r.w, r.h)
+    ctx.drawImage(l.key ? applyKey(src, l.key, r.w, r.h) : src, r.x, r.y, r.w, r.h)
   } else if (placeholder) {
     ctx.fillStyle = 'rgba(150,156,168,.35)'
     ctx.fill()
@@ -609,7 +609,7 @@ export function drawScene(
   if (bg && base < 0) {
     if (squeeze) { ctx.save(); squeeze(ctx) }
     if (doc.bgKey?.screens) drawScreens(ctx as CanvasRenderingContext2D, doc.bgKey, 0, 0, W, H, assets, opts.frames)
-    ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey) : bg, 0, 0, W, H)
+    ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey, W, H) : bg, 0, 0, W, H)
     if (squeeze) ctx.restore()
   }
   const groups = groupFrames(doc, opts.t, opts.groupT)

@@ -194,9 +194,11 @@ function withMedia(doc: Doc, ads: AdBreak, add: ImageLayer[]): Layer[] {
 /** Add a picture, GIF or video to ad `i`, anywhere (it starts over the ad break's left column); returns its layer id. */
 export async function addAdMedia(i: number): Promise<string | null> {
   const f = await pickFile(MEDIA_ACCEPT)
-  if (!f) return null
+  // a big / 4K / 50 fps file gets the reduce dialog first, like any imported element
+  const picked = f && await (await import('./actions')).offerReduce(f, f.name)
+  if (!picked) return null
   let asset
-  try { asset = await loadAsset(f, f.name, uid('A')) } catch (e) { toast(e instanceof Error ? e.message : 'That file could not be read.'); return null }
+  try { asset = await loadAsset(picked.blob, picked.name, uid('A')) } catch (e) { toast(e instanceof Error ? e.message : 'That file could not be read.'); return null }
   const st = state()
   if (!st || !st.list[i]) return null
   useStore.getState().addAsset(asset)

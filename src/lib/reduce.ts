@@ -23,6 +23,8 @@ export interface Probe {
   frames: number
   /** video: length in seconds */
   duration: number
+  /** video: frames per second, measured (absent when it could not be) */
+  fps?: number
   /** video: the first frame has transparent pixels (lost in MP4) */
   alpha: boolean
   /** stinger: it has a sound track (kept when reduced) */
@@ -89,6 +91,33 @@ function openVideo(url: string): Promise<HTMLVideoElement> {
   })
 }
 
+/**
+ * A video's frame rate, from the frames it presents while playing muted for a moment (the browser has no
+ * property for it). Undefined when it can't be measured (no requestVideoFrameCallback, autoplay refused).
+ */
+async function measureFps(v: HTMLVideoElement): Promise<number | undefined> {
+  if (!('requestVideoFrameCallback' in v)) return undefined
+  return new Promise(resolve => {
+    const times: number[] = []
+    const stop = (fps?: number) => { clearTimeout(timer); v.pause(); resolve(fps) }
+    const timer = setTimeout(() => stop(undefined), 1500)
+    const onFrame = (_: number, m: VideoFrameCallbackMetadata) => {
+      times.push(m.mediaTime)
+      if (times.length < 12) { v.requestVideoFrameCallback(onFrame); return }
+      // the smallest step between presented frames is one frame (a slow machine may skip some)
+      const steps = times.slice(1).map((t, i) => t - times[i]).filter(d => d > 0.001).sort((a, b) => a - b)
+      stop(steps.length ? Math.round(1 / steps[0]) : undefined)
+    }
+    v.requestVideoFrameCallback(onFrame)
+    v.play().catch(() => stop(undefined))
+  })
+}
+
+/** Frame rate above which a video is worth re-encoding for smooth playback (50 / 60 fps sources) */
+export const SMOOTH_FPS = 31
+/** a video that plays heavy or unevenly as it is: 4K, or more than 30 frames a second */
+export const heavyVideo = (p: Probe) => p.kind === 'video' && (longSide(p) > LONG_SIDE || (p.fps ?? 0) > SMOOTH_FPS)
+
 const seek = (v: HTMLVideoElement, t: number) => new Promise<void>(resolve => {
   if (!v.seeking && Math.abs(v.currentTime - t) < 1e-6) return resolve()
   v.onseeked = () => resolve()
@@ -116,6 +145,7 @@ export async function probeMedia(file: Blob, name: string): Promise<Probe | null
         // a video the browser can't show (only its sound loads: 0 × 0) counts as unreadable
         if (!v.videoWidth || !v.videoHeight) { v.removeAttribute('src'); v.load(); return null }
         const p: Probe = { ...base, kind: 'video', width: v.videoWidth, height: v.videoHeight, duration: v.duration }
+        p.fps = await measureFps(v)
         // only WebM / MOV can carry an alpha channel
         if (type !== 'video/mp4') p.alpha = hasAlpha(v, v.videoWidth, v.videoHeight)
         v.removeAttribute('src')
@@ -152,7 +182,7 @@ export async function probeMedia(file: Blob, name: string): Promise<Probe | null
 /** Big enough to be worth asking about, and something this browser can re-encode. */
 export function shouldOffer(p: Probe) {
   if (p.kind === 'video' && typeof VideoEncoder === 'undefined') return false
-  return longSide(p) > LONG_SIDE || p.size > (p.kind === 'video' ? BIG_VIDEO : BIG_FILE)
+  return longSide(p) > LONG_SIDE || p.size > (p.kind === 'video' ? BIG_VIDEO : BIG_FILE) || heavyVideo(p)
 }
 
 /** Longest-side targets to offer for "Resize", largest first. */
