@@ -7,6 +7,7 @@ import { itemsSlotAt } from '../lib/itemsDraw'
 import { pickItemsSlot } from '../lib/items'
 import { adBreakOf, adsAnimating, hiddenByAds } from '../lib/ads'
 import { setAdBreak } from '../lib/gameSet'
+import { adsOf, switchAd } from '../lib/adContent'
 import type { BracketLayer, FrameLayer, ImageLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
 import { quadOk } from '../lib/screens'
 import { Icon } from './icons'
@@ -263,13 +264,21 @@ function useMediaPlayback(redraw: () => void) {
 /** Show / hide the ad break, right on the canvas toolbar (the Replace tab has it too, with its settings). */
 function AdsToggle() {
   const ads = useStore(s => adBreakOf(s.doc))
+  const doc = useStore(s => s.doc)
   if (!ads) return null
+  const { list, current } = adsOf(doc, ads)
   return <>
     <div className="tsep" />
     <button className={'tool anim-play' + (ads.on ? ' on' : '')} onClick={() => setAdBreak(!ads.on)}
       title={ads.on ? 'Hide ads: the scoreboard grows back to fill the canvas' : 'Show ads: the scoreboard shrinks to make room for the ad blocks'}>
       <Icon.group /><span>{ads.on ? 'Hide ads' : 'Show ads'}</span>
     </button>
+    {list.length > 1 && (
+      <select className="tool ad-pick" value={current} aria-label="Ad in the blocks" title="Which ad is in the blocks (switches live)" onChange={e => switchAd(Number(e.target.value))}>
+        {list.map((v, i) => <option key={v.id} value={i}>{v.name}</option>)}
+      </select>
+    )}
+    <button className="tool" onClick={() => useStore.setState({ adsOpen: true })} title="Edit the ads: each one's texts and pictures, the blocks' colours" aria-label="Edit ads"><Icon.file /></button>
   </>
 }
 

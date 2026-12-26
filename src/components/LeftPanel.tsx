@@ -5,7 +5,7 @@ import { setTab, subscribeTabs, tabOf, tabsVersion } from '../lib/inspectorTab'
 import { FORM_LABELS } from '../lib/shapeDraw'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { selectedGroup, useStore } from '../store'
-import type { FrameLayer, ImageLayer, ItemsLayer, Layer, ShapeLayer, TextLayer } from '../types'
+import type { FrameLayer, ImageLayer, ItemsLayer, Layer, TextLayer } from '../types'
 import { ItemsRow } from './ItemsInspector'
 import { Icon } from './icons'
 import { markTargets, toggleMarked, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
@@ -16,10 +16,8 @@ import { memberIds, unitsIn } from '../lib/groups'
 import { ElimFxSection } from './ElimFxPanel'
 import { previewElimFx } from '../lib/elimFx'
 import { adBreakOf } from '../lib/ads'
-import { pickShapeImage, removeAdBreak, setAdBreak, setAdSpeed } from '../lib/gameSet'
-import { inGroup } from '../lib/groups'
-import { useShallow } from 'zustand/react/shallow'
-import { Swatch } from './Inspector'
+import { removeAdBreak, setAdBreak } from '../lib/gameSet'
+import { adsOf, switchAd } from '../lib/adContent'
 import { DEFAULT_COUNT, HOOK_MAX, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, generators, isHook, resetCounter, setPlayerName, stepCounter, toRoman } from '../lib/generator'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
@@ -227,68 +225,34 @@ function EliminatedList() {
   )
 }
 
-/** The ad break's switch, for the operator: Show ads shrinks the picture and slides the panels in. */
+/** The ad break's switch, for the operator: Show / Hide, which ad is in the blocks, and the Ads popup. */
 function AdBreakCard() {
   const ads = useStore(s => adBreakOf(s.doc))
+  const doc = useStore(s => s.doc)
   if (!ads) return null
-  const secs = ads.duration
+  const { list, current } = adsOf(doc, ads)
   return (
     <div className={'rfield adfield' + (ads.on ? ' on' : '')}>
       <div className="rfield-top">
         <span className="rname">Ad break</span>
-        <span className="rmeta">{ads.on ? 'Showing' : 'Hidden'}</span>
+        <span className="rmeta">{ads.on ? `Showing ${list[current].name}` : 'Hidden'}</span>
       </div>
       <button className={'btn wide' + (ads.on ? '' : ' primary')} onClick={() => setAdBreak(!ads.on)}
-        title={ads.on ? 'The picture grows back to fill the canvas' : 'The picture shrinks to the top-right and the ad panels slide in'}>
+        title={ads.on ? 'The slide grows back to fill the canvas' : 'The slide shrinks to the top-right and the ad blocks show around it'}>
         {ads.on ? 'Hide ads' : 'Show ads'}
       </button>
-      <div className="lbl fx"><span title="How long the picture takes to shrink or grow">Speed</span><span className="mono dim">{secs.toFixed(1)} s</span></div>
-      <div className="range-row"><input type="range" min={0.2} max={3} step={0.1} value={secs} aria-label="Ad break speed"
-        onChange={e => setAdSpeed(Number(e.target.value))} onPointerUp={() => useStore.getState().commit()} onKeyUp={() => useStore.getState().commit()} /></div>
-      <p className="help sub">{ads.on ? 'Editing the ad blocks now. Hide ads to edit the scoreboard.' : 'The ad blocks show while the break is on: Show ads to edit them.'}</p>
-      <AdBlocks group={ads.group} />
-      <button className="linkbtn danger-link" onClick={removeAdBreak} title="Remove the ad blocks; the slide stays full size">Remove ads</button>
-    </div>
-  )
-}
-
-/** Each ad block's background: a gradient (two colours) or a picture covering it. */
-function AdBlocks({ group }: { group: string }) {
-  const blocks = useStore(useShallow(s => s.doc.layers.filter((l): l is ShapeLayer => l.kind === 'shape' && !!l.block && inGroup(s.doc, l, group))))
-  const [open, setOpen] = useState(false)
-  if (!blocks.length) return null
-  const { setLayer, commit, putLayers } = useStore.getState()
-  // bottom-most first: the order they sit on the canvas, top-left to bottom-right
-  const list = [...blocks].reverse()
-  return (
-    <div className="adblocks">
-      <button className="linkbtn" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? '▾' : '▸'} Block backgrounds ({blocks.length})</button>
-      {open && <>
-        <div className="mini-btns">
-          <button className="btn" onClick={() => { putLayers(blocks.map(l => ({ ...l, paint: 'linear' as const, ...ICE(l) }))); commit() }} title="Every block back to the ice blue gradient">All ice blue</button>
+      {list.length > 1 && (
+        <div className="wx-chips ad-chips" role="radiogroup" aria-label="Ad in the blocks">
+          {list.map((v, i) => <button key={v.id} role="radio" aria-checked={i === current} className={'chip-btn' + (i === current ? ' on' : '')} onClick={() => switchAd(i)}>{v.name}</button>)}
         </div>
-        {list.map(l => (
-          <div key={l.id} className="adblock">
-            <span className="adblock-name">{l.block}</span>
-            <div className="seg sm">
-              <button className={l.paint !== 'image' ? 'on' : ''} onClick={() => { setLayer(l.id, { paint: 'linear' }); commit() }}>Gradient</button>
-              <button className={l.paint === 'image' ? 'on' : ''} onClick={() => (l.img ? (setLayer(l.id, { paint: 'image' }), commit()) : void pickShapeImage(l.id))}>Image</button>
-            </div>
-            {l.paint === 'image'
-              ? <button className="btn sm" onClick={() => void pickShapeImage(l.id)}>{l.img ? 'Change…' : 'Choose…'}</button>
-              : <span className="key-color">
-                <Swatch label={`${l.block} colour 1`} value={l.c1} onChange={c1 => setLayer(l.id, { c1 })} />
-                <Swatch label={`${l.block} colour 2`} value={l.c2} onChange={c2 => setLayer(l.id, { c2 })} />
-              </span>}
-          </div>
-        ))}
-      </>}
+      )}
+      <div className="mini-btns">
+        <button className="btn" onClick={() => useStore.setState({ adsOpen: true })}><Icon.file />Edit ads…</button>
+        <button className="linkbtn danger-link" onClick={removeAdBreak} title="Remove the ad blocks and every ad; the slide stays full size">Remove ads</button>
+      </div>
     </div>
   )
 }
-
-/** the ice blue gradient a block starts with (lighter for the title bars) */
-const ICE = (l: ShapeLayer) => (l.block?.endsWith(' title') ? { c1: '#3a9bd9', c2: '#8fdcff', angle: 0 } : { c1: '#0e2f52', c2: '#2c7fb8', angle: 90 })
 
 function LayerKind({ l }: { l: Layer }) {
   const asset = useStore(s => (l.kind === 'image' || l.kind === 'frame' ? s.assets[l.assetId] : undefined))

@@ -166,7 +166,16 @@ function normalizeAds(raw: unknown): AdBreak | null {
   const r = raw as Record<string, unknown>
   if (typeof r.group !== 'string' || !r.group) return null
   const num = (v: unknown, d: number, a: number, b: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d)
-  return { group: r.group, on: r.on === true, scale: num(r.scale, AD_DEFAULTS.scale, AD_SCALE.min, AD_SCALE.max), duration: num(r.duration, AD_DEFAULTS.duration, 0.1, 5) }
+  const strs = (v: unknown) => Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, x]) => typeof x === 'string').map(([k, x]) => [k, (x as string).slice(0, 2000)]))
+  const variants = Array.isArray(r.variants) ? r.variants.slice(0, 20).flatMap((v, i) => {
+    if (!v || typeof v !== 'object') return []
+    const o = v as Record<string, unknown>
+    return [{ id: typeof o.id === 'string' && o.id ? o.id : `ad${i}`, name: typeof o.name === 'string' && o.name.trim() ? o.name.slice(0, 60) : `Ad ${i + 1}`, texts: strs(o.texts), pics: strs(o.pics) }]
+  }) : []
+  return {
+    group: r.group, on: r.on === true, scale: num(r.scale, AD_DEFAULTS.scale, AD_SCALE.min, AD_SCALE.max), duration: num(r.duration, AD_DEFAULTS.duration, 0.1, 5),
+    ...(variants.length ? { variants, current: Math.round(num(r.current, 0, 0, variants.length - 1)) } : {}),
+  }
 }
 
 export function normalizeDoc(raw: unknown): Doc {

@@ -86,6 +86,8 @@ interface State {
   bracketOpen: boolean
   /** the "generate table" dialog */
   tableOpen: boolean
+  /** the ads popup (create the ad break, or edit its ads) */
+  adsOpen: boolean
   /** a big file waiting for the "reduce before import" choice */
   reduceReq: ReduceRequest | null
   exportFormat: ExportFormat
@@ -239,6 +241,7 @@ export const useStore = create<State>((set, get) => ({
   resetOpen: false,
   bracketOpen: false,
   tableOpen: false,
+  adsOpen: false,
   reduceReq: null,
   exportFormat: 'png',
   gifMatte: '#000000',

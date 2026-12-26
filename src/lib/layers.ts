@@ -550,7 +550,11 @@ export function layerFonts(l: Layer): string[] {
 }
 
 /** Images used by a doc: its layers' and the background's screens. */
-export const docAssetIds = (d: { layers: Layer[]; bgKey: ChromaKey | null; elimFx?: { assetId: string } | null }) => [...d.layers.flatMap(layerAssetIds), ...keyAssetIds(d.bgKey), ...(d.elimFx?.assetId ? [d.elimFx.assetId] : [])]
+export const docAssetIds = (d: { layers: Layer[]; bgKey: ChromaKey | null; elimFx?: { assetId: string } | null; ads?: Doc['ads'] }) => [
+  ...d.layers.flatMap(layerAssetIds), ...keyAssetIds(d.bgKey), ...(d.elimFx?.assetId ? [d.elimFx.assetId] : []),
+  // the pictures of the ads not on show (saved and uploaded too, so switching to them works live)
+  ...(d.ads?.variants ?? []).flatMap(v => Object.values(v.pics)).filter(Boolean),
+]
 
 /** Images used by a layer: an image layer's picture, a filled frame's, a bracket's team logos. */
 export function layerAssetIds(l: Layer): string[] {

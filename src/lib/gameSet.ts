@@ -5,6 +5,7 @@ import { DEFAULT_COUNT, GENERATOR_ASSET, counterLayers, ensureGeneratorAsset } f
 import { groupDoc } from './grouping'
 import { memberIds } from './groups'
 import { AD_DEFAULTS, adBreakOf } from './ads'
+import { withAds } from './adContent'
 import { loadAsset } from './media'
 import { pickFile } from './files'
 
@@ -92,8 +93,8 @@ export async function addGameSet() {
   toast('Game set added. Drop pictures on the frames; double-click to go into a group and move any piece on its own.')
 }
 
-/** Ads: the ad break's eleven blocks (ice blue to begin with), with Show ads / Hide ads. One per slide. */
-export function addAdBreak() {
+/** Ads: the ad break's eleven blocks (ice blue to begin with), with Show ads / Hide ads, and `count` ads to switch between. One per slide. */
+export function addAdBreak(count = 1) {
   const s = useStore.getState()
   if (!s.bg) return toast('Import an overlay (or make a blank canvas) first.')
   if (adBreakOf(s.doc)) return toast('This slide already has ads: Show ads on the canvas toolbar, or remove them in the Ad break card (Replace tab).')
@@ -154,9 +155,9 @@ export function addAdBreak() {
   // on top of everything: the blocks only ever show outside the shrunk picture anyway
   const parts = [frameLine, ...column, combo, counter]
   const made = insertGrouped(s.doc, parts, [{ name: 'Side panel', parts: column.map(b => b.name) }], 'Ads')
-  useStore.setState({ doc: { ...made.doc, ads: { group: made.group, on: false, ...AD_DEFAULTS } }, sel: [], editing: null, tool: 'select' })
+  useStore.setState({ doc: withAds({ ...made.doc, ads: { group: made.group, on: false, ...AD_DEFAULTS } }, count), sel: [], editing: null, tool: 'select' })
   useStore.getState().commit()
-  toast('Ads added. Show ads (canvas toolbar) shrinks the slide and uncovers the blocks; pick each block\'s background in the Ad break card (Replace tab).')
+  toast(count > 1 ? `${count} ads added. Fill each one in the Ads popup; switch between them on the canvas toolbar.` : 'Ads added. Fill it in the Ads popup; Show ads on the canvas toolbar.')
 }
 
 /** Remove the ad break: its blocks go, and the slide stays full size. One undo step. */

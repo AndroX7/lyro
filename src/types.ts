@@ -673,6 +673,21 @@ export interface AdBreak {
   scale: number
   /** seconds the resize takes */
   duration: number
+  /**
+   * The ads it switches between: the same blocks, each ad with its own texts and pictures. The ad on
+   * show is `current`; its content lives in the layers themselves (edited like any layer), the others'
+   * here, keyed by layer id. Older breaks have none: one ad, the layers.
+   */
+  variants?: AdContent[]
+  current?: number
+}
+
+/** One ad's content: the texts of the ad blocks' text layers and the pictures of their frames, by layer id. */
+export interface AdContent {
+  id: string
+  name: string
+  texts: Record<string, string>
+  pics: Record<string, string>
 }
 
 /** How an eliminated effect's background is removed: not at all, a green (or any colour) screen, or black. */

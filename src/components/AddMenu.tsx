@@ -8,7 +8,7 @@ import { FORM_BOX, FORM_LABELS } from '../lib/shapeDraw'
 import { sourceLabel } from '../lib/chatDraw'
 import { addFrame, openWeatherSettings, pickAndAddImage } from '../lib/actions'
 import { addGenerator, addHookCounter } from '../lib/generator'
-import { addAdBreak, addGameSet } from '../lib/gameSet'
+import { addGameSet } from '../lib/gameSet'
 import { addItemsCard } from '../lib/items'
 import { openBracketDialog } from '../lib/bracketActions'
 import { openTableDialog } from '../lib/tableActions'
@@ -91,7 +91,7 @@ export function AddMenu() {
               <Tile icon={<img className="add-img" src={generatorUrl} alt="" />} title="Generator" note="Icon with a count, 5 → 0" onClick={run(() => void addGenerator())} />
               <Tile icon={<Icon.hook />} title="Hook counter" note="Claw marks I → III" onClick={run(() => void addHookCounter())} />
               <Tile icon={<Icon.group />} title="Game set" note="Generator, killer, 4 survivors" onClick={run(() => void addGameSet())} />
-              <Tile icon={<Icon.frame />} title="Ads" note="Show ads: the slide shrinks for ad blocks" onClick={run(addAdBreak)} />
+              <Tile icon={<Icon.frame />} title="Ads" note="Show ads: the slide shrinks for ad blocks" onClick={run(() => useStore.setState({ adsOpen: true }))} />
               <Tile icon={<Icon.image />} title="Player's Item" note="4 players: picture, name, item" onClick={run(addItemsCard)} />
               <Tile icon={<Icon.bracket />} title="Bracket" note="Single or double elimination" onClick={run(openBracketDialog)} />
               <Tile icon={<Icon.table />} title="Table" note="Donors, leaderboard…" onClick={run(openTableDialog)} />
@@ -164,7 +164,7 @@ export function AddPalette() {
         <PTile disabled={off} icon={<Icon.hook />} label="Hook" title="Your picture with a hook count shown as claw marks (I → III)" onClick={run(() => void addHookCounter())} />
         <PTile disabled={off} icon={<Icon.group />} label="Game set" title="A whole match at once: a generator, the killer's name tag and four survivors' hook counters" onClick={run(() => void addGameSet())} />
         <PTile disabled={off} icon={<Icon.image />} label="Items" title="Player's Item: a framed card with each player's picture, name and carried item; it moves and animates as one" onClick={run(addItemsCard)} />
-        <PTile disabled={off} icon={<Icon.frame />} label="Ads" title="Ad break: Show ads shrinks the whole slide (background included) into the top-right corner and uncovers ad blocks around it; Hide ads grows it back" onClick={run(addAdBreak)} />
+        <PTile disabled={off} icon={<Icon.frame />} label="Ads" title="Ad break: Show ads shrinks the whole slide (background included) into the top-right corner and uncovers ad blocks around it; Hide ads grows it back" onClick={run(() => useStore.setState({ adsOpen: true }))} />
         <PTile disabled={off} icon={<Icon.bracket />} label="Bracket" title="A tournament bracket: single or double elimination" onClick={run(openBracketDialog)} />
         <PTile disabled={off} icon={<Icon.table />} label="Table" title="Donors, top supporters, a leaderboard… with templates" onClick={run(openTableDialog)} />
         <PTile disabled={off} icon={<Icon.chat />} label="Chat" title="Your live comments on the overlay: TikTok, YouTube, Twitch, Kick" on={fly?.kind === 'chat'} onClick={open('chat', 200)} />
