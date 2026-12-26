@@ -88,7 +88,7 @@ export const SECTIONS: Section[] = [
             <li>Type a <b>username</b> (e.g. <code>nova</code>) or the <b>full email</b> of your account.</li>
             <li>Passwords can contain any character, including <code>!</code>, spaces and symbols.</li>
             <li>Your live links belong to your account, so the OBS URL is the same on every device you log in from.</li>
-            <li>Log out from <b>File</b> → <i>Log out</i>. It also turns live mode off.</li>
+            <li>Log out from your name at the top right (or <b>File</b> → <i>Log out</i>). It also turns live mode off, asking first while you are live.</li>
           </ul>
         </div>
       </div>

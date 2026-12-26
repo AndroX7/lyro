@@ -1103,3 +1103,5 @@ button.gname{justify-content:center}
 .adblock .seg.sm button{padding:3px 7px;font-size:11px}
 .adblock .btn.sm{padding:3px 8px;font-size:11px}
 .adblock .key-color{display:flex;gap:4px}
+.account-btn{gap:8px;padding-left:6px}
+.account-btn .avatar{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:#fff;font-weight:700;font-size:12px;flex:none}

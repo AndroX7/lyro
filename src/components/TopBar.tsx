@@ -3,7 +3,7 @@ import { useStore } from '../store'
 import { Icon } from './icons'
 import { LiveButton } from './LiveButton'
 import { loginRequired, logout, useAuth, usernameOf } from '../lib/auth'
-import { setLive } from '../lib/liveScene'
+import { setLive, useLive } from '../lib/liveScene'
 import { startBlank, pickAndImportBackground, pickAndOpenProject, saveProject } from '../lib/actions'
 
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved on this device', error: 'Autosave failed' } as const
@@ -66,6 +66,49 @@ export function TopBar() {
       <a className="btn ghost" href="/docs" target="_blank" rel="noopener" title="How to use every feature (opens in a new tab)"><Icon.book /><span className="hide-sm">Docs</span></a>
       <LiveButton />
       <button className="btn primary" disabled={!hasBg} onClick={() => setResultOpen(true)} title="View result (Ctrl+E)"><Icon.eye />View result</button>
+      <AccountMenu />
     </header>
+  )
+}
+
+/** Who is logged in, with Log out (live mode is turned off first, so OBS is left on its last frame). */
+function AccountMenu() {
+  const user = useAuth(s => s.user)
+  const live = useLive(s => s.on)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc) }
+  }, [open])
+  // shown whenever the app has logins (the name fills in once the session is read)
+  if (!loginRequired) return null
+  const name = usernameOf(user) || 'Account'
+  const out = async () => {
+    if (live && !confirm('You are live. Logging out turns live mode off. Log out?')) return
+    setBusy(true)
+    setLive(false)
+    await logout()
+    setBusy(false)
+    setOpen(false)
+  }
+  return (
+    <div className="menu-wrap account" ref={ref}>
+      <button className="btn ghost account-btn" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="menu" title={`Logged in as ${name}`}>
+        <span className="avatar" aria-hidden="true">{name.slice(0, 1).toUpperCase() || '?'}</span>
+        <span className="hide-sm">{name}</span>
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          {user && <><div className="menu-user">Logged in as <b>{name}</b></div><div className="menu-sep" /></>}
+          <button role="menuitem" disabled={busy} onClick={() => void out()}><Icon.logout />{busy ? 'Logging out…' : 'Log out'}</button>
+        </div>
+      )}
+    </div>
   )
 }
