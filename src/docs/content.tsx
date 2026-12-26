@@ -315,6 +315,7 @@ export const SECTIONS: Section[] = [
         <li>At III the marks fill with blood and a third tears in, and the picture turns grey and nearly black with a skull popping in, animated, live in OBS too.</li>
         <li>The blood colour is set in the inspector (Claw colour); the text's size and alignment set the marks' size and place, and its glow glows around them.</li>
         <li><Kbd>−</Kbd> undoes one hook; <Kbd>{MOD} Z</Kbd> undoes an elimination in one step. Swap the picture any time with Replace in the frame settings.</li>
+        <li>To show the eliminated effect without eliminating anyone: Eliminated effect → Play without eliminating → <b>Play effect now</b>. It plays once in the editor and on stream (when live), over the whole overlay or a custom area (width, height, left, top), with the effect's own settings; undo never replays it.</li>
       </ul>
     </>,
   },
@@ -344,6 +345,7 @@ export const SECTIONS: Section[] = [
         <li><b>Show ads</b> (canvas toolbar, or the Ad break card in the Replace tab): the picture (background included) and everything on it shrink smoothly into the top-right corner, and the ad blocks are uncovered in the space it leaves, never a see-through gap: a column on the left (hero art, name and role, "Why this pick?", three titles with their reasons) and a band along the bottom (combo; counter pick).</li>
         <li><b>Hide ads</b>: it all grows back to its full size just as smoothly, covering the blocks again. Speed sets how long it takes. OBS plays it live.</li>
         <li>Each of the eleven blocks has a background of its own: an ice blue gradient to begin with, any two colours, or a picture covering it (Ad break card → Block backgrounds, or the block's shape: Fill → Image).</li>
+        <li>Each ad can also have pictures, GIFs and videos of its own, placed anywhere: Ads popup → Pictures &amp; videos → Add picture / video, then drag it on the preview (the corner resizes it) or on the canvas like any layer. They show only while that ad is on and fade in and out with the break; copying an ad copies them, removing an ad removes them.</li>
         <li>Drop pictures on the round and square frames; type the texts in the Replace tab. During the break you edit the blocks on the canvas; outside it, the scoreboard.</li>
         <li>It is a transform when drawn: no layer moves, so text never shifts, dragging stays light and the break costs next to nothing to draw.</li>
       </ul>

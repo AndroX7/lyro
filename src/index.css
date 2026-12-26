@@ -1159,3 +1159,14 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 .slot-pick:hover .slot-adj,.slot-adj.on{display:block}
 .slot-adj.on{background:var(--accent);color:#fff}
 .slot-adjust{margin-top:10px;padding:10px;border:1px solid var(--accent);border-radius:10px}
+.ads-preview.movable{cursor:move;touch-action:none}
+.ads-media .help{margin:2px 0 4px}
+.ads-mrow{padding:4px;border-radius:8px;border:1px solid transparent}
+.ads-mrow.on{border-color:var(--accent, #4da3ff);background:rgba(77,163,255,.08)}
+.ads-mrow input[type=range]{width:110px;flex:none}
+.ads-mname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.ads-media>.btn{margin-top:8px}
+.efx-now{margin-top:12px;padding-top:10px;border-top:1px solid var(--line-2)}
+.efx-now .grid2 .field{margin:0}
+.efx-map{position:relative;width:100%;aspect-ratio:16/9;margin:4px 0 10px;border-radius:6px;border:1px solid var(--line-2);background:var(--field)}
+.efx-map i{position:absolute;border:1.5px dashed #ff5a6a;background:rgba(255,90,106,.15);border-radius:3px}

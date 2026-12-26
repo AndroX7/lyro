@@ -40,6 +40,8 @@ const restarted = new Map<string, number>()
  */
 const runs = new Map<string, { mark: number; max: number; done: boolean }>()
 const previewers = new Set<() => void>()
+/** Play now: the cue last seen (per effect file) and when it changed; first seen = already played */
+const cues = new Map<string, { cue: number; at: number }>()
 
 /* ---------- sound ---------- */
 
@@ -79,6 +81,37 @@ export function previewElimFx() {
 export function onElimPreview(f: () => void) { previewers.add(f); return () => { previewers.delete(f) } }
 
 const durationOf = (a: Asset) => a.media?.duration ?? STILL_S
+
+/** when the last Play now started (ms), or -Infinity; a press seen later starts it now */
+function cueStart(fx: ElimFx, instant: boolean): number {
+  if (instant) return -Infinity
+  const c = fx.cue ?? 0
+  let s = cues.get(fx.assetId)
+  if (!s) { if (cues.size > 50) cues.clear(); cues.set(fx.assetId, s = { cue: c, at: -Infinity }) }
+  // only a press plays it (an undo stepping back does not)
+  else if (c > s.cue) { s.cue = c; s.at = performance.now() }
+  else s.cue = c
+  return s.at
+}
+
+/** the Play now run still on (its start), or null: a once-video until it has played through, else its duration */
+function cueRun(fx: ElimFx, a: Asset | undefined, instant: boolean): number | null {
+  const at = cueStart(fx, instant)
+  if (!a || !Number.isFinite(at)) return null
+  const now = performance.now(), run = runs.get(a.id)
+  if (!fx.loop && a.media?.kind === 'video' && run && run.mark === at) return run.done ? null : at
+  // (a slow first frame / seek gets a moment more)
+  return now - at < durationOf(a) * 1000 + (a.media?.kind === 'video' ? 1500 : 0) ? at : null
+}
+
+/** true while Play now is on: the scene draws the effect even with nothing eliminated */
+export const elimCueLive = (doc: Doc, assets: Record<string, Asset>, instant: boolean) =>
+  !!doc.elimFx && cueRun(doc.elimFx, assets[doc.elimFx.assetId], instant) != null
+
+/** Play the effect now, without eliminating anything (one undo step; OBS plays it too when live). */
+export function playElimFxNow(doc: Doc): Doc {
+  return doc.elimFx ? { ...doc, elimFx: { ...doc.elimFx, cue: (doc.elimFx.cue ?? 0) + 1 } } : doc
+}
 
 /** an effect video with nothing to show is paused (it would keep decoding in the background), unless a layer shows it too */
 function rest(doc: Doc, a: Asset) {
@@ -147,12 +180,13 @@ export function drawElimFx(ctx: CanvasRenderingContext2D, doc: Doc, assets: Reco
   const a = fx && assets[fx.assetId]
   if (!fx || !a || fx.opacity <= 0) return
   const on = spots.filter(s => s.on)
-  // nothing eliminated any more: its sound stops with it
-  if (!on.length) { if (!instant) { stopSound(); if (!fx.loop) rest(doc, a) } return }
+  const cue = cueRun(fx, a, instant)
+  // nothing eliminated any more (and no Play now): its sound stops with it
+  if (!on.length && cue == null) { if (!instant) { stopSound(); if (!fx.loop) rest(doc, a) } return }
   const screen: Rect = { x: 0, y: 0, w: doc.width, h: doc.height }
 
   if (instant) {
-    if (!fx.loop) return
+    if (!fx.loop || !on.length) return
     const src = keyedFrame(fx, frames?.[a.id] ?? assetFrame(a))
     if (fx.place === 'screen') place(ctx, fx, src, screen, false)
     else for (const s of on) place(ctx, fx, src, s.box, s.clip ?? true)
@@ -161,7 +195,8 @@ export function drawElimFx(ctx: CanvasRenderingContext2D, doc: Doc, assets: Reco
 
   const now = performance.now(), dur = durationOf(a) * 1000
   const starts = on.map(s => Math.max(s.at, previewAt))
-  const latest = Math.max(...starts)
+  const latestCard = starts.length ? Math.max(...starts) : -Infinity
+  const latest = Math.max(latestCard, cue ?? -Infinity)
   // a newly eliminated card: the video starts over
   if (Number.isFinite(latest) && latest > (restarted.get(a.id) ?? -Infinity)) {
     restarted.set(a.id, latest)
@@ -184,13 +219,21 @@ export function drawElimFx(ctx: CanvasRenderingContext2D, doc: Doc, assets: Reco
   if (snd && !snd.paused) { if (!fx.sound || muted) snd.pause(); else if (snd.volume !== fx.volume) snd.volume = fx.volume }
   if (fx.loop) loopSeen = now
   else if (!v && Number.isFinite(latest)) busyUntil = Math.max(busyUntil, latest + dur)
+  if (cue != null && !v) busyUntil = Math.max(busyUntil, cue + dur)
   // a video shows on the cards its run started for, until it has played through (not while seeking)
   const showing = (st: number) => fx.loop || (v ? !!run && !run.done && !v.seeking && st >= run.mark - 50 : now - st < dur)
   // a GIF plays from its own start; a video shows its (restarted) element
   const frameAt = (st: number) => (a.media?.kind === 'anim' && Number.isFinite(st) ? assetFrame(a, (now - st) / 1000) : assetFrame(a))
 
+  // Play now: once, in its own area (a looping effect plays one round)
+  if (cue != null && (v ? showing(cue) : now - cue < dur)) {
+    const r = fx.cueArea
+    const area = r ? { x: r.x * doc.width, y: r.y * doc.height, w: r.w * doc.width, h: r.h * doc.height } : screen
+    place(ctx, fx, keyedFrame(fx, frameAt(cue)), area, !!r)
+  }
+  if (!on.length) return
   if (fx.place === 'screen') {
-    if (showing(latest)) place(ctx, fx, keyedFrame(fx, frameAt(latest)), screen, false)
+    if (showing(latestCard) && !(cue != null && latestCard <= cue && !fx.loop)) place(ctx, fx, keyedFrame(fx, frameAt(latestCard)), screen, false)
     return
   }
   on.forEach((s, i) => { if (showing(starts[i])) place(ctx, fx, keyedFrame(fx, frameAt(starts[i])), s.box, s.clip ?? true) })

@@ -11,7 +11,7 @@ import { drawGenFx, genFxFrame } from './genFx'
 import { realBoldWeight } from './fontList'
 import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
 import { docHasMarks, drawMarked, drawSkull, markProgress, markStart, marksAnimating, skullSpots } from './marks'
-import { drawElimFx } from './elimFx'
+import { drawElimFx, elimCueLive } from './elimFx'
 import { SHADOW, drop3d, mixHex, tones } from './blood3d'
 import { bracketNameFx, drawBracketLayer } from './bracketDraw'
 import { drawChatLayer } from './chatDraw'
@@ -627,7 +627,7 @@ export function drawScene(
     if (!l.visible || l.id === opts.skipId) continue
     // ad panels show only during the break; the rest shrinks while it is on
     const panel = !!ads && ads.isPanel(l)
-    if (panel && ads!.p <= 0) continue
+    if (panel && (ads!.p <= 0 || ads!.otherAd(l))) continue
     const place = panel ? (c: Ctx) => ads!.placePanel(c, l) : squeeze
     // a group's block animation wraps its elements' own animations (an outer group's wraps an inner one's);
     // looping groups have their own clock
@@ -712,7 +712,8 @@ export function drawScene(
   if (backDue) drawBack()
   if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'front', !!opts.instantMarks)
   // skulls on eliminated layers / groups: in front of everything (skipped outright when nothing is marked)
-  if (docHasMarks(doc) || marksAnimating()) {
+  // (Play now shows the eliminated effect with nothing eliminated)
+  if (docHasMarks(doc) || marksAnimating() || elimCueLive(doc, assets, !!opts.instantMarks)) {
     // marks are on the main picture: they shrink with it
     if (squeeze) { ctx.save(); squeeze(ctx) }
     const spots = skullSpots(doc).map(s => ({ ...s, p: markProgress(s.key, s.on, !!opts.instantMarks), at: markStart(s.key), clip: spotClip(doc, s.key) }))

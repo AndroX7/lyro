@@ -206,7 +206,15 @@ export function normalizeElimFx(raw: unknown): ElimFx | null {
     skull: bool(r.skull, true),
     sound: bool(r.sound, true),
     volume: num(r.volume, 1, 0, 1),
+    ...(typeof r.cue === 'number' && Number.isFinite(r.cue) && r.cue > 0 ? { cue: Math.floor(r.cue) } : {}),
+    ...(r.cueArea && typeof r.cueArea === 'object' ? { cueArea: cueAreaOf(r.cueArea as Record<string, unknown>) } : {}),
   }
+}
+
+/** Play now's area: inside the canvas, at least 5% of it */
+export function cueAreaOf(r: Record<string, unknown>) {
+  const w = num(r.w, 0.4, 0.05, 1), h = num(r.h, 0.4, 0.05, 1)
+  return { w, h, x: num(r.x, (1 - w) / 2, 0, 1 - w), y: num(r.y, (1 - h) / 2, 0, 1 - h) }
 }
 
 function normalizeScreen(raw: unknown, i: number): KeyScreen | null {
@@ -521,6 +529,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       lockAspect: bool(r.lockAspect, d.lockAspect),
       key: normalizeKey(r.key),
       ...(r.base === true ? { base: true } : {}),
+      ...(typeof r.ad === 'string' && r.ad ? { ad: r.ad } : {}),
       ...look(),
     }
   }

@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useStore } from '../store'
-import type { AdBreak, FrameLayer, ShapeLayer, TextLayer } from '../types'
+import type { AdBreak, FrameLayer, ImageLayer, ShapeLayer, TextLayer } from '../types'
 import { Swatch } from './Inspector'
 import { Icon } from './icons'
 import { adBreakOf } from '../lib/ads'
-import { MAX_ADS, addAd, adFields, adsOf, docShowing, moveAd, pickAdPic, removeAd, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
+import { MAX_ADS, addAd, addAdMedia, adFields, adsOf, docShowing, mediaOf, moveAd, pickAdPic, removeAd, removeAdMedia, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
 import { addAdBreak, pickShapeImage, setAdBreak, setAdSpeed } from '../lib/gameSet'
 import { drawScene } from '../lib/render'
 import { inGroup } from '../lib/groups'
+import { layerX, layerY } from '../lib/geometry'
+import { assetLabel } from '../lib/media'
 
 /**
  * The Ads popup: creating the ad break (how many ads), then editing it: the list of ads (add, copy,
@@ -99,6 +101,10 @@ function EditAds({ ads }: { ads: AdBreak }) {
   const textOf = (l: TextLayer) => (sel === current ? l.text : ad.texts[l.id] ?? l.text)
   const picOf = (l: FrameLayer) => (sel === current ? l.assetId : ad.pics[l.id] ?? l.assetId)
   const commit = useStore.getState().commit
+  // the ad's own pictures / videos, and the one picked on the preview
+  const media = useMemo(() => mediaOf(doc, ad.id), [doc, ad.id])
+  const [focus, setFocus] = useState<string | null>(null)
+  const focused = media.find(l => l.id === focus) ?? null
 
   return <>
     <div className="ads-edit">
@@ -122,7 +128,7 @@ function EditAds({ ads }: { ads: AdBreak }) {
       </div>
 
       <div className="ads-main">
-        <AdPreview i={sel} />
+        <AdPreview i={sel} media={media} focus={focused} onFocus={setFocus} />
         <div className="ads-actions">
           {sel === current && ads.on
             ? <span className="pill manual">On screen</span>
@@ -130,6 +136,12 @@ function EditAds({ ads }: { ads: AdBreak }) {
           {sel !== current && <button className="btn" onClick={() => switchAd(sel)} title="Put its content in the blocks without showing the ads">Switch to it</button>}
           {ads.on && <button className="btn" onClick={() => setAdBreak(false)}>Hide ads</button>}
         </div>
+        <fieldset className="ads-sec ads-media">
+          <legend>Pictures &amp; videos <span className="dim">(this ad only)</span></legend>
+          <p className="help sub">Drag them anywhere on the preview (the corner resizes); they show only while “{ad.name}” is on. On the canvas they move like any layer.</p>
+          {media.map(l => <MediaRow key={l.id} l={l} on={l.id === focus} onFocus={() => setFocus(l.id)} />)}
+          <button className="btn" onClick={() => void addAdMedia(sel).then(id => id && setFocus(id))}><Icon.plus />Add picture / video</button>
+        </fieldset>
         <div className="ads-fields">
           {sections.map(sec => (
             <fieldset key={sec.name} className="ads-sec">
@@ -173,15 +185,38 @@ function PicField({ name, id, onPick, onClear }: { name: string; id: string; onP
   )
 }
 
+/** One of an ad's pictures / videos: its size (proportions kept, around its centre) and remove. */
+function MediaRow({ l, on, onFocus }: { l: ImageLayer; on: boolean; onFocus: () => void }) {
+  const asset = useStore(s => s.assets[l.assetId])
+  const W = useStore(s => s.doc.width)
+  const { setLayer, commit } = useStore.getState()
+  const resize = (w: number) => {
+    const h = Math.max(1, Math.round(w * l.h / l.w))
+    const x = layerX(l, W), y = layerY(l, useStore.getState().doc.height)
+    setLayer(l.id, { w, h, x: Math.round(x + (l.w - w) / 2), y: Math.round(y + (l.h - h) / 2) })
+  }
+  return (
+    <div className={'ads-pic ads-mrow' + (on ? ' on' : '')} onPointerDown={onFocus}>
+      <span className="ads-thumb">{asset ? <img src={asset.url} alt="" /> : null}</span>
+      <span className="ads-mname" title={l.name}>{l.name}<span className="dim"> · {assetLabel(asset)}</span></span>
+      <input type="range" min={16} max={W} step={1} value={Math.min(W, l.w)} aria-label={`${l.name} size`}
+        onChange={e => resize(Number(e.target.value))} onPointerUp={() => commit()} onKeyUp={() => commit()} />
+      <button className="btn icon danger" onClick={() => removeAdMedia(l.id)} aria-label={`Remove ${l.name}`} title="Remove"><Icon.trash /></button>
+    </div>
+  )
+}
+
 /**
  * Ad `i` on screen (the break shown, its content in the blocks), drawn small. Redrawn once per change,
- * on the next frame, so typing never waits for it; the stage's own drawing is untouched.
+ * on the next frame, so typing never waits for it; the stage's own drawing is untouched. The ad's own
+ * pictures / videos are dragged on it (the corner of the picked one resizes it, proportions kept).
  */
-function AdPreview({ i }: { i: number }) {
+function AdPreview({ i, media, focus, onFocus }: { i: number; media: ImageLayer[]; focus: ImageLayer | null; onFocus: (id: string | null) => void }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
   const assets = useStore(s => s.assets)
+  const drag = useRef<{ id: string; mode: 'move' | 'size'; px: number; py: number; x: number; y: number; w: number; h: number } | null>(null)
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
       const c = ref.current
@@ -192,10 +227,56 @@ function AdPreview({ i }: { i: number }) {
       ctx.setTransform(k, 0, 0, k, 0, 0)
       const src = !bg ? null : bg.kind === 'image' ? bg.img : bg.kind === 'video' ? bg.video : null
       drawScene(ctx, { ...docShowing(doc, i), weather: null }, src, assets, { instantMarks: true })
+      if (focus) {
+        // the picked one: its box and the resize corner
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        const x = layerX(focus, doc.width) * k, y = layerY(focus, doc.height) * k, w = focus.w * k, h = focus.h * k
+        ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 1.5
+        ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h))
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(x + w - 5, y + h - 5, 10, 10); ctx.strokeRect(x + w - 5, y + h - 5, 10, 10)
+      }
     })
     return () => cancelAnimationFrame(raf)
-  }, [doc, bg, assets, i])
-  return <canvas ref={ref} className="ads-preview" width={640} aria-label="Preview of this ad on screen" />
+  }, [doc, bg, assets, i, focus])
+  // canvas pixels → slide pixels
+  const at = (e: React.PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect()
+    return { x: (e.clientX - r.left) * doc.width / r.width, y: (e.clientY - r.top) * doc.width / r.width, px: doc.width / r.width }
+  }
+  const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const p = at(e)
+    const box = (l: ImageLayer) => ({ x: layerX(l, doc.width), y: layerY(l, doc.height), w: l.w, h: l.h })
+    // the picked one's corner first, then the top-most picture under the pointer
+    let hit: ImageLayer | undefined, mode: 'move' | 'size' = 'move'
+    if (focus) {
+      const b = box(focus)
+      if (Math.abs(p.x - (b.x + b.w)) < 9 * p.px && Math.abs(p.y - (b.y + b.h)) < 9 * p.px) { hit = focus; mode = 'size' }
+    }
+    hit ??= media.find(l => { const b = box(l); return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h })
+    onFocus(hit?.id ?? null)
+    if (!hit) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { id: hit.id, mode, px: p.x, py: p.y, ...box(hit) }
+  }
+  const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const d = drag.current
+    if (!d) return
+    const p = at(e)
+    const dx = p.x - d.px, dy = p.y - d.py
+    if (d.mode === 'move') useStore.getState().setLayer(d.id, { x: Math.round(d.x + dx), y: Math.round(d.y + dy) })
+    else {
+      // proportions kept: follow whichever way the corner went further
+      const k = Math.max(16 / d.w, Math.max((d.w + dx) / d.w, (d.h + dy) / d.h))
+      useStore.getState().setLayer(d.id, { w: Math.max(1, Math.round(d.w * k)), h: Math.max(1, Math.round(d.h * k)) })
+    }
+  }
+  const up = () => {
+    if (!drag.current) return
+    drag.current = null
+    useStore.getState().commit()
+  }
+  return <canvas ref={ref} className={'ads-preview' + (media.length ? ' movable' : '')} width={640} aria-label="Preview of this ad on screen"
+    onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
 }
 
 /** Each block's background, for all ads: a two-colour gradient or a picture covering it. */

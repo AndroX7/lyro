@@ -203,6 +203,8 @@ export interface ImageLayer extends LayerBase, ImageLook {
   key: ChromaKey | null
   /** the overlay (or a picture merged from it): the weather's back pass is drawn just over it */
   base?: boolean
+  /** an ad's own picture / video placed freely in the ad break: shown only while that ad (AdContent id) is on */
+  ad?: string
 }
 
 export type FrameShape = 'circle' | 'rounded' | 'rect' | 'hexagon' | 'diamond'
@@ -742,6 +744,10 @@ export interface ElimFx {
   sound: boolean
   /** 0..1 */
   volume: number
+  /** Play now (without eliminating anything): counts up each time it is pressed; the editor and OBS play it once on each change */
+  cue?: number
+  /** where Play now shows it, in fractions of the canvas (absent = the whole overlay) */
+  cueArea?: { x: number; y: number; w: number; h: number } | null
 }
 
 export type Season = 'winter' | 'fall' | 'spring' | 'summer'

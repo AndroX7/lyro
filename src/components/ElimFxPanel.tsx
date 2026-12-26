@@ -5,7 +5,8 @@ import { Swatch, Toggle } from './Inspector'
 import { Icon } from './icons'
 import { pickEffectMedia } from '../lib/actions'
 import { applyKey, applyLumaKey, guessKeyColor, keyDefaults } from '../lib/chroma'
-import { defaultElimFx, previewElimFx } from '../lib/elimFx'
+import { defaultElimFx, playElimFxNow, previewElimFx } from '../lib/elimFx'
+import { cueAreaOf } from '../lib/layers'
 import { assetFrame, assetLabel } from '../lib/media'
 
 /**
@@ -192,9 +193,59 @@ export function ElimFxSection({ note }: { note?: string }) {
           {fx.sound && <Range label="Volume" unit="%" hint="Plays once each time a card is eliminated" value={Math.round(fx.volume * 100)} min={0} max={100} onChange={v => set({ volume: v / 100 })} />}
         </>}
         <div className="field"><div className="lbl fx"><span>Skull too</span><Toggle label="Skull too" on={fx.skull} onClick={() => set({ skull: !fx.skull }, true)} /></div></div>
-        <button className="btn tall primary" disabled={!deadCount} onClick={previewElimFx}><Icon.play />Preview on eliminated {deadCount === 1 ? 'card' : 'cards'}</button>
+        <button className="btn tall" disabled={!deadCount} onClick={previewElimFx}><Icon.play />Preview on eliminated {deadCount === 1 ? 'card' : 'cards'}</button>
         {!deadCount && <p className="help sub">Mark a card eliminated (<kbd>K</kbd>) to preview it here. In OBS it plays each time a card is eliminated.</p>}
+        <PlayNow fx={fx} set={set} />
       </>}
+    </div>
+  )
+}
+
+/**
+ * Play now: the effect once, without eliminating anything (on stream too when live), over the whole
+ * overlay or in an area of its own. It uses the settings above (background removal, fit, size, sound).
+ */
+function PlayNow({ fx, set }: { fx: ElimFx; set: (p: Partial<ElimFx>, now?: boolean) => void }) {
+  const r = fx.cueArea
+  const area = (p: Partial<NonNullable<ElimFx['cueArea']>>) => set({ cueArea: cueAreaOf({ ...(r ?? cueAreaOf({})), ...p }) })
+  const pct = (v: number) => Math.round(v * 100)
+  const play = () => {
+    const s = useStore.getState()
+    useStore.setState({ doc: playElimFxNow(s.doc) })
+    s.commit()
+  }
+  return (
+    <div className="efx-now">
+      <div className="sec-h"><span className="eyebrow">Play without eliminating</span></div>
+      <div className="field">
+        <div className="lbl">Where</div>
+        <div className="seg" role="radiogroup" aria-label="Where Play now shows the effect">
+          <button role="radio" aria-checked={!r} className={!r ? 'on' : ''} onClick={() => set({ cueArea: null }, true)}>Whole overlay</button>
+          <button role="radio" aria-checked={!!r} className={r ? 'on' : ''} onClick={() => set({ cueArea: cueAreaOf({}) }, true)}>Custom area</button>
+        </div>
+      </div>
+      {r && <>
+        <div className="field grid2">
+          <Range label="Width" unit="%" value={pct(r.w)} min={5} max={100} onChange={v => area({ w: v / 100, x: Math.min(r.x, 1 - v / 100) })} />
+          <Range label="Height" unit="%" value={pct(r.h)} min={5} max={100} onChange={v => area({ h: v / 100, y: Math.min(r.y, 1 - v / 100) })} />
+        </div>
+        <div className="field grid2">
+          <Range label="Left" unit="%" value={pct(r.x)} min={0} max={pct(1 - r.w)} onChange={v => area({ x: v / 100 })} />
+          <Range label="Top" unit="%" value={pct(r.y)} min={0} max={pct(1 - r.h)} onChange={v => area({ y: v / 100 })} />
+        </div>
+        <AreaMap r={r} />
+      </>}
+      <button className="btn tall primary" onClick={play} title="Plays once now, in the editor and on stream; nothing gets eliminated"><Icon.play />Play effect now</button>
+      <p className="help sub">Plays once with the settings above (it also plays on stream when you are live). A looping effect plays one round.</p>
+    </div>
+  )
+}
+
+/** Where the custom area sits on the overlay, drawn small. */
+function AreaMap({ r }: { r: NonNullable<ElimFx['cueArea']> }) {
+  return (
+    <div className="efx-map" aria-hidden="true">
+      <i style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }} />
     </div>
   )
 }
