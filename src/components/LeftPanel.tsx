@@ -5,7 +5,7 @@ import { setTab, subscribeTabs, tabOf, tabsVersion } from '../lib/inspectorTab'
 import { FORM_LABELS } from '../lib/shapeDraw'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { selectedGroup, useStore } from '../store'
-import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
+import type { FrameLayer, ImageLayer, Layer, ShapeLayer, TextLayer } from '../types'
 import { Icon } from './icons'
 import { markTargets, toggleMarked, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
@@ -13,7 +13,10 @@ import { assetLabel } from '../lib/media'
 import { BG_ASSET, isBaseLayer, isBgLayer } from '../lib/layers'
 import { unitsIn } from '../lib/groups'
 import { adBreakOf } from '../lib/ads'
-import { setAdBreak, setAdSpeed } from '../lib/gameSet'
+import { pickShapeImage, setAdBreak, setAdSpeed } from '../lib/gameSet'
+import { inGroup } from '../lib/groups'
+import { useShallow } from 'zustand/react/shallow'
+import { Swatch } from './Inspector'
 import { DEFAULT_COUNT, HOOK_MAX, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, generators, isHook, resetCounter, setPlayerName, stepCounter, toRoman } from '../lib/generator'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
@@ -191,10 +194,49 @@ function AdBreakCard() {
       <div className="lbl fx"><span title="How long the picture takes to shrink or grow">Speed</span><span className="mono dim">{secs.toFixed(1)} s</span></div>
       <div className="range-row"><input type="range" min={0.2} max={3} step={0.1} value={secs} aria-label="Ad break speed"
         onChange={e => setAdSpeed(Number(e.target.value))} onPointerUp={() => useStore.getState().commit()} onKeyUp={() => useStore.getState().commit()} /></div>
-      <p className="help sub">{ads.on ? 'Editing the ad panels now. Hide ads to edit the scoreboard.' : 'The ad panels show while the break is on: Show ads to edit them.'}</p>
+      <p className="help sub">{ads.on ? 'Editing the ad blocks now. Hide ads to edit the scoreboard.' : 'The ad blocks show while the break is on: Show ads to edit them.'}</p>
+      <AdBlocks group={ads.group} />
     </div>
   )
 }
+
+/** Each ad block's background: a gradient (two colours) or a picture covering it. */
+function AdBlocks({ group }: { group: string }) {
+  const blocks = useStore(useShallow(s => s.doc.layers.filter((l): l is ShapeLayer => l.kind === 'shape' && !!l.block && inGroup(s.doc, l, group))))
+  const [open, setOpen] = useState(false)
+  if (!blocks.length) return null
+  const { setLayer, commit, putLayers } = useStore.getState()
+  // bottom-most first: the order they sit on the canvas, top-left to bottom-right
+  const list = [...blocks].reverse()
+  return (
+    <div className="adblocks">
+      <button className="linkbtn" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? '▾' : '▸'} Block backgrounds ({blocks.length})</button>
+      {open && <>
+        <div className="mini-btns">
+          <button className="btn" onClick={() => { putLayers(blocks.map(l => ({ ...l, paint: 'linear' as const, ...ICE(l) }))); commit() }} title="Every block back to the ice blue gradient">All ice blue</button>
+        </div>
+        {list.map(l => (
+          <div key={l.id} className="adblock">
+            <span className="adblock-name">{l.block}</span>
+            <div className="seg sm">
+              <button className={l.paint !== 'image' ? 'on' : ''} onClick={() => { setLayer(l.id, { paint: 'linear' }); commit() }}>Gradient</button>
+              <button className={l.paint === 'image' ? 'on' : ''} onClick={() => (l.img ? (setLayer(l.id, { paint: 'image' }), commit()) : void pickShapeImage(l.id))}>Image</button>
+            </div>
+            {l.paint === 'image'
+              ? <button className="btn sm" onClick={() => void pickShapeImage(l.id)}>{l.img ? 'Change…' : 'Choose…'}</button>
+              : <span className="key-color">
+                <Swatch label={`${l.block} colour 1`} value={l.c1} onChange={c1 => setLayer(l.id, { c1 })} />
+                <Swatch label={`${l.block} colour 2`} value={l.c2} onChange={c2 => setLayer(l.id, { c2 })} />
+              </span>}
+          </div>
+        ))}
+      </>}
+    </div>
+  )
+}
+
+/** the ice blue gradient a block starts with (lighter for the title bars) */
+const ICE = (l: ShapeLayer) => (l.block?.endsWith(' title') ? { c1: '#3a9bd9', c2: '#8fdcff', angle: 0 } : { c1: '#0e2f52', c2: '#2c7fb8', angle: 90 })
 
 function LayerKind({ l }: { l: Layer }) {
   const asset = useStore(s => (l.kind === 'image' || l.kind === 'frame' ? s.assets[l.assetId] : undefined))

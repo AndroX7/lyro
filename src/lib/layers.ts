@@ -295,7 +295,9 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       name: str(r.name, 'Shape').slice(0, 80),
       form: oneOf<ShapeForm>(r.form, SHAPE_FORMS, d.form),
       w: num(r.w, d.w, 1, 100000), h: num(r.h, d.h, 1, 100000), lockAspect: bool(r.lockAspect, d.lockAspect),
-      paint: oneOf<ShapePaint>(r.paint, ['none', 'solid', 'linear', 'radial'], d.paint),
+      paint: oneOf<ShapePaint>(r.paint, ['none', 'solid', 'linear', 'radial', 'image'], d.paint),
+      ...(typeof r.img === 'string' && r.img ? { img: r.img } : {}),
+      ...(typeof r.block === 'string' && r.block ? { block: r.block.slice(0, 60) } : {}),
       c1: color(r.c1, d.c1), c2: color(r.c2, d.c2), angle: num(r.angle, d.angle, -360, 360), opacity: num(r.opacity, d.opacity, 0, 1),
       radius: num(r.radius, d.radius, 0, 100000),
       stroke: bool(r.stroke, d.stroke), strokeC: color(r.strokeC, d.strokeC), strokeW: num(r.strokeW, d.strokeW, 0, 500), dash: bool(r.dash, d.dash),
@@ -527,6 +529,7 @@ export function layerAssetIds(l: Layer): string[] {
   if (l.kind === 'image' || l.kind === 'frame') return [...(l.assetId && l.assetId !== BG_ASSET ? [l.assetId] : []), ...keyAssetIds(l.key)]
   if (l.kind === 'bracket') return [...Object.values(l.logos), ...(l.eventLogo ? [l.eventLogo] : []), ...(l.travelImage ? [l.travelImage] : [])]
   if (l.kind === 'table') return l.style.panelImg ? [l.style.panelImg] : []
+  if (l.kind === 'shape') return l.img ? [l.img] : []
   return []
 }
 

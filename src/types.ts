@@ -560,7 +560,7 @@ export interface TableLayer extends LayerBase {
 
 export type ShapeForm = 'rect' | 'ellipse' | 'pill' | 'triangle' | 'diamond' | 'polygon' | 'star' | 'parallelogram' | 'arrow' | 'line'
 /** none: outline only · solid · linear / radial gradient from c1 to c2 */
-export type ShapePaint = 'none' | 'solid' | 'linear' | 'radial'
+export type ShapePaint = 'none' | 'solid' | 'linear' | 'radial' | 'image'
 
 /** A vector shape (panel, badge, divider, star…), drawn fresh at any size. */
 export interface ShapeLayer extends LayerBase {
@@ -594,6 +594,10 @@ export interface ShapeLayer extends LayerBase {
   inner: number
   /** parallelogram slant / arrow head size, 0..1 */
   skew: number
+  /** paint 'image': the picture filling the shape (asset id), cropped to cover it */
+  img?: string
+  /** a game set's ad block: its name in the Ad break card, where its background is picked */
+  block?: string
 }
 
 export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer | ChatLayer | TableLayer | ShapeLayer

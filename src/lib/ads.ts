@@ -1,10 +1,10 @@
 import type { AdBreak, Doc, Layer } from '../types'
 import { inGroup } from './groups'
-import { layerHeight, layerX, layerY } from './geometry'
+import { layerHeight } from './geometry'
 
 /**
  * Ad break drawing: how far the break is in (0 = off, 1 = on), the transform that shrinks the main
- * picture into the top-right corner, and which layers are the ad panels.
+ * picture into the top-right corner, and which layers are the ad panels (shown in the space it leaves).
  *
  * The progress is timed locally, like the eliminated marks: a state seen for the first time (opening
  * the project, OBS loading, switching slides) is already settled; a change seen later animates from
@@ -70,8 +70,9 @@ export interface AdFrame {
   y: number
   isPanel: (l: Layer) => boolean
   /**
-   * Where an ad panel is now (applied to the canvas): fading in while the left column slides in from
-   * the left and the bottom band from below; a frame around the picture follows the picture's edge.
+   * Where an ad panel shows now (applied to the canvas): only in the space the shrinking picture has
+   * left, so the blocks are uncovered as it shrinks and covered again as it grows, never leaving a
+   * see-through gap; a frame around the picture follows the picture's edge.
    */
   placePanel: (c: CanvasRenderingContext2D, l: Layer) => void
 }
@@ -83,24 +84,25 @@ export function adFrame(doc: Doc, instant: boolean): AdFrame | null {
   const p = adProgress(ads, instant)
   const k = 1 - (1 - ads.scale) * p
   const ids = panelIds(doc, ads.group)
-  const colW = W * (1 - ads.scale), bandH = H * (1 - ads.scale)
+  const colW = W * (1 - ads.scale)
   const x = W - W * k
   return {
     p, k, x, y: 0,
     isPanel: l => ids.has(l.id),
     placePanel: (c, l) => {
-      c.globalAlpha *= p
-      if (p >= 1) return
       // a frame around the picture: from where the picture ends up to where it is now
       if (l.w > W / 2 && layerHeight(l) > H / 2) {
+        c.globalAlpha *= p
         const m = k / ads.scale
         c.translate(x - colW * m, 0)
         c.scale(m, m)
         return
       }
-      const left = layerX(l, W) + l.w <= colW + 1 || layerY(l, H) + layerHeight(l) / 2 < H - bandH
-      if (left) c.translate(-(1 - p) * colW, 0)
-      else c.translate(0, (1 - p) * bandH)
+      if (p >= 1) return
+      c.beginPath()
+      c.rect(0, 0, W, H)
+      c.rect(x, 0, W * k, H * k)
+      c.clip('evenodd')
     },
   }
 }

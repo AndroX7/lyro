@@ -1,4 +1,4 @@
-import type { ShapeForm, ShapeLayer, ShapePaint } from '../types'
+import type { Asset, ShapeForm, ShapeLayer, ShapePaint } from '../types'
 import { layerX, layerY } from './geometry'
 
 /**
@@ -18,7 +18,7 @@ export const FORM_BOX: Partial<Record<ShapeForm, [number, number]>> = {
   ellipse: [280, 280], triangle: [300, 260], diamond: [280, 280], polygon: [300, 300], star: [300, 300], line: [520, 8], pill: [420, 96], arrow: [420, 160],
 }
 
-export const PAINTS: { id: ShapePaint; label: string }[] = [{ id: 'none', label: 'None' }, { id: 'solid', label: 'Solid' }, { id: 'linear', label: 'Linear' }, { id: 'radial', label: 'Radial' }]
+export const PAINTS: { id: ShapePaint; label: string }[] = [{ id: 'none', label: 'None' }, { id: 'solid', label: 'Solid' }, { id: 'linear', label: 'Linear' }, { id: 'radial', label: 'Radial' }, { id: 'image', label: 'Image' }]
 
 /** One-click looks. */
 export const SHAPE_PRESETS: { name: string; patch: Partial<ShapeLayer> }[] = [
@@ -102,7 +102,7 @@ function paintOf(ctx: CanvasRenderingContext2D, l: ShapeLayer, w: number, h: num
 }
 
 /** Paint the shape itself (fill, outline) in its w × h box; `shadow` is already set by the caller. */
-function body(ctx: CanvasRenderingContext2D, l: ShapeLayer, w: number, h: number) {
+function body(ctx: CanvasRenderingContext2D, l: ShapeLayer, w: number, h: number, pic?: HTMLImageElement) {
   traceForm(ctx, l, w, h)
   if (l.form === 'line') {
     ctx.lineCap = l.radius > 0 ? 'round' : 'butt'
@@ -114,7 +114,17 @@ function body(ctx: CanvasRenderingContext2D, l: ShapeLayer, w: number, h: number
     ctx.setLineDash([])
     return
   }
-  if (l.paint !== 'none') { ctx.fillStyle = paintOf(ctx, l, w, h); ctx.fill() }
+  if (l.paint === 'image') {
+    // the picture covering the shape, centred and cropped (nothing until one is picked)
+    if (pic?.naturalWidth) {
+      const k = Math.max(w / pic.naturalWidth, h / pic.naturalHeight)
+      const iw = pic.naturalWidth * k, ih = pic.naturalHeight * k
+      ctx.save()
+      ctx.clip()
+      ctx.drawImage(pic, (w - iw) / 2, (h - ih) / 2, iw, ih)
+      ctx.restore()
+    }
+  } else if (l.paint !== 'none') { ctx.fillStyle = paintOf(ctx, l, w, h); ctx.fill() }
   if (l.stroke && l.strokeW > 0) {
     // the outline sits inside the shape's edge (half in, half out), like a design tool's centre stroke
     ctx.lineWidth = l.strokeW
@@ -130,10 +140,10 @@ interface Cached { sig: string; canvas: HTMLCanvasElement; ox: number; oy: numbe
 const cache = new Map<string, Cached>()
 
 /** What the bitmap depends on: the look and size, not the position. */
-const sigOf = (l: ShapeLayer, res: number) =>
-  [l.form, l.w, l.h, l.paint, l.c1, l.c2, l.angle, l.radius, l.stroke, l.strokeC, l.strokeW, l.dash, l.glow, l.glowC, l.glowB, l.shadow, l.rotation, l.points, l.inner, l.skew, res].join('|')
+const sigOf = (l: ShapeLayer, res: number, pic?: HTMLImageElement) =>
+  [l.form, l.w, l.h, l.paint, l.paint === 'image' ? `${pic?.src ?? ''}:${pic?.naturalWidth ?? 0}` : '', l.c1, l.c2, l.angle, l.radius, l.stroke, l.strokeC, l.strokeW, l.dash, l.glow, l.glowC, l.glowB, l.shadow, l.rotation, l.points, l.inner, l.skew, res].join('|')
 
-function render(l: ShapeLayer, res: number): Cached {
+function render(l: ShapeLayer, res: number, pic?: HTMLImageElement): Cached {
   const w = l.w, h = l.h
   const extra = (l.stroke ? l.strokeW : 0) + (l.glow ? l.glowB * 1.6 : 0) + (l.shadow ? Math.max(12, Math.min(w, h) * 0.08) * 2.2 : 0) + 3
   // the rotated box's bounds
@@ -155,8 +165,8 @@ function render(l: ShapeLayer, res: number): Cached {
     ctx.save()
     ctx.shadowColor = l.glowC
     ctx.shadowBlur = l.glowB * res
-    body(ctx, l, w, h)
-    body(ctx, l, w, h)
+    body(ctx, l, w, h, pic)
+    body(ctx, l, w, h, pic)
     ctx.restore()
   }
   if (l.shadow) {
@@ -165,23 +175,25 @@ function render(l: ShapeLayer, res: number): Cached {
     ctx.shadowColor = 'rgba(0,0,0,.55)'
     ctx.shadowBlur = d * 1.6 * res
     ctx.shadowOffsetY = d * 0.45 * res
-    body(ctx, l, w, h)
+    body(ctx, l, w, h, pic)
     ctx.restore()
   }
-  if (!l.glow && !l.shadow) body(ctx, l, w, h)
-  else { ctx.save(); body(ctx, l, w, h); ctx.restore() }
-  return { sig: sigOf(l, res), canvas, ox, oy, res }
+  if (!l.glow && !l.shadow) body(ctx, l, w, h, pic)
+  else { ctx.save(); body(ctx, l, w, h, pic); ctx.restore() }
+  return { sig: sigOf(l, res, pic), canvas, ox, oy, res }
 }
 
 /** Draw a shape layer at its place on the overlay. */
-export function drawShapeLayer(ctx: CanvasRenderingContext2D, l: ShapeLayer, W: number, H: number) {
+export function drawShapeLayer(ctx: CanvasRenderingContext2D, l: ShapeLayer, W: number, H: number, assets?: Record<string, Asset>) {
   if (l.opacity <= 0 || l.w < 1 || l.h < 1) return
   // the resolution it is shown at (editor zoom, exports), in steps so a zoom animation doesn't redraw it every frame
   const t = ctx.getTransform()
   const res = Math.min(4, Math.max(0.25, Math.ceil(Math.hypot(t.a, t.b) * 4) / 4))
+  // an image fill uses the picture's still (its first frame for a video / GIF): the bitmap stays cached
+  const pic = l.paint === 'image' && l.img ? assets?.[l.img]?.img : undefined
   let e = cache.get(l.id)
-  if (!e || e.sig !== sigOf(l, res)) {
-    e = render(l, res)
+  if (!e || e.sig !== sigOf(l, res, pic)) {
+    e = render(l, res, pic)
     cache.delete(l.id)
     if (cache.size >= 400) cache.delete(cache.keys().next().value!)
     cache.set(l.id, e)

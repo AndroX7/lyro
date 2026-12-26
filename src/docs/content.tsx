@@ -324,9 +324,10 @@ export const SECTIONS: Section[] = [
     body: () => <>
       <p><b>Game set</b> (<b>+ Add</b> → Widgets) adds a group with everything a match needs, each part a group of its own: a <b>generator</b>, the <b>killer</b>'s name tag (picture + name) and four <b>survivors</b>' hook counters, all in <b>Scoreboard</b>, and the <b>Ads</b> panels. Like any hook counter, every picture, number and name moves on its own: double-click to go into a group, then drag.</p>
       <ul className="ticks">
-        <li><b>Show ads</b> (Replace tab, Ad break card): the picture and everything on it shrink smoothly into the top-right corner, a gold frame around it, while the panels slide in: a column on the left (hero art, name and role, "Why this pick?", three titled reasons) and a band along the bottom (combo: two heroes and why they work together; counter pick: a hero, why, and a mascot picture).</li>
-        <li><b>Hide ads</b>: it all grows back to fill the canvas, just as smoothly. Speed sets how long it takes. OBS plays it live.</li>
-        <li>Drop pictures on the round and square frames; type the texts in the Replace tab. During the break you edit the panels on the canvas; outside it, the scoreboard.</li>
+        <li><b>Show ads</b> (canvas toolbar, or the Ad break card in the Replace tab): the picture (background included) and everything on it shrink smoothly into the top-right corner, and the ad blocks are uncovered in the space it leaves, never a see-through gap: a column on the left (hero art, name and role, "Why this pick?", three titles with their reasons) and a band along the bottom (combo; counter pick).</li>
+        <li><b>Hide ads</b>: it all grows back to its full size just as smoothly, covering the blocks again. Speed sets how long it takes. OBS plays it live.</li>
+        <li>Each of the eleven blocks has a background of its own: an ice blue gradient to begin with, any two colours, or a picture covering it (Ad break card → Block backgrounds, or the block's shape: Fill → Image).</li>
+        <li>Drop pictures on the round and square frames; type the texts in the Replace tab. During the break you edit the blocks on the canvas; outside it, the scoreboard.</li>
         <li>It is a transform when drawn: no layer moves, so text never shifts, dragging stays light and the break costs next to nothing to draw.</li>
       </ul>
     </>,

@@ -5,6 +5,21 @@ import { AnimationSection, LayerTabs, PositionSection, Swatch, Toggle } from './
 import { moving } from '../lib/inspectorTab'
 import { SHAPE_FORMS } from '../lib/layers'
 import { FORM_BOX, FORM_LABELS, PAINTS, SHAPE_PRESETS, traceForm } from '../lib/shapeDraw'
+import { pickShapeImage } from '../lib/gameSet'
+
+/** The picture filling a shape: a thumbnail and the button to pick (or change) it. */
+export function ShapeImage({ l }: { l: ShapeLayer }) {
+  const url = useStore(s => (l.img ? s.assets[l.img]?.url : undefined))
+  return (
+    <div className="field">
+      <div className="lbl">Picture <span className="dim">covers the shape</span></div>
+      <div className="mini-btns">
+        <span className="shape-pic">{url ? <img src={url} alt="" /> : null}</span>
+        <button className="btn" onClick={() => void pickShapeImage(l.id)}>{url ? 'Change picture…' : 'Choose picture…'}</button>
+      </div>
+    </div>
+  )
+}
 
 /** A small live picture of a form (or of a layer's look), drawn once per change. */
 export function FormThumb({ form, look, size = 34 }: { form: ShapeForm; look?: Partial<ShapeLayer>; size?: number }) {
@@ -99,7 +114,8 @@ export function ShapeInspector({ l }: { l: ShapeLayer }) {
             {PAINTS.filter(p => !line || p.id !== 'none').map(p => <button key={p.id} className={l.paint === p.id ? 'on' : ''} aria-pressed={l.paint === p.id} onClick={() => set({ paint: p.id }, true)}>{p.label}</button>)}
           </div>
         </div>
-        {l.paint !== 'none' && (
+        {l.paint === 'image' && <ShapeImage l={l} />}
+        {l.paint !== 'none' && l.paint !== 'image' && (
           <div className="field">
             <div className="lbl">{l.paint === 'solid' ? 'Colour' : 'Colours'}</div>
             <div className="key-color">

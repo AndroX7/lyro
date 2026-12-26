@@ -1095,3 +1095,11 @@ button.gname{justify-content:center}
 .layer.sel-frame .handle,.layer.sel-frame .badge{pointer-events:auto}
 .adfield .btn.wide{margin:8px 0 10px}
 .adfield.on{border-color:var(--accent)}
+.shape-pic{width:44px;height:28px;border-radius:6px;overflow:hidden;background:var(--field);flex:none}
+.shape-pic img{width:100%;height:100%;object-fit:cover;display:block}
+.adblocks{margin-top:8px}
+.adblock{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.adblock-name{flex:1;min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adblock .seg.sm button{padding:3px 7px;font-size:11px}
+.adblock .btn.sm{padding:3px 8px;font-size:11px}
+.adblock .key-color{display:flex;gap:4px}

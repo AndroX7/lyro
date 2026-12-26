@@ -676,7 +676,7 @@ export function drawScene(
       else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets, !!opts.instantMarks, clock, drawTextBox)
       else if (l.kind === 'table') drawTableLayer(c as CanvasRenderingContext2D, l, W, H, { instant: !!opts.instantMarks, clock, placeholder: !!opts.placeholders, t: gf.t, assets, text: drawTextBox })
       else if (l.kind === 'chat') drawChatLayer(c as CanvasRenderingContext2D, l, W, H, { placeholder: !!opts.placeholders })
-      else if (l.kind === 'shape') drawShapeLayer(c as CanvasRenderingContext2D, l, W, H)
+      else if (l.kind === 'shape') drawShapeLayer(c as CanvasRenderingContext2D, l, W, H, assets)
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)
       c.restore()
     }

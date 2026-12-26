@@ -3,7 +3,8 @@ import { AddMenu } from './AddMenu'
 import { BlankStart } from './BlankStart'
 import { selectedGroup, useStore } from '../store'
 import { clickUnit, stepIn } from '../lib/groups'
-import { adsAnimating, hiddenByAds } from '../lib/ads'
+import { adBreakOf, adsAnimating, hiddenByAds } from '../lib/ads'
+import { setAdBreak } from '../lib/gameSet'
 import type { BracketLayer, FrameLayer, ImageLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
 import { quadOk } from '../lib/screens'
 import { Icon } from './icons'
@@ -255,6 +256,19 @@ function useMediaPlayback(redraw: () => void) {
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
   }, [media, fx, redraw])
+}
+
+/** Show / hide the ad break, right on the canvas toolbar (the Replace tab has it too, with its settings). */
+function AdsToggle() {
+  const ads = useStore(s => adBreakOf(s.doc))
+  if (!ads) return null
+  return <>
+    <div className="tsep" />
+    <button className={'tool anim-play' + (ads.on ? ' on' : '')} onClick={() => setAdBreak(!ads.on)}
+      title={ads.on ? 'Hide ads: the scoreboard grows back to fill the canvas' : 'Show ads: the scoreboard shrinks to make room for the ad blocks'}>
+      <Icon.group /><span>{ads.on ? 'Hide ads' : 'Show ads'}</span>
+    </button>
+  </>
 }
 
 /** An ad break switching on / off slides: redraw every frame until it settles. */
@@ -873,6 +887,7 @@ export function Stage() {
               {previewing ? <Icon.pause /> : <Icon.play />}<span>{previewing ? 'Stop' : 'Animations'}</span>
             </button>
           </>}
+          <AdsToggle />
         </div>
       )}
 
