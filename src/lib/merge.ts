@@ -26,6 +26,7 @@ function cantMerge(l: Layer, doc: Doc): string | null {
   const pic = l.kind === 'image' || l.kind === 'frame' ? l : null
   const text = l.kind === 'text' ? l : null
   if (l.kind === 'bracket' || l.kind === 'table' || l.kind === 'chat') return `"${l.name}" shows live data`
+  if (l.kind === 'items') return `"${l.name}" shows on demand (Show / Hide)`
   if (l.dead) return `"${l.name}" is marked eliminated`
   if (pic?.assetId === BG_ASSET) return bg && bg.kind !== 'image' ? 'the background is a video / animation' : null
   if (pic && assets[pic.assetId]?.media) return `"${l.name}" is a video / animation`

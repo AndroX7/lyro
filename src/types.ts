@@ -629,6 +629,20 @@ export interface ItemsLayer extends LayerBase {
   flames: boolean
   /** 0..1 */
   opacity: number
+  /** off screen until shown: Show flies it in, it stays a while, then it sinks back the way it came */
+  pop: ItemsPop
+}
+
+/** How a Player's Item shows: where it flies in from (and leaves to), how fast, how long it stays. */
+export interface ItemsPop {
+  from: 'top' | 'bottom' | 'left' | 'right'
+  /** seconds to fly in (and out) */
+  speed: number
+  /** seconds it stays; 0 = until Hide */
+  hold: number
+  /** counts the Show presses (each new one plays it); `hideCue` the Hide presses */
+  cue: number
+  hideCue: number
 }
 
 export type Layer = TextLayer | ImageLayer | FrameLayer | BracketLayer | ChatLayer | TableLayer | ShapeLayer | ItemsLayer

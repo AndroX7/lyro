@@ -326,7 +326,8 @@ export const SECTIONS: Section[] = [
       <ul className="ticks">
         <li>Double-click a slot on the canvas (or click it in the inspector's Players tab, or the Replace tab) to pick its picture. Players fill their slot; items fit inside theirs.</li>
         <li>Type the names in the Players tab or the Replace tab; a long name shrinks to fit its bar.</li>
-        <li>It is one layer: drag a corner to size it (wide for a landscape overlay, or taller; the slots follow), and give it an animation in Motion (for example Fly in from bottom, then exit): the frame, pictures and names all move together.</li>
+        <li>It is one layer: drag a corner to size it (wide for a landscape overlay, or taller; the slots follow); the frame, pictures and names always move together.</li>
+        <li><b>Off screen until shown.</b> Press <b>Show</b> (its inspector's Show tab, or its card in the Replace tab): it flies in from the bottom, top, left or right, stays for the time you set, then sinks back out the way it came. <b>Hide</b> sends it out early; Stays for 0 keeps it until Hide. Live in OBS too. In the editor it shows faintly while off screen, so you can still place and fill it.</li>
         <li>Style: colour sets (Frost, Inferno, Toxic, Royal, Mono) or each colour on its own (panel, edges, flames, name bars, names), the names' font, and the flames on or off.</li>
       </ul>
     </>,

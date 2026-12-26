@@ -1,11 +1,10 @@
 import { useStore } from '../store'
 import type { ItemsLayer } from '../types'
-import { AnimationSection, LayerTabs, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
+import { LayerTabs, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
 import { Slider } from './ShapeInspector'
 import { Icon } from './icons'
-import { moving } from '../lib/inspectorTab'
 import { BUILTIN_FONTS } from '../lib/fonts'
-import { ITEMS_PRESETS, clearItemsSlot, itemSlotsMax, itemsHeightFor, pickItemsSlot, setItemsName } from '../lib/items'
+import { ITEMS_PRESETS, clearItemsSlot, hideItems, itemSlotsMax, itemsHeightFor, pickItemsSlot, setItemsName, setItemsPop, showItems } from '../lib/items'
 
 /** A slot's picture: click to pick (or change) it, × to empty it. */
 export function SlotPick({ l, part, i }: { l: ItemsLayer; part: 'pic' | 'gear'; i: number }) {
@@ -31,6 +30,43 @@ export function ItemsRow({ l, i }: { l: ItemsLayer; i: number }) {
       <SlotPick l={l} part="gear" i={i} />
       <input className="in" value={l.tags[i] ?? ''} placeholder={`Player ${i + 1}`} aria-label={`Player ${i + 1}'s name`}
         onChange={e => setItemsName(l.id, i, e.target.value)} onBlur={() => commit()} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+    </div>
+  )
+}
+
+const FROM: [ItemsLayer['pop']['from'], string][] = [['bottom', '↑ Bottom'], ['top', '↓ Top'], ['left', '→ Left'], ['right', '← Right']]
+
+/** Show / Hide buttons: it is off screen until shown, then flies in, stays, and sinks back the way it came. */
+export function ShowButtons({ l }: { l: ItemsLayer }) {
+  return (
+    <div className="mini-btns">
+      <button className="btn primary" onClick={() => showItems(l.id)} title="Fly it in now (live in OBS too)"><Icon.play />Show</button>
+      <button className="btn" onClick={() => hideItems(l.id)} title="Send it back out now">Hide</button>
+    </div>
+  )
+}
+
+function ShowSection({ l }: { l: ItemsLayer }) {
+  const p = l.pop
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Show on screen</span><span className="rmeta">off screen until shown</span></div>
+      <ShowButtons l={l} />
+      <div className="field">
+        <div className="lbl">Flies in from <span className="dim">and leaves the same way</span></div>
+        <div className="seg">{FROM.map(([v, label]) => <button key={v} className={p.from === v ? 'on' : ''} onClick={() => setItemsPop(l.id, { from: v }, true)}>{label}</button>)}</div>
+      </div>
+      <div className="field">
+        <div className="lbl fx"><span title="How long flying in (and out) takes">Speed</span><span className="mono dim">{p.speed.toFixed(1)} s</span></div>
+        <div className="range-row"><input type="range" min={0.2} max={2} step={0.1} value={p.speed} aria-label="Fly speed"
+          onChange={e => setItemsPop(l.id, { speed: Number(e.target.value) })} onPointerUp={() => useStore.getState().commit()} onKeyUp={() => useStore.getState().commit()} /></div>
+      </div>
+      <div className="field">
+        <div className="lbl fx"><span title="How long it stays before sinking back; 0 keeps it until Hide">Stays for</span><span className="mono dim">{p.hold > 0 ? `${p.hold} s` : 'until Hide'}</span></div>
+        <div className="range-row"><input type="range" min={0} max={60} step={1} value={p.hold} aria-label="Stays for"
+          onChange={e => setItemsPop(l.id, { hold: Number(e.target.value) })} onPointerUp={() => useStore.getState().commit()} onKeyUp={() => useStore.getState().commit()} /></div>
+      </div>
+      <p className="help sub">In the editor it shows faintly while off screen, so you can still place and fill it. In OBS it is off until you press Show.</p>
     </div>
   )
 }
@@ -86,7 +122,7 @@ export function ItemsInspector({ l }: { l: ItemsLayer }) {
         <div className="field"><div className="lbl fx"><span>Flames <span className="dim">and horns</span></span><Toggle label="Flames" on={l.flames} onClick={() => set({ flames: !l.flames }, true)} /></div></div>
         <Slider label="Opacity" value={Math.round(l.opacity * 100)} min={0} max={100} unit="%" onChange={v => set({ opacity: v / 100 })} />
       </div> },
-      { id: 'motion', label: 'Motion', dot: moving(l), render: () => <AnimationSection l={l} /> },
+      { id: 'show', label: 'Show', render: () => <ShowSection l={l} /> },
       { id: 'layout', label: 'Layout', render: () => <PositionSection l={l}>
         <div className="field grid2">
           <div><div className="lbl">Width</div><NumIn k="W" label="Width" min={20} value={l.w} onChange={v => v != null && v >= 20 && setW(Math.round(v))} /></div>

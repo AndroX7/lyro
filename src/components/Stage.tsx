@@ -6,6 +6,7 @@ import { clickUnit, stepIn } from '../lib/groups'
 import { itemsSlotAt } from '../lib/itemsDraw'
 import { pickItemsSlot } from '../lib/items'
 import { adBreakOf, adsAnimating, hiddenByAds } from '../lib/ads'
+import { onPopWake, popAnimating } from '../lib/itemsPop'
 import { setAdBreak } from '../lib/gameSet'
 import { adsOf, switchAd } from '../lib/adContent'
 import type { BracketLayer, FrameLayer, ImageLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
@@ -282,19 +283,24 @@ function AdsToggle() {
   </>
 }
 
-/** An ad break switching on / off slides: redraw every frame until it settles. */
+/**
+ * An ad break switching on / off, or a Player's Item flying in / out: redraw every frame until it
+ * settles (and again when an item's stay is up and it starts leaving).
+ */
 function useAdsAnim(redraw: () => void) {
   const ads = useStore(s => s.doc.ads)
+  const cues = useStore(s => s.doc.layers.map(l => (l.kind === 'items' ? `${l.id}:${l.pop.cue}:${l.pop.hideCue}` : '')).join())
   useEffect(() => {
     let raf = 0, frames = 0
     const loop = () => {
       redraw()
-      // the first frames register the change; then run while it still moves
-      if (frames++ < 2 || adsAnimating()) raf = requestAnimationFrame(loop)
+      // the first frames register the change; then run while anything still moves
+      raf = frames++ < 2 || adsAnimating() || popAnimating() ? requestAnimationFrame(loop) : 0
     }
     raf = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(raf)
-  }, [ads, redraw])
+    const off = onPopWake(() => { if (!raf) { frames = 0; raf = requestAnimationFrame(loop) } })
+    return () => { cancelAnimationFrame(raf); off() }
+  }, [ads, cues, redraw])
 }
 
 /** A bracket result changing animates (the winner travels to the next match): redraw until it settles. */

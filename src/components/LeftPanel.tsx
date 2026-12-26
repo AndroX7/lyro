@@ -6,7 +6,7 @@ import { FORM_LABELS } from '../lib/shapeDraw'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { selectedGroup, useStore } from '../store'
 import type { FrameLayer, ImageLayer, ItemsLayer, Layer, TextLayer } from '../types'
-import { ItemsRow } from './ItemsInspector'
+import { ItemsRow, ShowButtons } from './ItemsInspector'
 import { Icon } from './icons'
 import { markTargets, toggleMarked, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
@@ -188,7 +188,10 @@ function ItemsCard({ l, selected }: { l: ItemsLayer; selected: boolean }) {
         <span className="rmeta">{l.visible ? `${l.slots} players` : 'Hidden'}</span>
         <EyeButton ids={[l.id]} visible={l.visible} />
       </div>
-      <div onClick={e => e.stopPropagation()}>{Array.from({ length: l.slots }, (_, i) => <ItemsRow key={i} l={l} i={i} />)}</div>
+      <div onClick={e => e.stopPropagation()}>
+        <ShowButtons l={l} />
+        {Array.from({ length: l.slots }, (_, i) => <ItemsRow key={i} l={l} i={i} />)}
+      </div>
     </div>
   )
 }

@@ -119,6 +119,7 @@ export const ITEMS_DEFAULTS: Omit<ItemsLayer, 'id' | 'name' | 'dot'> = {
   kind: 'items', x: null, y: null, w: 1760, h: 264, layout: 'bar', lockAspect: false, visible: true, locked: false, group: null, anim: null,
   slots: 4, pics: ['', '', '', ''], gear: ['', '', '', ''], tags: ['PLAYER 1', 'PLAYER 2', 'PLAYER 3', 'PLAYER 4'],
   panelC: '#0d2a6b', edgeC: '#2fd4ff', accentC: '#a24cff', barC: '#8fd0ff', inkC: '#0a1f4d', font: 'Montserrat', flames: true, opacity: 1,
+  pop: { from: 'bottom', speed: 0.6, hold: 6, cue: 0, hideCue: 0 },
 }
 export const MAX_ITEM_SLOTS = 6
 
@@ -314,6 +315,17 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       panelC: color(r.panelC, d.panelC), edgeC: color(r.edgeC, d.edgeC), accentC: color(r.accentC, d.accentC),
       barC: color(r.barC, d.barC), inkC: color(r.inkC, d.inkC), font: str(r.font, d.font).slice(0, 80),
       flames: bool(r.flames, d.flames), opacity: num(r.opacity, d.opacity, 0, 1),
+      pop: (() => {
+        const p = (r.pop && typeof r.pop === 'object' ? r.pop : {}) as Record<string, unknown>
+        const dp = d.pop
+        return {
+          from: oneOf<ItemsLayer['pop']['from']>(p.from, ['top', 'bottom', 'left', 'right'], dp.from),
+          speed: num(p.speed, dp.speed, 0.15, 3), hold: num(p.hold, dp.hold, 0, 600),
+          cue: Math.round(num(p.cue, 0, 0, 1e9)), hideCue: Math.round(num(p.hideCue, 0, 0, 1e9)),
+        }
+      })(),
+      // it shows with its own fly in / out (Show), not an entrance animation
+      anim: null,
     }
   }
   if (r.kind === 'shape') {

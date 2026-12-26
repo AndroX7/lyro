@@ -16,6 +16,7 @@ import { loadAsset, movingAssets } from './media'
 import { hasEndlessLoops, hasSmoothMotion } from './loops'
 import { marksAnimating } from './marks'
 import { adsAnimating } from './ads'
+import { onPopWake, popAnimating } from './itemsPop'
 import { setElimFxMuted } from './elimFx'
 import { ensureFonts, registerCustomFont } from './fonts'
 import { drawScene } from './render'
@@ -318,7 +319,7 @@ export function createPlayer(opts: PlayerOptions) {
     for (const [g, at] of rt.groupStart) groupT[g] = (now - at) / 1000
     drawScene(ctx, doc, src, rt.assets, { t, groupT })
     const groupMoving = Object.entries(groupT).some(([g, gt]) => groupAnimatingAt(doc, g, gt))
-    const busy = (bg && bg.kind !== 'image') || groupMoving || t < 0 || chatAnimating(doc, now) || bracketsAnimating() || tablesAnimating() || hasSmoothMotion(doc) || animatingAt(doc, t) || movingAssets(doc, rt.assets).length > 0 || marksAnimating() || adsAnimating()
+    const busy = (bg && bg.kind !== 'image') || groupMoving || t < 0 || chatAnimating(doc, now) || bracketsAnimating() || tablesAnimating() || hasSmoothMotion(doc) || animatingAt(doc, t) || movingAssets(doc, rt.assets).length > 0 || marksAnimating() || adsAnimating() || popAnimating()
     return { busy: !!busy, fxOnly: !busy && hasEndlessLoops(doc) }
   }
 
@@ -450,6 +451,8 @@ export function createPlayer(opts: PlayerOptions) {
 
   // a new comment redraws the slide on air
   const offChat = onChat(() => kick())
+  // a Player's Item's stay is up: it starts leaving
+  const offPop = onPopWake(() => kick())
   let privateOk = false
   const channels: RealtimeChannel[] = [
     sb.channel(liveChannel(id))
@@ -487,7 +490,7 @@ export function createPlayer(opts: PlayerOptions) {
     },
     destroy() {
       destroyed = true
-      offChat()
+      offChat(); offPop()
       syncChatFeeds([])
       clearInterval(poll)
       cancelAnimationFrame(raf)

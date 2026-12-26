@@ -25,7 +25,7 @@ export function addItemsCard() {
   const w = Math.round(Math.min(W * 0.92, H * 1.65)), h = itemsHeightFor('bar', w)
   const l = newItemsLayer({ w, h, y: Math.round(H - h - H * 0.03) }, s.doc.layers.length)
   s.insertLayers([l], {})
-  toast("Player's Item added. Double-click a slot to pick its picture; type the names in the inspector or the Replace tab.")
+  toast("Player's Item added (faint: it is off screen until you press Show). Double-click a slot to pick its picture; Show is in its inspector and the Replace tab.")
 }
 
 /** Pick a picture for a player's slot ('pic') or their item's ('gear'). */
@@ -79,3 +79,27 @@ export const ITEMS_PRESETS: { name: string; patch: Partial<ItemsLayer> }[] = [
 ]
 
 export const itemSlotsMax = MAX_ITEM_SLOTS
+
+/** Show it: it flies in from its side, stays its time (or until Hide), then sinks back. Live in OBS too. */
+export function showItems(id: string) {
+  const l = current(id)
+  if (!l) return
+  useStore.getState().setLayer(id, { pop: { ...l.pop, cue: l.pop.cue + 1 } })
+  useStore.getState().commit()
+}
+
+/** Hide it now: it sinks back out the way it came. */
+export function hideItems(id: string) {
+  const l = current(id)
+  if (!l) return
+  useStore.getState().setLayer(id, { pop: { ...l.pop, hideCue: l.pop.hideCue + 1 } })
+  useStore.getState().commit()
+}
+
+/** Where it flies in from, how fast, how long it stays (no commit while a slider moves). */
+export function setItemsPop(id: string, patch: Partial<ItemsLayer['pop']>, commit = false) {
+  const l = current(id)
+  if (!l) return
+  useStore.getState().setLayer(id, { pop: { ...l.pop, ...patch } })
+  if (commit) useStore.getState().commit()
+}
