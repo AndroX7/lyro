@@ -111,10 +111,13 @@ export function setSlotAdj(id: string, part: 'pic' | 'gear', i: number, patch: P
   const key = part === 'pic' ? 'picAdj' : 'gearAdj'
   const list = Array.from({ length: MAX_ITEM_SLOTS }, (_, j) => l[key]?.[j] ?? { z: 1, x: 0, y: 0 })
   const a = { ...list[i], ...patch }
-  list[i] = { z: Math.min(5, Math.max(0.2, a.z)), x: Math.min(1, Math.max(-1, a.x)), y: Math.min(1, Math.max(-1, a.y)) }
+  const size = (v: number | undefined) => Math.min(6, Math.max(0.1, v ?? a.z))
+  // out of the card it may go further (half a slot past any edge)
+  const lim = a.out ? 2 : 1
+  list[i] = { z: Math.min(6, Math.max(0.1, a.z)), x: Math.min(lim, Math.max(-lim, a.x)), y: Math.min(lim, Math.max(-lim, a.y)), w: size(a.w), h: size(a.h), ...(a.out ? { out: true } : {}) }
   useStore.getState().setLayer(id, { [key]: list })
   if (commit) useStore.getState().commit()
 }
 
 /** Back to fitting its slot. */
-export const resetSlotAdj = (id: string, part: 'pic' | 'gear', i: number) => setSlotAdj(id, part, i, { z: 1, x: 0, y: 0 }, true)
+export const resetSlotAdj = (id: string, part: 'pic' | 'gear', i: number) => setSlotAdj(id, part, i, { z: 1, x: 0, y: 0, w: 1, h: 1, out: false }, true)

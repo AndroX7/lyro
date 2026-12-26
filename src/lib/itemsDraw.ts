@@ -149,11 +149,14 @@ const NO_ADJ: SlotAdj = { z: 1, x: 0, y: 0 }
 /** a slot's zoom / offset */
 export const adjAt = (l: ItemsLayer, part: 'pic' | 'gear', i: number): SlotAdj => (part === 'pic' ? l.picAdj : l.gearAdj)?.[i] ?? NO_ADJ
 
-/** where a picture goes in its slot: fitted (`cover`: filling it, else inside it), then zoomed and moved */
+/**
+ * Where a picture goes in its slot: fitted (`cover`: filling it, else inside it; out of the card it is
+ * always whole), then sized (width and height apart) and moved.
+ */
 function placed(r: Rect, iw: number, ih: number, cover: boolean, a: SlotAdj, inset = 0) {
   const bw = r.w - inset * 2, bh = r.h - inset * 2
-  const k = (cover ? Math.max(bw / iw, bh / ih) : Math.min(bw / iw, bh / ih)) * a.z
-  const w = iw * k, h = ih * k
+  const k = cover && !a.out ? Math.max(bw / iw, bh / ih) : Math.min(bw / iw, bh / ih)
+  const w = iw * k * (a.w ?? a.z), h = ih * k * (a.h ?? a.z)
   return { x: r.x + (r.w - w) / 2 + a.x * r.w, y: r.y + (r.h - h) / 2 + a.y * r.h, w, h }
 }
 
@@ -169,10 +172,10 @@ function picPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: numbe
   ctx.fillStyle = g
   ctx.fill()
   ctx.clip()
-  if (pic?.naturalWidth) {
+  if (pic?.naturalWidth && !a.out) {
     const d = placed(r, pic.naturalWidth, pic.naturalHeight, true, a)
     ctx.drawImage(pic, d.x, d.y, d.w, d.h)
-  } else {
+  } else if (!pic?.naturalWidth) {
     // the empty slot's glass: a soft diagonal band
     ctx.beginPath()
     ctx.moveTo(r.x + r.w * 0.15, r.y + r.h)
@@ -245,7 +248,7 @@ function gearPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: numb
     ctx.closePath()
     ctx.fill()
   }
-  if (pic?.naturalWidth) {
+  if (pic?.naturalWidth && !a.out) {
     const d = placed(r, pic.naturalWidth, pic.naturalHeight, false, a, Math.min(r.w, r.h) * 0.12)
     ctx.save()
     chamfer(ctx, r, c)
@@ -358,8 +361,22 @@ export function drawItemsLayer(ctx: CanvasRenderingContext2D, l: ItemsLayer, W: 
     if (cache.size >= 100) cache.delete(cache.keys().next().value!)
     cache.set(l.id, e)
   }
+  const X = layerX(l, W), Y = layerY(l, H)
   ctx.save()
   ctx.globalAlpha *= l.opacity
-  ctx.drawImage(e.canvas, layerX(l, W), layerY(l, H), l.w, l.h)
+  ctx.drawImage(e.canvas, X, Y, l.w, l.h)
+  // pictures standing out of the card: over it, not cut to their slot (one drawImage each)
+  if (l.picAdj?.some(a => a.out) || l.gearAdj?.some(a => a.out)) {
+    const lay = itemsLayout(l)
+    ctx.imageSmoothingQuality = 'high'
+    for (const [part, rects, imgs] of [['pic', lay.pics, p.pics], ['gear', lay.gear, p.gear]] as const) {
+      rects.forEach((r, i) => {
+        const a = adjAt(l, part, i), img = imgs[i]
+        if (!a.out || !img?.naturalWidth) return
+        const d = placed(r, img.naturalWidth, img.naturalHeight, part === 'pic', a, part === 'gear' ? Math.min(r.w, r.h) * 0.12 : 0)
+        ctx.drawImage(img, X + d.x, Y + d.y, d.w, d.h)
+      })
+    }
+  }
   ctx.restore()
 }

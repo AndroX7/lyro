@@ -636,8 +636,12 @@ export interface ItemsLayer extends LayerBase {
   pop: ItemsPop
 }
 
-/** A picture's zoom (1 = as it fits: players cover their slot, items fit inside) and offset, as shares of the slot (-1..1). */
-export interface SlotAdj { z: number; x: number; y: number }
+/**
+ * How a picture sits in its slot: its offset, as shares of the slot (-1..1), and its size (1 = as it fits:
+ * players cover their slot, items fit inside): `w` and `h` apart, or `z` for both (older cards).
+ * `out`: not cut to the slot but drawn over the card, so it can stand out of it (an avatar popping out).
+ */
+export interface SlotAdj { z: number; x: number; y: number; w?: number; h?: number; out?: boolean }
 
 /** How a Player's Item shows: where it flies in from (and leaves to), how fast, how long it stays. */
 export interface ItemsPop {

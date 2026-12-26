@@ -129,9 +129,10 @@ function adjOf(key: 'picAdj' | 'gearAdj', v: unknown) {
   const n = (x: unknown, d: number, a: number, b: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(b, Math.max(a, x)) : d)
   const list = Array.from({ length: MAX_ITEM_SLOTS }, (_, i) => {
     const o = (v[i] && typeof v[i] === 'object' ? v[i] : {}) as Record<string, unknown>
-    return { z: n(o.z, 1, 0.2, 5), x: n(o.x, 0, -1, 1), y: n(o.y, 0, -1, 1) }
+    const z = n(o.z, 1, 0.1, 6)
+    return { z, x: n(o.x, 0, -2, 2), y: n(o.y, 0, -2, 2), w: n(o.w, z, 0.1, 6), h: n(o.h, z, 0.1, 6), ...(o.out === true ? { out: true } : {}) }
   })
-  return list.some(a => a.z !== 1 || a.x || a.y) ? { [key]: list } : {}
+  return list.some(a => a.w !== 1 || a.h !== 1 || a.x || a.y || a.out) ? { [key]: list } : {}
 }
 
 export function newItemsLayer(patch: Partial<ItemsLayer>, index: number): ItemsLayer {

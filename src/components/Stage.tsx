@@ -285,7 +285,9 @@ function useItemsEdit(boardRef: React.RefObject<HTMLDivElement | null>) {
       e.preventDefault()
       const l = useStore.getState().doc.layers.find(x => x.id === ed.id)
       if (l?.kind !== 'items') return
-      setSlotAdj(ed.id, ed.part, ed.i, { z: adjAt(l, ed.part, ed.i).z * Math.exp(-e.deltaY * 0.0015) })
+      // both width and height, keeping its proportions
+      const a = adjAt(l, ed.part, ed.i), f = Math.exp(-e.deltaY * 0.0015)
+      setSlotAdj(ed.id, ed.part, ed.i, { w: (a.w ?? a.z) * f, h: (a.h ?? a.z) * f })
       clearTimeout(t)
       t = window.setTimeout(() => useStore.getState().commit(), 300)
     }

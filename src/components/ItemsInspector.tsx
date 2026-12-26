@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useStore } from '../store'
 import type { ItemsLayer, SlotAdj } from '../types'
 import { adjAt } from '../lib/itemsDraw'
@@ -75,25 +76,40 @@ function ShowSection({ l }: { l: ItemsLayer }) {
   )
 }
 
-/** The picture being sized: zoom and position in its slot (it stays cut to the slot, part of the card). */
+/**
+ * The picture being sized: width and height (apart, or keeping its proportions), position, and whether
+ * it stays cut to its slot or stands out over the card (an avatar popping out of it).
+ */
 function SlotAdjust({ l }: { l: ItemsLayer }) {
   const ed = useStore(s => (s.itemsEdit?.id === l.id ? s.itemsEdit : null))
+  const [keep, setKeep] = useState(true)
   if (!ed) return null
   const a = adjAt(l, ed.part, ed.i)
+  const w = a.w ?? a.z, h = a.h ?? a.z
   const set = (p: Partial<SlotAdj>) => setSlotAdj(l.id, ed.part, ed.i, p)
   const commit = () => useStore.getState().commit()
-  const row = (label: string, v: number, min: number, max: number, on: (v: number) => void) => (
+  const lim = a.out ? 200 : 100
+  const row = (label: string, v: number, min: number, max: number, on: (v: number) => void, hint?: string) => (
     <div className="field">
-      <div className="lbl fx"><span>{label}</span><span className="mono dim">{Math.round(v)}%</span></div>
-      <div className="range-row"><input type="range" min={min} max={max} value={Math.round(v)} aria-label={label} onChange={e => on(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} /></div>
+      <div className="lbl fx"><span title={hint}>{label}</span><span className="mono dim">{Math.round(v)}%</span></div>
+      <div className="range-row"><input type="range" min={min} max={max} value={Math.round(v)} aria-label={label} title={hint} onChange={e => on(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} /></div>
     </div>
   )
   return (
     <div className="slot-adjust">
       <div className="lbl">{`Player ${ed.i + 1}'s ${ed.part === 'pic' ? 'picture' : 'item'}`} <span className="dim">size and position</span></div>
-      {row('Zoom', a.z * 100, 20, 500, v => set({ z: v / 100 }))}
-      {row('Left / right', a.x * 100, -100, 100, v => set({ x: v / 100 }))}
-      {row('Up / down', a.y * 100, -100, 100, v => set({ y: v / 100 }))}
+      <div className="field">
+        <div className="lbl fx"><span title="Drawn over the card, not cut to its slot: it can stand out of the card">Outside the card</span>
+          <Toggle label="Outside the card" on={!!a.out} onClick={() => setSlotAdj(l.id, ed.part, ed.i, !a.out && w === 1 && h === 1 && !a.x && !a.y
+            // a picture not sized yet: a bit bigger and up, so it stands out of the card right away
+            ? { out: true, w: 1.6, h: 1.6, y: -0.3 }
+            : { out: !a.out }, true)} /></div>
+      </div>
+      {row('Width', w * 100, 10, 600, v => set(keep ? { w: v / 100, h: (h * v) / 100 / w } : { w: v / 100 }), 'Of the size it fits its slot at')}
+      {row('Height', h * 100, 10, 600, v => set(keep ? { h: v / 100, w: (w * v) / 100 / h } : { h: v / 100 }), 'Of the size it fits its slot at')}
+      <div className="aspect-row"><span>Keep proportions</span><Toggle label="Keep proportions" on={keep} onClick={() => setKeep(!keep)} /></div>
+      {row('Left / right', a.x * 100, -lim, lim, v => set({ x: v / 100 }))}
+      {row('Up / down', a.y * 100, -lim, lim, v => set({ y: v / 100 }), 'Negative moves it up (out of the card: above it)')}
       <div className="mini-btns">
         <button className="btn" onClick={() => resetSlotAdj(l.id, ed.part, ed.i)}>Fit again</button>
         <button className="btn primary" onClick={() => useStore.setState({ itemsEdit: null })}>Done</button>
