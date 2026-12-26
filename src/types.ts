@@ -621,6 +621,23 @@ export interface Doc {
   weather?: Weather | null
   /** a video / GIF effect played when something is marked eliminated (absent / null = none) */
   elimFx?: ElimFx | null
+  /** ad break: the ad panels shown around the shrunk main picture (absent / null = none) */
+  ads?: AdBreak | null
+}
+
+/**
+ * Ad break (a game set's ads): while on, everything but the ad panels shrinks into the top-right
+ * corner and the panels (a column on the left, a band along the bottom) come in; off, it all grows
+ * back to fill the canvas. Drawn as a transform, so the layers themselves never move.
+ */
+export interface AdBreak {
+  /** the group holding the ad panels */
+  group: string
+  on: boolean
+  /** how much of the canvas the shrunk picture keeps, 0.6..0.95 */
+  scale: number
+  /** seconds the resize takes */
+  duration: number
 }
 
 /** How an eliminated effect's background is removed: not at all, a green (or any colour) screen, or black. */

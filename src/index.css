@@ -1093,3 +1093,5 @@ button.gname{justify-content:center}
 /* the selected layer's handles, above every layer: only the handles and the label take the pointer */
 .layer.sel-frame{pointer-events:none;cursor:default}
 .layer.sel-frame .handle,.layer.sel-frame .badge{pointer-events:auto}
+.adfield .btn.wide{margin:8px 0 10px}
+.adfield.on{border-color:var(--accent)}

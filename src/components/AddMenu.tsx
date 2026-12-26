@@ -8,6 +8,7 @@ import { FORM_BOX, FORM_LABELS } from '../lib/shapeDraw'
 import { sourceLabel } from '../lib/chatDraw'
 import { addFrame, openWeatherSettings, pickAndAddImage } from '../lib/actions'
 import { addGenerator, addHookCounter } from '../lib/generator'
+import { addGameSet } from '../lib/gameSet'
 import { openBracketDialog } from '../lib/bracketActions'
 import { openTableDialog } from '../lib/tableActions'
 import { addChatBox } from '../lib/chatActions'
@@ -88,6 +89,7 @@ export function AddMenu() {
             <div className="add-grid">
               <Tile icon={<img className="add-img" src={generatorUrl} alt="" />} title="Generator" note="Icon with a count, 5 → 0" onClick={run(() => void addGenerator())} />
               <Tile icon={<Icon.hook />} title="Hook counter" note="Claw marks I → III" onClick={run(() => void addHookCounter())} />
+              <Tile icon={<Icon.group />} title="Game set" note="Generator, killer, 4 survivors + ads" onClick={run(() => void addGameSet())} />
               <Tile icon={<Icon.bracket />} title="Bracket" note="Single or double elimination" onClick={run(openBracketDialog)} />
               <Tile icon={<Icon.table />} title="Table" note="Donors, leaderboard…" onClick={run(openTableDialog)} />
             </div>
@@ -157,6 +159,7 @@ export function AddPalette() {
         <PTile disabled={off} icon={<Icon.shape />} label="Shape" title="Rectangle, circle, star, arrow, line…" on={fly?.kind === 'shape'} onClick={open('shape', 190)} />
         <PTile disabled={off} icon={<img className="pal-img" src={generatorUrl} alt="" />} label="Generator" title="A generator icon with a linked count (5 → 0)" onClick={run(() => void addGenerator())} />
         <PTile disabled={off} icon={<Icon.hook />} label="Hook" title="Your picture with a hook count shown as claw marks (I → III)" onClick={run(() => void addHookCounter())} />
+        <PTile disabled={off} icon={<Icon.group />} label="Game set" title="A whole match at once: a generator, the killer's name tag, four survivors' hook counters, and ad break panels (Show / Hide ads)" onClick={run(() => void addGameSet())} />
         <PTile disabled={off} icon={<Icon.bracket />} label="Bracket" title="A tournament bracket: single or double elimination" onClick={run(openBracketDialog)} />
         <PTile disabled={off} icon={<Icon.table />} label="Table" title="Donors, top supporters, a leaderboard… with templates" onClick={run(openTableDialog)} />
         <PTile disabled={off} icon={<Icon.chat />} label="Chat" title="Your live comments on the overlay: TikTok, YouTube, Twitch, Kick" on={fly?.kind === 'chat'} onClick={open('chat', 200)} />

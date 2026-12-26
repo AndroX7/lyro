@@ -3,6 +3,7 @@ import { AddMenu } from './AddMenu'
 import { BlankStart } from './BlankStart'
 import { selectedGroup, useStore } from '../store'
 import { clickUnit, stepIn } from '../lib/groups'
+import { adsAnimating, hiddenByAds } from '../lib/ads'
 import type { BracketLayer, FrameLayer, ImageLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
 import { quadOk } from '../lib/screens'
 import { Icon } from './icons'
@@ -256,6 +257,21 @@ function useMediaPlayback(redraw: () => void) {
   }, [media, fx, redraw])
 }
 
+/** An ad break switching on / off slides: redraw every frame until it settles. */
+function useAdsAnim(redraw: () => void) {
+  const ads = useStore(s => s.doc.ads)
+  useEffect(() => {
+    let raf = 0, frames = 0
+    const loop = () => {
+      redraw()
+      // the first frames register the change; then run while it still moves
+      if (frames++ < 2 || adsAnimating()) raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [ads, redraw])
+}
+
 /** A bracket result changing animates (the winner travels to the next match): redraw until it settles. */
 function useBracketAnim(redraw: () => void) {
   // bracket results and table rows: both animate when they change
@@ -376,7 +392,7 @@ function SelectionBox() {
   const doc = useStore(s => s.doc)
   const sel = useStore(s => s.sel)
   const inspectGroup = useStore(s => s.inspectGroup)
-  const picked = doc.layers.filter(l => sel.includes(l.id) && l.visible)
+  const picked = doc.layers.filter(l => sel.includes(l.id) && l.visible && !hiddenByAds(doc, l))
   if (!picked.length) return null
   const b = boundsOf(picked, doc.width, doc.height)
   const g = selectedGroup({ doc, sel: picked.map(l => l.id), inspectGroup })
@@ -519,7 +535,7 @@ export function Stage() {
   const sel = useStore(s => s.sel)
   const multi = sel.length > 1
   // the selected layer's handles and label, over every other layer (a neighbour on top must not cover them)
-  const selFrame = !multi && sel.length === 1 ? doc.layers.find(l => l.id === sel[0] && l.visible) : undefined
+  const selFrame = !multi && sel.length === 1 ? doc.layers.find(l => l.id === sel[0] && l.visible && !hiddenByAds(doc, l)) : undefined
   const tool = useStore(s => s.tool)
   const zoom = useStore(s => s.zoom)
   const checker = useStore(s => s.checker)
@@ -588,6 +604,7 @@ export function Stage() {
   useMarkAnim(redraw)
   useChatPlayback(redraw)
   useBracketAnim(redraw)
+  useAdsAnim(redraw)
   // the 3D effect art loads in the background: draw again once it is there
   useEffect(() => onFxReady(redraw), [redraw])
 
@@ -874,7 +891,8 @@ export function Stage() {
             >
               <canvas ref={canvasRef} className="scene" />
               {doc.layers.map((l, i) => {
-                if (!l.visible) return null
+                // off the stage during / outside an ad break: nothing to click there
+                if (!l.visible || hiddenByAds(doc, l)) return null
                 const isSel = sel.includes(l.id)
                 const single = isSel && !multi
                 const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined

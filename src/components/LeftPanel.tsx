@@ -12,6 +12,8 @@ import { groupHasAnimation } from '../lib/anim'
 import { assetLabel } from '../lib/media'
 import { BG_ASSET, isBaseLayer, isBgLayer } from '../lib/layers'
 import { unitsIn } from '../lib/groups'
+import { adBreakOf } from '../lib/ads'
+import { setAdBreak, setAdSpeed } from '../lib/gameSet'
 import { DEFAULT_COUNT, HOOK_MAX, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, generators, isHook, resetCounter, setPlayerName, stepCounter, toRoman } from '../lib/generator'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
@@ -159,15 +161,39 @@ function ReplaceList() {
   const sel = useStore(s => s.sel)
   const hasBg = useStore(s => !!s.bg)
   const frameList = pictures.map(l => <ImageField key={l.id} l={l} selected={sel.includes(l.id)} />)
+  const ads = <AdBreakCard key="ads" />
   if (!layers.length) {
-    if (pictures.length || gens.length) return <>{genList}{frameList}</>
+    if (pictures.length || gens.length) return <>{ads}{genList}{frameList}</>
     return (
       <div className="empty-note"><b>No text yet</b>
         {all.length ? 'Only image layers so far. Add text to get live fields here.' : hasBg ? <>Press <kbd>T</kbd> and drag a box on the image, or use <b className="inline">+ Add</b> above the canvas.</> : 'Import an overlay image to begin.'}
       </div>
     )
   }
-  return <>{genList}{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} />)}{frameList}</>
+  return <>{ads}{genList}{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} />)}{frameList}</>
+}
+
+/** The ad break's switch, for the operator: Show ads shrinks the picture and slides the panels in. */
+function AdBreakCard() {
+  const ads = useStore(s => adBreakOf(s.doc))
+  if (!ads) return null
+  const secs = ads.duration
+  return (
+    <div className={'rfield adfield' + (ads.on ? ' on' : '')}>
+      <div className="rfield-top">
+        <span className="rname">Ad break</span>
+        <span className="rmeta">{ads.on ? 'Showing' : 'Hidden'}</span>
+      </div>
+      <button className={'btn wide' + (ads.on ? '' : ' primary')} onClick={() => setAdBreak(!ads.on)}
+        title={ads.on ? 'The picture grows back to fill the canvas' : 'The picture shrinks to the top-right and the ad panels slide in'}>
+        {ads.on ? 'Hide ads' : 'Show ads'}
+      </button>
+      <div className="lbl fx"><span title="How long the picture takes to shrink or grow">Speed</span><span className="mono dim">{secs.toFixed(1)} s</span></div>
+      <div className="range-row"><input type="range" min={0.2} max={3} step={0.1} value={secs} aria-label="Ad break speed"
+        onChange={e => setAdSpeed(Number(e.target.value))} onPointerUp={() => useStore.getState().commit()} onKeyUp={() => useStore.getState().commit()} /></div>
+      <p className="help sub">{ads.on ? 'Editing the ad panels now. Hide ads to edit the scoreboard.' : 'The ad panels show while the break is on: Show ads to edit them.'}</p>
+    </div>
+  )
 }
 
 function LayerKind({ l }: { l: Layer }) {

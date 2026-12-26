@@ -319,6 +319,19 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
+    id: 'game-set', title: 'Game set & ad break', group: 'Effects', keywords: 'game set match generator killer name tag survivor hook counters ads ad break commercial sponsor show hide panels shrink resize why this pick combo counter pick hero',
+    summary: 'A whole match in one click, plus ad break panels: Show ads shrinks the picture into the corner and slides the panels in.',
+    body: () => <>
+      <p><b>Game set</b> (<b>+ Add</b> → Widgets) adds a group with everything a match needs, each part a group of its own: a <b>generator</b>, the <b>killer</b>'s name tag (picture + name) and four <b>survivors</b>' hook counters, all in <b>Scoreboard</b>, and the <b>Ads</b> panels. Like any hook counter, every picture, number and name moves on its own: double-click to go into a group, then drag.</p>
+      <ul className="ticks">
+        <li><b>Show ads</b> (Replace tab, Ad break card): the picture and everything on it shrink smoothly into the top-right corner, a gold frame around it, while the panels slide in: a column on the left (hero art, name and role, "Why this pick?", three titled reasons) and a band along the bottom (combo: two heroes and why they work together; counter pick: a hero, why, and a mascot picture).</li>
+        <li><b>Hide ads</b>: it all grows back to fill the canvas, just as smoothly. Speed sets how long it takes. OBS plays it live.</li>
+        <li>Drop pictures on the round and square frames; type the texts in the Replace tab. During the break you edit the panels on the canvas; outside it, the scoreboard.</li>
+        <li>It is a transform when drawn: no layer moves, so text never shifts, dragging stays light and the break costs next to nothing to draw.</li>
+      </ul>
+    </>,
+  },
+  {
     id: 'bracket', title: 'Tournament bracket', group: 'Effects', keywords: 'bracket tournament single double elimination upper lower grand final reset seed bye challonge esports cup playoff knockout 3rd place logo team date time schedule best of bo5 vertical horizontal design gradient loop replay stretch wider taller',
     summary: 'A live tournament bracket: single or double elimination, any number of players, results set with a click.',
     body: () => <>

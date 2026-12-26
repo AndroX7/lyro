@@ -15,6 +15,7 @@ import { createFrameReader, disposeBackground, loadBackground, type Background, 
 import { loadAsset, movingAssets } from './media'
 import { hasEndlessLoops, hasSmoothMotion } from './loops'
 import { marksAnimating } from './marks'
+import { adsAnimating } from './ads'
 import { setElimFxMuted } from './elimFx'
 import { ensureFonts, registerCustomFont } from './fonts'
 import { drawScene } from './render'
@@ -317,7 +318,7 @@ export function createPlayer(opts: PlayerOptions) {
     for (const [g, at] of rt.groupStart) groupT[g] = (now - at) / 1000
     drawScene(ctx, doc, src, rt.assets, { t, groupT })
     const groupMoving = Object.entries(groupT).some(([g, gt]) => groupAnimatingAt(doc, g, gt))
-    const busy = (bg && bg.kind !== 'image') || groupMoving || t < 0 || chatAnimating(doc, now) || bracketsAnimating() || tablesAnimating() || hasSmoothMotion(doc) || animatingAt(doc, t) || movingAssets(doc, rt.assets).length > 0 || marksAnimating()
+    const busy = (bg && bg.kind !== 'image') || groupMoving || t < 0 || chatAnimating(doc, now) || bracketsAnimating() || tablesAnimating() || hasSmoothMotion(doc) || animatingAt(doc, t) || movingAssets(doc, rt.assets).length > 0 || marksAnimating() || adsAnimating()
     return { busy: !!busy, fxOnly: !busy && hasEndlessLoops(doc) }
   }
 

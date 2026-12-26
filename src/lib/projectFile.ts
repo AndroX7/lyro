@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
-import type { CustomFont, Doc, LiveOutput, SlideRole, TransitionPreset } from '../types'
+import { AD_DEFAULTS, AD_SCALE } from './ads'
+import type { AdBreak, CustomFont, Doc, LiveOutput, SlideRole, TransitionPreset } from '../types'
 import { normalizeWeather } from './weather'
 import { docAssetIds, layerFonts, normalizeElimFx, normalizeGroupFx, normalizeKey, normalizeLayer, tidyGroups } from './layers'
 import { DEFAULT_TRANSITION, normalizePresets, tfileType } from './transitions'
@@ -159,6 +160,15 @@ export async function packProject(deck: StoredDeck, fonts: CustomFont[], assets:
   return new Blob([zipSync(files) as Uint8Array<ArrayBuffer>], { type: 'application/zip' })
 }
 
+/** an ad break: its group, on / off, how much the picture shrinks and how fast */
+function normalizeAds(raw: unknown): AdBreak | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.group !== 'string' || !r.group) return null
+  const num = (v: unknown, d: number, a: number, b: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d)
+  return { group: r.group, on: r.on === true, scale: num(r.scale, AD_DEFAULTS.scale, AD_SCALE.min, AD_SCALE.max), duration: num(r.duration, AD_DEFAULTS.duration, 0.1, 5) }
+}
+
 export function normalizeDoc(raw: unknown): Doc {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const side = (v: unknown) => (typeof v === 'number' && v >= 1 && v <= MAX_SIDE ? Math.round(v) : 1920)
@@ -188,6 +198,7 @@ export function normalizeDoc(raw: unknown): Doc {
     // older projects' snow becomes winter weather
     weather: normalizeWeather(r.weather, r.snow),
     elimFx: normalizeElimFx(r.elimFx),
+    ads: normalizeAds(r.ads),
   })
 }
 

@@ -86,7 +86,7 @@ export function selectedGenerator(doc: Doc, sel: string[]): string | null {
 
 /* ---------- adding ---------- */
 
-async function ensureGeneratorAsset() {
+export async function ensureGeneratorAsset() {
   const s = useStore.getState()
   if (s.assets[GENERATOR_ASSET]) return
   const blob = await (await fetch(generatorUrl)).blob()
@@ -105,27 +105,36 @@ function slot(n: number) {
   }
 }
 
-function placePair(icon: Parameters<typeof newFrameLayer>[0], text: Parameters<typeof newTextLayer>[0], n: number, name?: string) {
-  const s = useStore.getState()
-  const { side, x, y } = slot(n)
+/**
+ * A counter's layers (top first: its name, its number, its picture), placed at `x, y` with the picture
+ * `side` px: the number to the right of the picture, the name (hook counters) under it, all linked.
+ */
+export function counterLayers(icon: Parameters<typeof newFrameLayer>[0], text: Parameters<typeof newTextLayer>[0], at: { side: number; x: number; y: number }, index: number, name?: string): Layer[] {
+  const { side, x, y } = at
   const size = Math.round(side * 0.82)
   const link = uid('K')
-  const iconL = newFrameLayer({ shape: 'circle', w: side, h: side, x, y, link, border: true, borderW: Math.max(2, Math.round(side * 0.05)), ...icon }, s.doc.layers.length)
+  const iconL = newFrameLayer({ shape: 'circle', w: side, h: side, x, y, link, border: true, borderW: Math.max(2, Math.round(side * 0.05)), ...icon }, index)
   const textL = newTextLayer({
     link, font: 'Bebas Neue', size, w: Math.round(side * 1.1), align: 'left',
-    x: x + side + Math.round(side * 0.18), y: y + Math.round((side - size * 1.1) / 2),
+    x: x + (iconL.w ?? side) + Math.round(side * 0.18), y: y + Math.round(((iconL.h ?? side) - size * 1.1) / 2),
     stroke: true, strokeC: '#000000', strokeW: Math.max(2, Math.round(size * 0.05)), ...text,
-  }, s.doc.layers.length + 1)
+  }, index + 1)
   // a player name under the picture (hook counters): linked like the rest, but counting leaves it alone
   const nameSize = Math.round(side * 0.3)
   const nameL = name == null ? null : newTextLayer({
     link, name: `${icon.name ?? 'Player'} name`, text: name, font: 'Bebas Neue', size: nameSize, align: 'left',
     w: Math.round(side * 2.4), x, y: y + (iconL.h ?? side) + Math.round(side * 0.1),
     stroke: true, strokeC: '#000000', strokeW: Math.max(2, Math.round(nameSize * 0.08)),
-  }, s.doc.layers.length + 2)
-  s.insertLayers(nameL ? [nameL, textL, iconL] : [textL, iconL], {})
+  }, index + 2)
+  return nameL ? [nameL, textL, iconL] : [textL, iconL]
+}
+
+function placePair(icon: Parameters<typeof newFrameLayer>[0], text: Parameters<typeof newTextLayer>[0], n: number, name?: string) {
+  const s = useStore.getState()
+  const layers = counterLayers(icon, text, slot(n), s.doc.layers.length, name)
+  s.insertLayers(layers, {})
   // select just the icon: dragging it then moves only the icon (the number stays where it is)
-  useStore.getState().select(iconL.id)
+  useStore.getState().select(layers[layers.length - 1].id)
 }
 
 /** Add a generator: the round icon and its count (5), side by side. */

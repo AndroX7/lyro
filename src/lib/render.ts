@@ -19,6 +19,7 @@ import { drawTableLayer } from './tableDraw'
 import { drawShapeLayer, traceForm } from './shapeDraw'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 import { BG_ASSET, isBaseLayer, isBgLayer } from './layers'
+import { adFrame } from './ads'
 import { anchorX, canvasAlign, lineStart, spreadWords, spreads } from './textAlign'
 
 /**
@@ -598,8 +599,15 @@ export function drawScene(
   }
   // the overlay: drawn here at the bottom, unless it was turned into a layer (then it is drawn as that layer)
   const base = baseIndex(doc)
-  if (bg && base < 0 && doc.bgKey?.screens) drawScreens(ctx as CanvasRenderingContext2D, doc.bgKey, 0, 0, W, H, assets, opts.frames)
-  if (bg && base < 0) ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey) : bg, 0, 0, W, H)
+  // ad break: everything but the ad panels shrinks into the top-right corner (a transform, nothing moves)
+  const ads = adFrame(doc, !!opts.instantMarks)
+  const squeeze = ads && ads.k < 1 ? (c: Ctx) => { c.translate(ads.x, ads.y); c.scale(ads.k, ads.k) } : null
+  if (bg && base < 0) {
+    if (squeeze) { ctx.save(); squeeze(ctx) }
+    if (doc.bgKey?.screens) drawScreens(ctx as CanvasRenderingContext2D, doc.bgKey, 0, 0, W, H, assets, opts.frames)
+    ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey) : bg, 0, 0, W, H)
+    if (squeeze) ctx.restore()
+  }
   const groups = groupFrames(doc, opts.t, opts.groupT)
   const clock = opts.clock ?? performance.now() / 1000
   // snow falls either just over the background, or over everything (after the layers, below)
@@ -615,6 +623,10 @@ export function drawScene(
     if (backDue && i < base) drawBack()
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue
+    // ad panels show only during the break; the rest shrinks while it is on
+    const panel = !!ads && ads.isPanel(l)
+    if (panel && ads!.p <= 0) continue
+    const place = panel ? (c: Ctx) => ads!.placePanel(c, l) : squeeze
     // a group's block animation wraps its elements' own animations (an outer group's wraps an inner one's);
     // looping groups have their own clock
     const gf = layerFrames(doc, groups, l, opts.t)
@@ -631,6 +643,8 @@ export function drawScene(
     // the bitmap is used only where it gives the very same pixels: whole-pixel position, no scaling, all characters shown
     const sprite = !marq && !fx && !claws && l.kind === 'text' && needsSprite(l) && Number.isInteger(X) && Number.isInteger(Y)
       && (a?.chars ?? 1) >= 1 && gstates.every(f => (f.state!.scale ?? 1) === 1) && (a?.scale ?? 1) === 1
+      // shrunk for an ad break: drawn as text, so it stays sharp (a scaled bitmap would blur)
+      && !(squeeze && !panel)
       ? textSprite(l, X, Y, W, H) : null
     const rot = rotationOf(l)
     const paint = (c: Ctx) => {
@@ -668,7 +682,8 @@ export function drawScene(
     }
     // eliminated: greyed out and nearly black (animating in / out when the mark changes)
     const mp = markProgress('d:' + l.id, !!l.dead, !!opts.instantMarks)
-    if (mp <= 0) { paint(ctx); continue }
+    if (place) { ctx.save(); place(ctx) }
+    if (mp <= 0) { paint(ctx); if (place) ctx.restore(); continue }
     const pad = l.kind === 'text' ? l.size * 0.8 + (l.glow ? l.glowB * 2 : 0) + (l.stroke ? l.strokeW * 2 : 0) : 8 + (l.kind === 'frame' && l.border ? l.borderW : 0) + (hasLook(l) ? lookPad(l) : 0)
     // an entrance animation can move the layer anywhere: then darken the whole canvas area it may cover
     // (turned: the box it sweeps through)
@@ -679,14 +694,18 @@ export function drawScene(
     const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
     const still = !a && !gstates.length && !fx && !marq && !claws && !asset?.media && !(own && (!bg || bgMoves(bg))) && !hasImageFx(l) && !(gens && l.link && gens.has(l.link)) && !(l.kind === 'bracket' && (l.loop || bracketNameFx(l) > 0))
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${own && bg ? bgVer(bg) : asset?.url ?? ''}|${!!opts.placeholders}`)
+    if (place) ctx.restore()
   }
   if (backDue) drawBack()
   if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'front', !!opts.instantMarks)
   // skulls on eliminated layers / groups: in front of everything (skipped outright when nothing is marked)
   if (docHasMarks(doc) || marksAnimating()) {
+    // marks are on the main picture: they shrink with it
+    if (squeeze) { ctx.save(); squeeze(ctx) }
     const spots = skullSpots(doc).map(s => ({ ...s, p: markProgress(s.key, s.on, !!opts.instantMarks), at: markStart(s.key), clip: spotClip(doc, s.key) }))
     // the imported eliminated effect (frost, fire, glitch…) under the skulls
     if (doc.elimFx) drawElimFx(ctx as CanvasRenderingContext2D, doc, assets, spots, !!opts.instantMarks, opts.frames)
     if (doc.elimFx?.skull !== false) for (const s of spots) if (s.p > 0) drawSkull(ctx, s.box, s.p)
+    if (squeeze) ctx.restore()
   }
 }
