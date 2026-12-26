@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AddMenu } from './AddMenu'
 import { BlankStart } from './BlankStart'
-import { groupMembers, useStore } from '../store'
+import { selectedGroup, useStore } from '../store'
+import { clickUnit, stepIn } from '../lib/groups'
 import type { BracketLayer, FrameLayer, ImageLayer, Layer, ScreenQuad, TableColumn, TableLayer, TextLayer } from '../types'
 import { quadOk } from '../lib/screens'
 import { Icon } from './icons'
 import { drawScene, frameImageRect } from '../lib/render'
 import { ensureFonts } from '../lib/fonts'
 import { boundsOf, isAuto, layerHeight, layerRect, layerX, layerY, rotationOf, snapMove, type Rect } from '../lib/geometry'
-import { scaleLayer } from '../lib/layers'
+import { BG_ASSET, scaleLayer } from '../lib/layers'
 import { animatingAt, groupAnimatingAt, groupPassLength, hasAnimations, timelineLength } from '../lib/anim'
 import { loadSample, openAnyFile, pickAndFillFrame, pickAndImportBackground } from '../lib/actions'
 import { createFrameReader, formatTime, isAnimated, type Background } from '../lib/background'
@@ -374,11 +375,12 @@ function EmptyState() {
 function SelectionBox() {
   const doc = useStore(s => s.doc)
   const sel = useStore(s => s.sel)
+  const inspectGroup = useStore(s => s.inspectGroup)
   const picked = doc.layers.filter(l => sel.includes(l.id) && l.visible)
   if (!picked.length) return null
   const b = boundsOf(picked, doc.width, doc.height)
-  const g = picked[0].group
-  const whole = !!g && picked.length === doc.layers.filter(l => l.group === g).length && picked.every(l => l.group === g)
+  const g = selectedGroup({ doc, sel: picked.map(l => l.id), inspectGroup })
+  const whole = !!g
   return (
     <div className="selbox" style={{ left: b.x, top: b.y, width: b.w, height: b.h, zIndex: doc.layers.length + 1 }}>
       <span className="badge">{whole ? doc.groups[g!] : `${picked.length} layers`}<span className="dim"> · {Math.round(b.w)}×{Math.round(b.h)}</span></span>
@@ -628,11 +630,10 @@ export function Stage() {
       return startDrag(e, { kind: 'pan', id: l.id, sx: p.x, sy: p.y, px: l.panX, py: l.panY, ovx: r.w - l.w, ovy: r.h - l.h, moved: false })
     }
 
-    // A click picks the whole group, unless we are already inside it (a member was double-clicked).
-    // A split bracket's half is always picked on its own: it is moved and sized apart from its other half.
-    const current = s.sel.length === 1 ? s.doc.layers.find(x => x.id === s.sel[0]) : undefined
-    const inside = !!l.group && (current?.group === l.group || (l.kind === 'bracket' && !!l.split))
-    const unit = l.group && !inside ? groupMembers(s.doc, l.group) : [l.id]
+    // A click picks the outer-most group, or a level further in when the selection is already inside it
+    // (nested groups). A split bracket's half is always picked on its own: it is moved and sized apart
+    // from its other half.
+    const unit = l.kind === 'bracket' && l.split ? [l.id] : clickUnit(s.doc, s.sel, l)
     if (e.shiftKey) { toggleSelect(unit); return }
     const ids = unit.every(id => s.sel.includes(id)) ? s.sel : unit
     select(ids)
@@ -772,8 +773,8 @@ export function Stage() {
     const el = document.elementsFromPoint(e.clientX, e.clientY).find((x): x is HTMLElement => x instanceof HTMLElement && !!x.dataset.layer)
     const l = el && doc.layers.find(x => x.id === el.dataset.layer)
     if (!l || tool !== 'select') return
-    // first double-click steps into a group and picks that one layer
-    if (l.group && !(sel.length === 1 && sel[0] === l.id)) { select(l.id); return }
+    // a double-click steps one level into the group (a group inside it, then the one layer)
+    if (l.group && !(sel.length === 1 && sel[0] === l.id)) { select(stepIn(doc, sel, l)); return }
     if (l.kind === 'frame' && l.link) { advanceCounter(l.link); return } // counter icon: generator counts down, hook counter up
     if (l.kind === 'frame') {
       if (!assets[l.assetId]) pickAndFillFrame(l.id)
@@ -877,7 +878,7 @@ export function Stage() {
                 const isSel = sel.includes(l.id)
                 const single = isSel && !multi
                 const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
-                const missing = (l.kind === 'image' || l.kind === 'frame') && !!l.assetId && !asset
+                const missing = (l.kind === 'image' || l.kind === 'frame') && !!l.assetId && !asset && l.assetId !== BG_ASSET
                 const panning = l.kind === 'frame' && l.id === editing && !!asset
                 const ghost = panning && asset ? frameImageRect(l as FrameLayer, 0, 0, asset.img.naturalWidth, asset.img.naturalHeight) : null
                 return (

@@ -1,4 +1,5 @@
 import type { Doc, Layer } from '../types'
+import { chainOf, inGroup, layerChain } from './groups'
 import { boundsOf, layerRect, type Rect } from './geometry'
 import { clawsAnimating } from './fxart'
 import { elimFxBusy } from './elimFx'
@@ -71,18 +72,16 @@ export interface SkullSpot { key: string; on: boolean; box: Rect }
 export function skullSpots(doc: Doc): SkullSpot[] {
   const { width: W, height: H } = doc
   const out: SkullSpot[] = []
-  const wholeGroups = new Set<string>()
-  for (const g of Object.keys(doc.groups)) {
-    const members = doc.layers.filter(l => l.group === g && l.visible)
-    if (!members.length) continue
-    const on = members.every(l => l.dead)
-    if (on) wholeGroups.add(g)
-    if (members.length > 1) out.push({ key: 'g:' + g, on, box: boundsOf(members, W, H) })
-    else if (on) wholeGroups.delete(g) // a one-layer group is just that layer
-  }
+  // a group of several layers, all marked, gets one skull; inside a marked group, only the outer one does
+  const info = Object.keys(doc.groups).map(g => {
+    const members = doc.layers.filter(l => l.visible && inGroup(doc, l, g))
+    return { g, members, on: members.length > 1 && members.every(l => l.dead) }
+  }).filter(x => x.members.length > 1)
+  const wholeGroups = new Set(info.filter(x => x.on).map(x => x.g))
+  for (const { g, members, on } of info) out.push({ key: 'g:' + g, on: on && !chainOf(doc, g).slice(1).some(p => wholeGroups.has(p)), box: boundsOf(members, W, H) })
   for (const l of doc.layers) {
     if (!l.visible) continue
-    out.push({ key: 'l:' + l.id, on: !!l.dead && !(l.group && wholeGroups.has(l.group)), box: layerRect(l, W, H) })
+    out.push({ key: 'l:' + l.id, on: !!l.dead && !layerChain(doc, l).some(g => wholeGroups.has(g)), box: layerRect(l, W, H) })
   }
   return out
 }

@@ -4,12 +4,14 @@ import { SlideBar } from './SlideBar'
 import { setTab, subscribeTabs, tabOf, tabsVersion } from '../lib/inspectorTab'
 import { FORM_LABELS } from '../lib/shapeDraw'
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { useStore } from '../store'
+import { selectedGroup, useStore } from '../store'
 import type { FrameLayer, ImageLayer, Layer, TextLayer } from '../types'
 import { Icon } from './icons'
 import { markTargets, toggleMarked, pickAndFillFrame, replaceLayerImage, replayGroup, toggleVisibility } from '../lib/actions'
 import { groupHasAnimation } from '../lib/anim'
 import { assetLabel } from '../lib/media'
+import { BG_ASSET, isBaseLayer, isBgLayer } from '../lib/layers'
+import { unitsIn } from '../lib/groups'
 import { DEFAULT_COUNT, HOOK_MAX, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, generators, isHook, resetCounter, setPlayerName, stepCounter, toRoman } from '../lib/generator'
 import { deleteTemplate, insertTemplate, loadTemplates, renameTemplate, saveTemplate, useTemplates, type TemplateItem } from '../lib/templates'
 
@@ -151,7 +153,8 @@ function ReplaceList() {
   const gens = useStore(s => generators(s.doc).join()).split(',').filter(Boolean)
   // a generator's icon and number show up once, as its generator card
   const layers = all.filter((l): l is TextLayer => l.kind === 'text' && !l.link)
-  const pictures = all.filter((l): l is FrameLayer | ImageLayer => (l.kind === 'image' || l.kind === 'frame') && !l.link)
+  // the overlay's own layer is changed with the overlay (Replace overlay), not here
+  const pictures = all.filter((l): l is FrameLayer | ImageLayer => (l.kind === 'image' || l.kind === 'frame') && !l.link && l.assetId !== BG_ASSET)
   const genList = gens.map(g => <GeneratorCard key={g} link={g} />)
   const sel = useStore(s => s.sel)
   const hasBg = useStore(s => !!s.bg)
@@ -169,7 +172,9 @@ function ReplaceList() {
 
 function LayerKind({ l }: { l: Layer }) {
   const asset = useStore(s => (l.kind === 'image' || l.kind === 'frame' ? s.assets[l.assetId] : undefined))
+  const bg = useStore(s => (isBgLayer(l) ? s.bg : null))
   const url = asset?.url
+  if (isBgLayer(l)) return <span className="kind" title="Background">{bg?.kind === 'image' ? <img src={bg.url} alt="" /> : <Icon.image />}</span>
   if (l.kind === 'text') return <span className="kind" title="Text"><Icon.text /></span>
   if (l.kind === 'bracket') return <span className="kind" title="Bracket"><Icon.bracket /></span>
   if (l.kind === 'chat') return <span className="kind" title="Live comments"><Icon.chat /></span>
@@ -186,13 +191,16 @@ const pick = (e: React.MouseEvent, ids: string[]) => {
   else select(ids)
 }
 
-const LayerRow = memo(function LayerRow({ l, canUp, canDown, selected }: { l: Layer; canUp: boolean; canDown: boolean; selected: boolean }) {
+/** rows are indented by how many groups they sit in */
+const indent = (depth: number) => (depth ? { paddingLeft: 10 + 20 * depth } : undefined)
+
+const LayerRow = memo(function LayerRow({ l, canUp, canDown, selected, depth }: { l: Layer; canUp: boolean; canDown: boolean; selected: boolean; depth: number }) {
   const { setLayer, commit, moveLayer } = useStore.getState()
   const [renaming, setRenaming] = useState(false)
   const toggle = (k: 'locked') => (e: React.MouseEvent) => { e.stopPropagation(); setLayer(l.id, { [k]: !l[k] }); commit() }
   const move = (d: -1 | 1) => (e: React.MouseEvent) => { e.stopPropagation(); moveLayer(l.id, d) }
   return (
-    <div className={'lrow' + (selected ? ' sel' : '') + (l.visible ? '' : ' hidden') + (l.group ? ' child' : '')} onClick={e => pick(e, [l.id])}>
+    <div className={'lrow' + (selected ? ' sel' : '') + (l.visible ? '' : ' hidden') + (l.group ? ' child' : '')} style={indent(depth)} onClick={e => pick(e, [l.id])}>
       <span className="dot" style={{ background: l.dot }} />
       <LayerKind l={l} />
       <span className="lname" onDoubleClick={() => setRenaming(true)}>
@@ -211,20 +219,23 @@ const LayerRow = memo(function LayerRow({ l, canUp, canDown, selected }: { l: La
   )
 })
 
-function GroupRow({ group, members, first, last, open, onToggle }: { group: string; members: Layer[]; first: boolean; last: boolean; open: boolean; onToggle: () => void }) {
+function GroupRow({ group, members, first, last, open, onToggle, depth }: { group: string; members: Layer[]; first: boolean; last: boolean; open: boolean; onToggle: () => void; depth: number }) {
   const name = useStore(s => s.doc.groups[group] ?? 'Group')
   const animated = useStore(s => groupHasAnimation(s.doc, group))
   const sel = useStore(s => s.sel)
   const { putLayers, commit, moveGroup, renameGroup } = useStore.getState()
   const [renaming, setRenaming] = useState(false)
   const ids = members.map(l => l.id)
-  const selected = ids.every(id => sel.includes(id))
+  // picked as this group, or inside a bigger selection (a group holding only one sub-group has the same
+  // layers as it: then only the one picked shows as picked)
+  const selGroup = useStore(selectedGroup)
+  const selected = ids.every(id => sel.includes(id)) && (sel.length > ids.length || selGroup === group)
   const visible = members.some(l => l.visible)
   const locked = members.every(l => l.locked)
   const setAll = (patch: Partial<Layer>) => (e: React.MouseEvent) => { e.stopPropagation(); putLayers(members.map(l => ({ ...l, ...patch } as Layer))); commit() }
   const move = (d: -1 | 1) => (e: React.MouseEvent) => { e.stopPropagation(); moveGroup(group, d) }
   return (
-    <div className={'lrow grow' + (selected ? ' sel' : '') + (visible ? '' : ' hidden')} onClick={e => { pick(e, ids); if (!(e.shiftKey || e.metaKey || e.ctrlKey)) useStore.setState({ inspectGroup: group }) }}>
+    <div className={'lrow grow' + (selected ? ' sel' : '') + (visible ? '' : ' hidden')} style={indent(depth)} onClick={e => { pick(e, ids); if (!(e.shiftKey || e.metaKey || e.ctrlKey)) useStore.setState({ inspectGroup: group }) }}>
       <button className={'lbtn caret' + (open ? ' open' : '')} onClick={e => { e.stopPropagation(); onToggle() }} aria-label={open ? 'Collapse group' : 'Expand group'} aria-expanded={open}><Icon.chevron /></button>
       <span className="kind" title="Group"><Icon.group /></span>
       <span className="lname" onDoubleClick={() => setRenaming(true)}>
@@ -246,27 +257,46 @@ function GroupRow({ group, members, first, last, open, onToggle }: { group: stri
 
 function LayerList() {
   const layers = useStore(s => s.doc.layers)
+  const groupParent = useStore(s => s.doc.groupParent)
   const sel = useStore(s => s.sel)
   const [closed, setClosed] = useState<Set<string>>(new Set())
-  if (!layers.length) return <div className="empty-note"><b>No layers</b>Text, images and frames you add show up here.</div>
+  // the overlay, at the very bottom like Photoshop's Background, until it is grouped or merged into a layer
+  const bgRow = useStore(s => !!s.bg && !s.doc.layers.some(isBaseLayer))
+  if (!layers.length && !bgRow) return <div className="empty-note"><b>No layers</b>Text, images and frames you add show up here.</div>
+  const tree = { groupParent }
   const rows: React.ReactNode[] = []
-  // walk the list unit by unit: a group (header + members) or a single layer
-  const units: Layer[][] = []
-  for (const l of layers) {
-    const prev = units.at(-1)
-    if (l.group && prev?.[0].group === l.group) prev.push(l)
-    else units.push([l])
+  // walk a group's block (or the whole list) part by part: a sub-group (header, then its own parts) or a layer
+  const walk = (block: Layer[], scope: string | null, depth: number) => {
+    const parts = unitsIn(tree, block, scope)
+    parts.forEach(([a, b, key], i) => {
+      const first = i === 0, last = i === parts.length - 1
+      if (key.startsWith('l:')) { const l = block[a]; rows.push(<LayerRow key={l.id} l={l} canUp={!first} canDown={!last} selected={sel.includes(l.id)} depth={depth} />); return }
+      const g = key.slice(2), members = block.slice(a, b)
+      const open = !closed.has(g)
+      rows.push(<GroupRow key={g} group={g} members={members} first={first} last={last} open={open} depth={depth}
+        onToggle={() => setClosed(c => { const n = new Set(c); if (n.has(g)) n.delete(g); else n.add(g); return n })} />)
+      if (open) walk(members, g, depth + 1)
+    })
   }
-  units.forEach((u, ui) => {
-    const g = u[0].group
-    const first = ui === 0, last = ui === units.length - 1
-    if (!g) { rows.push(<LayerRow key={u[0].id} l={u[0]} canUp={!first} canDown={!last} selected={sel.includes(u[0].id)} />); return }
-    const open = !closed.has(g)
-    rows.push(<GroupRow key={g} group={g} members={u} first={first} last={last} open={open}
-      onToggle={() => setClosed(c => { const n = new Set(c); if (n.has(g)) n.delete(g); else n.add(g); return n })} />)
-    if (open) u.forEach((l, i) => rows.push(<LayerRow key={l.id} l={l} canUp={i > 0} canDown={i < u.length - 1} selected={sel.includes(l.id)} />))
-  })
+  walk(layers, null, 0)
+  if (bgRow) rows.push(<BackgroundRow key="@bg" />)
   return <>{rows}</>
+}
+
+/** The overlay's row: Shift / Ctrl-click it with layers, then group (Ctrl G) or merge (Ctrl E) them together. */
+function BackgroundRow() {
+  const bg = useStore(s => s.bg)
+  const picked = useStore(s => s.bgPicked)
+  if (!bg) return null
+  return (
+    <div className={'lrow bgrow' + (picked ? ' sel' : '')} onClick={e => useStore.getState().pickBackground(e.shiftKey || e.metaKey || e.ctrlKey)}
+      title="The overlay. Shift-click it with other layers, then Ctrl G to group or Ctrl E to merge them: it becomes a layer, looking just the same.">
+      <span className="dot" />
+      <span className="kind">{bg.kind === 'image' ? <img src={bg.url} alt="" /> : <Icon.image />}</span>
+      <span className="lname">Background <span className="lcount">{bg.kind === 'image' ? 'Image' : bg.kind === 'video' ? 'Video' : 'Animation'}</span></span>
+      <span className="lbtn active" aria-hidden="true"><Icon.lock /></span>
+    </div>
+  )
 }
 
 function TemplateCard({ t }: { t: TemplateItem }) {
@@ -342,7 +372,7 @@ export function LeftPanel() {
         ) : tab === 'layers' ? (
           <div className="pane">
             <div className="pane-head"><span className="eyebrow">Layers</span><span className="rmeta">Top layer first</span></div>
-            <p className="help">Double-click a name to rename it. <kbd>Shift</kbd> click to pick several, then <kbd>Ctrl G</kbd> to group.</p>
+            <p className="help">Double-click a name to rename it. <kbd>Shift</kbd> click to pick several (the background too), then <kbd>Ctrl G</kbd> to group or <kbd>Ctrl E</kbd> to merge.</p>
             <LayerList />
           </div>
         ) : (

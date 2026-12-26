@@ -1,4 +1,6 @@
 import { useEffect } from 'react'
+import { addBackgroundToGroup, mergeSelected } from './lib/merge'
+import { isBaseLayer } from './lib/layers'
 import { selectedGroup, selectedLayer, useStore } from './store'
 import { TopBar } from './components/TopBar'
 import { LeftPanel } from './components/LeftPanel'
@@ -73,10 +75,15 @@ function useShortcuts() {
       if (mod && key === 'g') {
         e.preventDefault()
         const g = selectedGroup(s)
+        // the background's row picked too: it becomes a layer and joins in
+        const withBg = s.bgPicked && !!s.bg && !s.doc.layers.some(isBaseLayer)
         if (e.shiftKey) { if (g) { s.ungroup(g); s.showToast('Ungrouped.') } }
-        else if (s.sel.length > 1 && !g) s.groupLayers(s.sel)
+        else if (g && withBg) addBackgroundToGroup(g)
+        // a whole group picked: a new group around it (nesting); several layers / groups: a group of them
+        else if (g || s.sel.length + (withBg ? 1 : 0) > 1) s.groupLayers(s.sel)
         return
       }
+      if (mod && key === 'e') { e.preventDefault(); void mergeSelected(); return }
       if (mod && e.shiftKey && key === 'h') { e.preventDefault(); if (s.sel.length) toggleVisibility(s.sel); return }
       if (!s.bg || mod) return
       if (e.key === ' ' && s.bg && s.bg.kind !== 'image') { e.preventDefault(); s.setPlaying(!s.playing); return }

@@ -5,7 +5,8 @@ import type { Asset, CustomFont, Doc, ExportFormat, ResetMode } from '../types'
 import { groupHasAnimation, hasAnimations } from './anim'
 import { replayGroupLive } from './liveScene'
 import { BACKGROUND_ACCEPT, BACKGROUND_TYPES, createFrameReader, isAnimated, loadBackground, sniffType, type Background } from './background'
-import { newTextLayer, tidyGroups, uid } from './layers'
+import { isBgLayer, newTextLayer, tidyGroups, uid } from './layers'
+import { memberIds } from './groups'
 import { canvasToBlob, downloadBlob, pickFile, slug } from './files'
 import { ensureFonts, fontFamilyFromFile, registerCustomFont } from './fonts'
 import { drawScene } from './render'
@@ -144,6 +145,8 @@ export async function pickEffectMedia(): Promise<string | null> {
 export function resetImageSize(layerId: string) {
   const s = useStore.getState()
   const l = s.doc.layers.find(x => x.id === layerId)
+  // the overlay's layer: back to covering the canvas
+  if (l && isBgLayer(l)) { s.setLayer(l.id, { x: 0, y: 0, w: s.doc.width, h: s.doc.height }); s.commit(); return }
   const a = l?.kind === 'image' ? s.assets[l.assetId] : undefined
   if (!l || !a) return
   s.setLayer(l.id, { w: a.img.naturalWidth, h: a.img.naturalHeight })
@@ -497,5 +500,6 @@ export function toggleMarked(ids: string[]) {
 export const markTargets = (layerId: string) => {
   const { doc } = useStore.getState()
   const l = doc.layers.find(x => x.id === layerId)
-  return l?.group ? doc.layers.filter(x => x.group === l.group).map(x => x.id) : [layerId]
+  // its own (innermost) group: a player card inside a team group marks just that card
+  return l?.group ? memberIds(doc, l.group) : [layerId]
 }

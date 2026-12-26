@@ -2,7 +2,7 @@ import type { Asset, Doc, FrameLayer, FrameShape, ImageLayer, TextLayer } from '
 import { layerHeight, layerLines, layerX, layerY, rotationOf } from './geometry'
 import { applyKey } from './chroma'
 import { drawScreens, screensMove } from './screens'
-import { animState, groupFrames, type AnimState } from './anim'
+import { animState, groupFrames, layerFrames, type AnimState } from './anim'
 import { assetFrame } from './media'
 import { drawTextFx, hasFx, type Sprite } from './textfx'
 import { drawWeather } from './weatherDraw'
@@ -18,6 +18,7 @@ import { drawChatLayer } from './chatDraw'
 import { drawTableLayer } from './tableDraw'
 import { drawShapeLayer, traceForm } from './shapeDraw'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
+import { BG_ASSET, isBaseLayer, isBgLayer } from './layers'
 import { anchorX, canvasAlign, lineStart, spreadWords, spreads } from './textAlign'
 
 /**
@@ -567,6 +568,24 @@ export interface SceneOptions {
   clock?: number
 }
 
+/** the overlay layer's stand-in asset: drawImageLayer only needs one to be there (the frame is the overlay's) */
+const BG_PSEUDO = { id: BG_ASSET, name: 'Background', url: '' } as Asset
+/** a version per overlay picture, for the caches of glows / shadows / marks drawn around it */
+const bgIds = new WeakMap<object, number>()
+let bgCount = 0
+function bgVer(bg: CanvasImageSource) {
+  let n = bgIds.get(bg)
+  if (n == null) bgIds.set(bg, (n = ++bgCount))
+  return `${BG_ASSET}${n}`
+}
+/** a video or animation frame (not a still picture) */
+const bgMoves = (bg: CanvasImageSource) => !(bg instanceof HTMLImageElement)
+/** where the overlay's layer (or a picture merged from it) is, the bottom-most one; -1 if it is not a layer */
+function baseIndex(doc: Doc) {
+  for (let i = doc.layers.length - 1; i >= 0; i--) if (isBaseLayer(doc.layers[i])) return i
+  return -1
+}
+
 export function drawScene(
   ctx: CanvasRenderingContext2D, doc: Doc, bg: CanvasImageSource | null,
   assets: Record<string, Asset>, opts: SceneOptions = {},
@@ -577,23 +596,31 @@ export function drawScene(
     ctx.fillStyle = opts.matte
     ctx.fillRect(0, 0, W, H)
   }
-  if (bg && doc.bgKey?.screens) drawScreens(ctx as CanvasRenderingContext2D, doc.bgKey, 0, 0, W, H, assets, opts.frames)
-  if (bg) ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey) : bg, 0, 0, W, H)
+  // the overlay: drawn here at the bottom, unless it was turned into a layer (then it is drawn as that layer)
+  const base = baseIndex(doc)
+  if (bg && base < 0 && doc.bgKey?.screens) drawScreens(ctx as CanvasRenderingContext2D, doc.bgKey, 0, 0, W, H, assets, opts.frames)
+  if (bg && base < 0) ctx.drawImage(doc.bgKey ? applyKey(bg, doc.bgKey) : bg, 0, 0, W, H)
   const groups = groupFrames(doc, opts.t, opts.groupT)
   const clock = opts.clock ?? performance.now() / 1000
   // snow falls either just over the background, or over everything (after the layers, below)
   // weather: the back pass under the layers (mist, the summer sky, far particles), the front pass over them
   const weather = hasWeather(doc) ? doc.weather! : null
-  if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'back', !!opts.instantMarks)
+  // the back pass sits right over the overlay: over its layer when it is one, so it is never hidden under it
+  let backDue = !!weather
+  const drawBack = () => { backDue = false; drawWeather(ctx as CanvasRenderingContext2D, W, H, weather!, clock, 'back', !!opts.instantMarks) }
+  if (backDue && base < 0) drawBack()
   // generators' repair effects (sparks and smoke, or the green glow-up), around their icons
   const gens = genFxFrame(doc, !!opts.instantMarks, clock)
   for (let i = doc.layers.length - 1; i >= 0; i--) {
+    if (backDue && i < base) drawBack()
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue
-    // a group's block animation wraps its elements' own animations; looping groups have their own clock
-    const gf = l.group ? groups.get(l.group) : undefined
-    const a = animState(l, gf ? gf.t : opts.t, W, H)
-    if (hiddenBy(gf?.state) || hiddenBy(a)) continue
+    // a group's block animation wraps its elements' own animations (an outer group's wraps an inner one's);
+    // looping groups have their own clock
+    const gf = layerFrames(doc, groups, l, opts.t)
+    const gstates = gf.list.filter(f => f.state)
+    const a = animState(l, gf.t, W, H)
+    if (gstates.some(f => hiddenBy(f.state)) || hiddenBy(a)) continue
     const X = layerX(l, W), Y = layerY(l, H)
     // looping text effects (not while the typewriter is still writing the text)
     // hook counters: claw marks in place of the numeral, drawn from the 3D art every frame (they animate)
@@ -603,12 +630,12 @@ export function drawScene(
     const fx = !marq && !claws && l.kind === 'text' && hasFx(l) && (a?.chars ?? 1) >= 1
     // the bitmap is used only where it gives the very same pixels: whole-pixel position, no scaling, all characters shown
     const sprite = !marq && !fx && !claws && l.kind === 'text' && needsSprite(l) && Number.isInteger(X) && Number.isInteger(Y)
-      && (a?.chars ?? 1) >= 1 && (gf?.state?.scale ?? 1) === 1 && (a?.scale ?? 1) === 1
+      && (a?.chars ?? 1) >= 1 && gstates.every(f => (f.state!.scale ?? 1) === 1) && (a?.scale ?? 1) === 1
       ? textSprite(l, X, Y, W, H) : null
     const rot = rotationOf(l)
     const paint = (c: Ctx) => {
       c.save()
-      if (gf?.state) applyAnim(c, gf.state, gf.box, !!sprite)
+      for (const f of gstates) applyAnim(c, f.state!, f.box, !!sprite)
       if (a) applyAnim(c, a, { x: X, y: Y, w: l.w, h: layerHeight(l) }, !!sprite)
       // rotated pictures / frames turn around their centre, glow, effects and repair sparks included
       if (rot) { const cx = X + l.w / 2, cy = Y + layerHeight(l) / 2; c.translate(cx, cy); c.rotate(rot * Math.PI / 180); c.translate(-cx, -cy) }
@@ -618,9 +645,10 @@ export function drawScene(
       else if (fx) drawFxText(c, l as TextLayer, X, Y, W, H, clock)
       else if (sprite) c.drawImage(sprite.canvas, X + sprite.ox, Y + sprite.oy)
       else if (l.kind === 'image') {
-        const asset = assets[l.assetId], src = opts.frames?.[l.assetId]
+        const own = l.assetId === BG_ASSET
+        const asset = own ? (bg ? BG_PSEUDO : undefined) : assets[l.assetId], src = own ? bg ?? undefined : opts.frames?.[l.assetId]
         if (!hasLook(l)) drawImageLayer(c, l, W, H, asset, src, assets, opts.frames)
-        else drawWithLook(c, l, W, H, clock, asset?.url ?? '', !!asset?.media || screensMove(l.key, assets), !!src,
+        else drawWithLook(c, l, W, H, clock, own ? (bg ? bgVer(bg) : '') : asset?.url ?? '', (own ? !!bg && bgMoves(bg) : !!asset?.media) || screensMove(l.key, assets), own || !!src,
           (cc, solid) => drawImageLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, src, assets, opts.frames))
       } else if (l.kind === 'frame') {
         const asset = assets[l.assetId], src = opts.frames?.[l.assetId]
@@ -632,7 +660,7 @@ export function drawScene(
         if (gens) drawGenFx(c as CanvasRenderingContext2D, l, W, H, gens, clock, 1)
       }
       else if (l.kind === 'bracket') drawBracketLayer(c as CanvasRenderingContext2D, l, W, H, assets, !!opts.instantMarks, clock, drawTextBox)
-      else if (l.kind === 'table') drawTableLayer(c as CanvasRenderingContext2D, l, W, H, { instant: !!opts.instantMarks, clock, placeholder: !!opts.placeholders, t: gf ? gf.t : opts.t, assets, text: drawTextBox })
+      else if (l.kind === 'table') drawTableLayer(c as CanvasRenderingContext2D, l, W, H, { instant: !!opts.instantMarks, clock, placeholder: !!opts.placeholders, t: gf.t, assets, text: drawTextBox })
       else if (l.kind === 'chat') drawChatLayer(c as CanvasRenderingContext2D, l, W, H, { placeholder: !!opts.placeholders })
       else if (l.kind === 'shape') drawShapeLayer(c as CanvasRenderingContext2D, l, W, H)
       else drawTextLayer(c, l, W, H, a?.chars ?? 1)
@@ -645,12 +673,14 @@ export function drawScene(
     // an entrance animation can move the layer anywhere: then darken the whole canvas area it may cover
     // (turned: the box it sweeps through)
     const reach = rot ? (Math.hypot(l.w, layerHeight(l)) - Math.min(l.w, layerHeight(l))) / 2 : 0
-    const area = a || gf?.state ? { x: 0, y: 0, w: W, h: H } : { x: X - pad - reach, y: Y - pad - reach, w: l.w + (pad + reach) * 2, h: layerHeight(l) + (pad + reach) * 2 }
+    const area = a || gstates.length ? { x: 0, y: 0, w: W, h: H } : { x: X - pad - reach, y: Y - pad - reach, w: l.w + (pad + reach) * 2, h: layerHeight(l) + (pad + reach) * 2 }
     // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
+    const own = isBgLayer(l)
     const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
-    const still = !a && !gf?.state && !fx && !marq && !claws && !asset?.media && !hasImageFx(l) && !(gens && l.link && gens.has(l.link)) && !(l.kind === 'bracket' && (l.loop || bracketNameFx(l) > 0))
-    drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${asset?.url ?? ''}|${!!opts.placeholders}`)
+    const still = !a && !gstates.length && !fx && !marq && !claws && !asset?.media && !(own && (!bg || bgMoves(bg))) && !hasImageFx(l) && !(gens && l.link && gens.has(l.link)) && !(l.kind === 'bracket' && (l.loop || bracketNameFx(l) > 0))
+    drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${own && bg ? bgVer(bg) : asset?.url ?? ''}|${!!opts.placeholders}`)
   }
+  if (backDue) drawBack()
   if (weather) drawWeather(ctx as CanvasRenderingContext2D, W, H, weather, clock, 'front', !!opts.instantMarks)
   // skulls on eliminated layers / groups: in front of everything (skipped outright when nothing is marked)
   if (docHasMarks(doc) || marksAnimating()) {

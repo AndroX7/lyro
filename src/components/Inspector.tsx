@@ -15,8 +15,10 @@ import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
 import { FRAME_SHAPES, DEFAULT_MARQUEE } from '../lib/layers'
 import { pickScreenMedia } from '../lib/actions'
 import { FITS, centerQuad, detectScreens, newScreen, MAX_SCREENS } from '../lib/screens'
-import { pickAndAddFont, pickAndFillFrame, replaceLayerImage, replayGroup, resetImageSize, toggleMarked } from '../lib/actions'
+import { pickAndAddFont, pickAndFillFrame, pickAndImportBackground, replaceLayerImage, replayGroup, resetImageSize, toggleMarked } from '../lib/actions'
 import { saveTemplate } from '../lib/templates'
+import { addBackgroundToGroup, mergeSelected } from '../lib/merge'
+import { isBaseLayer, isBgLayer } from '../lib/layers'
 import { EyeButton } from './LeftPanel'
 import { InspectorTabs, type InspectorTab } from './InspectorTabs'
 import { BracketDesignPicker } from './BracketDesigns'
@@ -237,7 +239,10 @@ async function bgSample(bg: Background): Promise<CanvasImageSource | null> {
 function BackgroundKey() {
   const bg = useStore(s => s.bg)
   const bgKey = useStore(s => s.doc.bgKey)
+  // turned into a layer: it is keyed there (the layer's own green screen settings)
+  const asLayer = useStore(s => s.doc.layers.some(isBaseLayer))
   if (!bg || bg.name.startsWith('transparent-')) return null
+  if (asLayer) return <p className="help sub">The background is a layer now (grouped or merged): select it in Layers to remove a green screen or change it.</p>
   const onChange = (k: ChromaKey | null, now: boolean) => {
     useStore.setState(s => ({ doc: { ...s.doc, bgKey: k } }))
     if (now) useStore.getState().commit()
@@ -247,7 +252,11 @@ function BackgroundKey() {
 
 function LayerKey({ l }: { l: ImageLayer | FrameLayer }) {
   const asset = useStore(s => s.assets[l.assetId])
+  const bg = useStore(s => s.bg)
   const { setLayer, commit } = useStore.getState()
+  // the overlay's layer: keyed like the overlay was
+  if (isBgLayer(l)) return bg ? <ChromaControls value={l.key} what="overlay" sample={() => bgSample(bg)} owner={l.id}
+    onChange={(key, now) => { setLayer(l.id, { key }); if (now) commit() }} /> : null
   if (!asset) return null
   return <ChromaControls value={l.key} what={assetLabel(asset).toLowerCase()} sample={async () => asset.img} owner={l.kind === 'image' ? l.id : undefined}
     onChange={(key, now) => { setLayer(l.id, { key }); if (now) commit() }} />
@@ -725,6 +734,7 @@ function FxSlider({ label, hint, min, max, value, onChange }: { label: string; h
 
 function ImageInspector({ l }: { l: ImageLayer }) {
   const asset = useStore(s => s.assets[l.assetId])
+  const bg = useStore(s => (isBgLayer(l) ? s.bg : null))
   const { set, setNow } = usePatch(l.id)
   const commit = useStore.getState().commit
   const setW = (w: number) => set(l.lockAspect ? { w, h: Math.max(1, Math.round(w * l.h / l.w)) } : { w })
@@ -732,7 +742,20 @@ function ImageInspector({ l }: { l: ImageLayer }) {
   return (
     <LayerTabs l={l} tabs={[
       { id: 'media', label: 'Media', render: () => <>
-      <div className="sec">
+      {isBgLayer(l) ? <div className="sec">
+        <div className="sec-h"><span className="eyebrow">Background</span>{bg && bg.kind !== 'image' && <span className="pill auto">Loops</span>}</div>
+        <div className="img-preview">
+          <div className="thumb">{bg?.kind === 'image' ? <img src={bg.url} alt="" /> : <Icon.image />}</div>
+          <div className="meta">
+            <b>{bg?.name ?? 'No overlay'}</b>
+            {bg ? `The slide's overlay as a layer · ${bg.width} × ${bg.height}${bg.kind !== 'image' ? ` · ${bg.kind === 'video' ? 'video' : 'animation'} ${bg.duration.toFixed(1)}s` : ''}` : 'Import an overlay to show it here.'}
+          </div>
+        </div>
+        <div className="mini-btns">
+          <button className="btn" onClick={() => void pickAndImportBackground()}><Icon.image />Replace overlay…</button>
+          <button className="btn" onClick={() => resetImageSize(l.id)} title="Back to covering the whole canvas">Fill canvas</button>
+        </div>
+      </div> : <div className="sec">
         <div className="sec-h"><span className="eyebrow">{assetLabel(asset)}</span>{asset?.media && <span className="pill auto">Loops</span>}</div>
         <div className="img-preview">
           <div className="thumb">{asset ? <img src={asset.url} alt="" /> : <Icon.warn />}</div>
@@ -745,7 +768,7 @@ function ImageInspector({ l }: { l: ImageLayer }) {
           <button className="btn" onClick={() => replaceLayerImage(l.id)}><Icon.image />Replace…</button>
           <button className="btn" disabled={!asset} onClick={() => resetImageSize(l.id)} title="Reset to the original pixel size">Original size</button>
         </div>
-      </div>
+      </div>}
       <LayerKey l={l} />
       </> },
       { id: 'style', label: 'Style', render: () => <>
@@ -874,6 +897,8 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
   const doc = useStore(s => s.doc)
   const { groupLayers, ungroup, renameGroup, duplicateLayers, removeLayers, putLayers, setLayer, commit } = useStore.getState()
   const picked = doc.layers.filter(l => ids.includes(l.id))
+  // the overlay's row picked too (it becomes a layer when grouped or merged)
+  const withBg = useStore(s => s.bgPicked && !!s.bg && !s.doc.layers.some(isBaseLayer))
   const b = boundsOf(picked, doc.width, doc.height)
   const locked = picked.every(l => l.locked)
   const moveTo = (x: number | null, y: number | null) => {
@@ -882,11 +907,12 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
   }
   const kinds = { text: 0, image: 0, frame: 0, bracket: 0, chat: 0, table: 0, shape: 0 }
   for (const l of picked) kinds[l.kind]++
-  const summary = (Object.entries(kinds) as [keyof typeof kinds, number][]).filter(([, n]) => n).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`).join(' · ')
+  const summary = [...(Object.entries(kinds) as [keyof typeof kinds, number][]).filter(([, n]) => n).map(([k, n]) => `${n} ${k}${n > 1 ? 's' : ''}`), ...(withBg ? ['background'] : [])].join(' · ')
+  const canMerge = picked.filter(l => l.visible).length + (withBg ? 1 : 0) >= 2
   return (
     <>
       <div className="insp-head">
-        <span className="title">{group ? doc.groups[group] : `${picked.length} layers`}</span>
+        <span className="title">{group ? doc.groups[group] + (withBg ? ' + background' : '') : `${picked.length} layer${picked.length > 1 ? 's' : ''}${withBg ? ' + background' : ''}`}</span>
         <EyeButton ids={ids} visible={picked.some(l => l.visible)} label={group ? 'group' : 'layers'} />
         <button className={'btn icon ghost mark' + (picked.every(l => l.dead) ? ' on' : '')} onClick={() => toggleMarked(ids)} title={picked.every(l => l.dead) ? 'Clear the eliminated mark (K)' : `Mark ${group ? 'the group' : 'these layers'} as eliminated: greyed out with a skull (K)`} aria-label={picked.every(l => l.dead) ? 'Unmark' : 'Mark as eliminated'} aria-pressed={picked.every(l => l.dead)}><Icon.skull /></button>
         <button className="btn icon ghost" onClick={() => duplicateLayers(ids)} title="Duplicate (Ctrl+D)" aria-label="Duplicate"><Icon.copy /></button>
@@ -902,14 +928,18 @@ function SelectionInspector({ ids, group }: { ids: string[]; group: string | nul
           </div>
         )}
         <div className="mini-btns">
-          {group
-            ? <button className="btn" onClick={() => ungroup(group)} title="Ctrl+Shift+G">Ungroup</button>
+          {group && withBg
+            ? <button className="btn primary" onClick={() => addBackgroundToGroup(group)} title="Ctrl+G">Add background to group</button>
+            : group
+            ? <><button className="btn" onClick={() => ungroup(group)} title="Ctrl+Shift+G">Ungroup</button>
+              <button className="btn" onClick={() => groupLayers(ids)} title="Put this group inside a new group (Ctrl+G)">Group into new</button></>
             : <button className="btn primary" onClick={() => groupLayers(ids)} title="Ctrl+G">Group</button>}
+          {canMerge && <button className="btn" onClick={() => void mergeSelected()} title="Merge into one image (Ctrl+E): still layers only, Ctrl+Z to undo">Merge</button>}
           <button className="btn" onClick={() => saveTemplate(ids)}><Icon.template />Save as template</button>
         </div>
         <p className="help sub">{group
-          ? 'Click any of its layers to pick the whole group, double-click to pick just one. Drag the corner to scale everything together.'
-          : 'Grouped layers move, scale and get saved together.'}</p>
+          ? 'Click any of its layers to pick the whole group; double-click to go a level in (a group inside it, then one layer). Drag the corner to scale everything together.'
+          : 'Grouped layers move, scale and get saved together. Merge turns still layers into one image.'}{withBg && ' The background becomes a layer, looking just the same.'}</p>
       </div>
       {picked.every(l => l.dead) && <ElimFxSection />}
       {group && <GroupAnimation group={group} />}
@@ -1542,7 +1572,8 @@ export function Inspector() {
   const group = useStore(selectedGroup)
   let body
   const inspectGroup = useStore(s => s.inspectGroup)
-  if (sel.length > 1 || (group && inspectGroup === group)) body = <SelectionInspector ids={sel} group={group} />
+  const bgPicked = useStore(s => s.bgPicked)
+  if (sel.length > 1 || (bgPicked && sel.length > 0) || (group && inspectGroup === group)) body = <SelectionInspector ids={sel} group={group} />
   else if (!l) body = <CanvasInfo />
   else if (l.kind === 'image') body = <ImageInspector key={l.id} l={l} />
   else if (l.kind === 'frame') body = <FrameInspector key={l.id} l={l} />

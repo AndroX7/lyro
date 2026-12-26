@@ -1,8 +1,10 @@
 import { useMemo } from 'react'
 import { create } from 'zustand'
 import type { Asset, Background, CustomFont, Doc, ExportFormat, FrameLayer, ShapeLayer, GroupFx, ImageLayer, Layer, LayerPatch, LiveOutput, ParkedSlide, SlideRole, TFile, TextLayer, Tool, TransitionPreset } from './types'
-import { cloneLayer, layerUnits, newFrameLayer, newImageLayer, newShapeLayer, newTextLayer, tidyGroups, uid } from './lib/layers'
+import { cloneLayer, isBaseLayer, isBgLayer, newFrameLayer, newImageLayer, newShapeLayer, newTextLayer, overlayToLayer, tidyGroups, uid } from './lib/layers'
 import { layerX, layerY } from './lib/geometry'
+import { commonGroup, inGroup, layerChain, memberIds, parentOf, unitsIn } from './lib/groups'
+import { groupDoc } from './lib/grouping'
 import { disposeBackground, isAnimated } from './lib/background'
 import { disposeAsset } from './lib/media'
 import type { ReduceRequest } from './lib/reduce'
@@ -58,6 +60,8 @@ interface State {
   fonts: CustomFont[]
   /** selected layer ids (a selected group = all of its members) */
   sel: string[]
+  /** the overlay's row in the layer list is picked (with or without layers): grouping / merging turns it into a layer */
+  bgPicked: boolean
   /** show the group's settings even when it holds a single layer (cleared on any other selection) */
   inspectGroup: string | null
   /** text layer being typed in, or frame whose image is being repositioned */
@@ -109,6 +113,8 @@ interface State {
   select: (ids: string | string[] | null) => void
   /** add the ids to the selection, or remove them if they are all selected already */
   toggleSelect: (ids: string[]) => void
+  /** pick the overlay's row: alone, or added to / taken from the selection */
+  pickBackground: (add: boolean) => void
   setEditing: (id: string | null) => void
   setTool: (t: Tool) => void
   setZoom: (z: number | null) => void
@@ -134,7 +140,7 @@ interface State {
   addFrameLayer: (patch?: Partial<FrameLayer>) => FrameLayer
   addShapeLayer: (patch?: Partial<ShapeLayer>) => ShapeLayer
   /** put layers (and their groups, with their animation) on top of the stack and select them */
-  insertLayers: (layers: Layer[], groups: Record<string, string>, fx?: Record<string, GroupFx>) => void
+  insertLayers: (layers: Layer[], groups: Record<string, string>, fx?: Record<string, GroupFx>, parents?: Record<string, string>) => void
   addAsset: (asset: Asset) => void
   removeLayers: (ids: string[]) => void
   duplicateLayers: (ids: string[]) => void
@@ -184,11 +190,17 @@ const keepSel = (doc: Doc, sel: string[]) => sel.filter(id => doc.layers.some(l 
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every(id => b.includes(id))
 
 /** Swap the unit holding index `i` with the neighbouring unit in direction `dir`. */
-function swapUnit(layers: Layer[], i: number, dir: -1 | 1): Layer[] {
-  const units = layerUnits(layers)
+/**
+ * Swap the part of `scope` (a sub-group block or a loose layer) holding index i with its neighbour
+ * above (-1) or below (1) in the same scope; the list is unchanged when there is none.
+ */
+function swapUnit(doc: Doc, i: number, dir: -1 | 1, scope: string | null): Layer[] {
+  const layers = doc.layers
+  const units = unitsIn(doc, layers, scope)
   const u = units.findIndex(([a, b]) => i >= a && i < b)
   const v = u + dir
-  if (u < 0 || v < 0 || v >= units.length) return layers
+  // the neighbour must touch it: a part of the same scope, not something outside it
+  if (u < 0 || v < 0 || v >= units.length || (dir < 0 ? units[v][1] !== units[u][0] : units[v][0] !== units[u][1])) return layers
   const [first, second] = dir < 0 ? [units[u], units[v]] : [units[v], units[u]]
   return [...layers.slice(0, Math.min(first[0], second[0])), ...layers.slice(first[0], first[1]), ...layers.slice(second[0], second[1]), ...layers.slice(Math.max(first[1], second[1]))]
 }
@@ -211,6 +223,7 @@ export const useStore = create<State>((set, get) => ({
   assets: {},
   fonts: [],
   sel: [],
+  bgPicked: false,
   inspectGroup: null,
   editing: null,
   tool: 'select',
@@ -276,8 +289,10 @@ export const useStore = create<State>((set, get) => ({
   select: ids => set(s => {
     const sel = ids == null ? [] : typeof ids === 'string' ? [ids] : ids
     if (sameIds(sel, s.sel)) return s
-    return { sel, inspectGroup: null, editing: s.editing && sel.length === 1 && sel[0] === s.editing ? s.editing : null }
+    if (sameIds(sel, s.sel) && !s.bgPicked) return s
+    return { sel, bgPicked: false, inspectGroup: null, editing: s.editing && sel.length === 1 && sel[0] === s.editing ? s.editing : null }
   }),
+  pickBackground: add => set(s => (add ? { bgPicked: !s.bgPicked, inspectGroup: null, editing: null } : { bgPicked: true, sel: [], inspectGroup: null, editing: null })),
   toggleSelect: ids => set(s => ({
     inspectGroup: null,
     sel: ids.every(id => s.sel.includes(id)) ? s.sel.filter(id => !ids.includes(id)) : [...s.sel, ...ids.filter(id => !s.sel.includes(id))],
@@ -346,8 +361,8 @@ export const useStore = create<State>((set, get) => ({
     get().commit()
     return l
   },
-  insertLayers: (layers, groups, fx = {}) => {
-    set(s => ({ doc: tidyGroups({ ...s.doc, layers: [...layers, ...s.doc.layers], groups: { ...s.doc.groups, ...groups }, groupFx: { ...s.doc.groupFx, ...fx } }), sel: layers.map(l => l.id), editing: null, tool: 'select' }))
+  insertLayers: (layers, groups, fx = {}, parents = {}) => {
+    set(s => ({ doc: tidyGroups({ ...s.doc, layers: [...layers, ...s.doc.layers], groups: { ...s.doc.groups, ...groups }, groupFx: { ...s.doc.groupFx, ...fx }, groupParent: { ...s.doc.groupParent, ...parents } }), sel: layers.map(l => l.id), editing: null, tool: 'select' }))
     get().commit()
   },
   addAsset: asset => set(s => ({ assets: { ...s.assets, [asset.id]: asset } })),
@@ -363,14 +378,21 @@ export const useStore = create<State>((set, get) => ({
     const { width: W, height: H } = s.doc
     const picked = s.doc.layers.filter(l => ids.includes(l.id))
     if (!picked.length) return
-    // a whole group copied gets a group of its own; a single member copy stays in its group
-    const whole = new Set(Object.keys(s.doc.groups).filter(g => s.doc.layers.every(l => l.group !== g || ids.includes(l.id))))
+    // a whole group copied gets a group of its own (sub-groups too, nested the same way); the copies
+    // stay in the group that holds all the originals (a lone copy stays in its group)
+    const whole = new Set(Object.keys(s.doc.groups).filter(g => memberIds(s.doc, g).every(id => ids.includes(id))))
     const newGroup = new Map([...whole].map(g => [g, uid('G')]))
+    const home = commonGroup(s.doc, picked)
     const groups = { ...s.doc.groups }
     const groupFx = { ...s.doc.groupFx }
+    const groupParent = { ...s.doc.groupParent }
     for (const [g, n] of newGroup) {
-      groups[n] = `${s.doc.groups[g]} copy`
+      // only the outer copied groups get " copy"
+      const up = parentOf(s.doc, g)
+      groups[n] = up && newGroup.has(up) ? s.doc.groups[g] : `${s.doc.groups[g]} copy`
       if (s.doc.groupFx[g]) groupFx[n] = s.doc.groupFx[g]
+      const parent = up && newGroup.has(up) ? newGroup.get(up)! : home && home !== g ? home : null
+      if (parent) groupParent[n] = parent
     }
     // a copied generator (icon and number together) gets a link of its own; a lone copied half becomes a plain layer
     const relink = new Map<string, string | undefined>()
@@ -388,14 +410,13 @@ export const useStore = create<State>((set, get) => ({
       ...(l.kind === 'bracket' && l.split ? { split: resplit.get(l.split) ?? '' } : {}),
       link: l.link ? relink.get(l.link) : undefined,
       name: picked.length === 1 ? `${l.name} copy` : l.name, x: layerX(l, W) + 24, y: layerY(l, H) + 24, locked: false,
-      // a lone copy stays in its group; copied parts of a group become loose layers
-      group: (l.group && newGroup.get(l.group)) || (picked.length === 1 ? l.group : null),
+      group: (l.group && newGroup.get(l.group)) || home,
     }))
-    // copies go right above the top-most original (a lone copy inside its group, otherwise above that whole unit)
+    // copies go right above the top-most original's part of the group holding them all (a lone copy right above it)
     const at = s.doc.layers.findIndex(l => ids.includes(l.id))
     const layers = [...s.doc.layers]
-    layers.splice(picked.length === 1 ? at : layerUnits(layers).find(([a, b]) => at >= a && at < b)![0], 0, ...copies)
-    set({ doc: tidyGroups({ ...s.doc, layers, groups, groupFx }), sel: copies.map(c => c.id), editing: null })
+    layers.splice(picked.length === 1 ? at : unitsIn(s.doc, layers, home).find(([a, b]) => at >= a && at < b)?.[0] ?? at, 0, ...copies)
+    set({ doc: tidyGroups({ ...s.doc, layers, groups, groupFx, groupParent }), sel: copies.map(c => c.id), editing: null })
     get().commit()
   },
   moveLayer: (id, dir) => {
@@ -403,22 +424,17 @@ export const useStore = create<State>((set, get) => ({
     const layers = s.doc.layers
     const i = layers.findIndex(l => l.id === id)
     if (i < 0) return
-    const g = layers[i].group
-    let next: Layer[]
-    if (g) {
-      const j = i + dir
-      if (j < 0 || j >= layers.length || layers[j].group !== g) return
-      next = [...layers];
-      [next[i], next[j]] = [next[j], next[i]]
-    } else next = swapUnit(layers, i, dir)
+    // it stays in its group, jumping over a whole sub-group block next to it
+    const next = swapUnit(s.doc, i, dir, layers[i].group)
     if (next === layers) return
     set({ doc: { ...s.doc, layers: next } })
     get().commit()
   },
   moveGroup: (group, dir) => {
     const s = get()
-    const i = s.doc.layers.findIndex(l => l.group === group)
-    const next = i < 0 ? s.doc.layers : swapUnit(s.doc.layers, i, dir)
+    // among the parts of the group it sits in (or the top level)
+    const i = s.doc.layers.findIndex(l => inGroup(s.doc, l, group))
+    const next = i < 0 ? s.doc.layers : swapUnit(s.doc, i, dir, parentOf(s.doc, group))
     if (next === s.doc.layers) return
     set({ doc: { ...s.doc, layers: next } })
     get().commit()
@@ -429,24 +445,30 @@ export const useStore = create<State>((set, get) => ({
   },
   groupLayers: (ids, name) => {
     const s = get()
-    const picked = s.doc.layers.filter(l => ids.includes(l.id))
-    if (!picked.length) return null
-    const g = uid('G')
-    const at = s.doc.layers.findIndex(l => ids.includes(l.id))
-    const rest = s.doc.layers.filter(l => !ids.includes(l.id))
-    // where the top-most picked layer was, counted in the remaining list
-    const pos = s.doc.layers.slice(0, at).filter(l => !ids.includes(l.id)).length
-    // never land inside another group's block
-    const unit = layerUnits(rest).find(([a, b]) => pos > a && pos < b)
-    const insertAt = unit ? unit[0] : pos
-    const members = picked.map(l => ({ ...l, group: g }))
-    const n = Object.keys(s.doc.groups).length + 1
-    set({ doc: tidyGroups({ ...s.doc, layers: [...rest.slice(0, insertAt), ...members, ...rest.slice(insertAt)], groups: { ...s.doc.groups, [g]: name || `Group ${n}` } }), sel: members.map(l => l.id) })
+    // the overlay picked too: it becomes a layer first (looking just the same), then joins the group
+    let doc = s.doc
+    if (s.bgPicked && s.bg && !doc.layers.some(isBaseLayer)) {
+      const made = overlayToLayer(doc)
+      doc = made.doc
+      ids = [...ids, made.id]
+    }
+    const made = groupDoc(doc, ids, name, selectedGroup({ doc, sel: ids, inspectGroup: s.inspectGroup }))
+    if (!made) return null
+    set({ doc: made.doc, sel: memberIds(made.doc, made.group), bgPicked: false, inspectGroup: made.group })
     get().commit()
-    return g
+    return made.group
   },
   ungroup: group => {
-    set(s => ({ doc: tidyGroups(mapLayers(s.doc, l => (l.group === group ? { ...l, group: null } : l))) }))
+    set(s => {
+      // its layers and sub-groups move up into the group around it (or the top level)
+      const up = parentOf(s.doc, group)
+      const groupParent = { ...s.doc.groupParent }
+      for (const [g, p] of Object.entries(groupParent)) if (p === group) { if (up) groupParent[g] = up; else delete groupParent[g] }
+      delete groupParent[group]
+      const groups = { ...s.doc.groups }
+      delete groups[group]
+      return { doc: tidyGroups({ ...mapLayers(s.doc, l => (l.group === group ? { ...l, group: up } : l)), groups, groupParent }), inspectGroup: null }
+    })
     get().commit()
   },
   renameGroup: (group, name) => set(s => ({ doc: { ...s.doc, groups: { ...s.doc.groups, [group]: name } } })),
@@ -461,7 +483,7 @@ export const useStore = create<State>((set, get) => ({
     const prev = get().bg
     if (prev && prev !== bg) disposeBackground(prev)
     set(s => ({
-      bg, doc: bg ? { ...s.doc, width: bg.width, height: bg.height } : s.doc, zoom: null,
+      bg, doc: bg ? fitBgLayers({ ...s.doc, width: bg.width, height: bg.height }, s.doc) : s.doc, zoom: null,
       playhead: 0, playing: isAnimated(bg), exportFormat: isAnimated(bg) ? (s.exportFormat === 'png' ? 'mp4' : s.exportFormat) : 'png',
     }))
     get().commit()
@@ -484,7 +506,7 @@ export const useStore = create<State>((set, get) => ({
     const next = slides.find(x => x.id === id)!
     set({
       slides, slideId: id, doc: next.doc, bg: next.bg, past: next.past, future: next.future, lastSnap: next.lastSnap, committedDoc: next.committedDoc,
-      sel: [], editing: null, inspectGroup: null, zoom: null, tool: 'select', playhead: 0, playing: isAnimated(next.bg), animStart: null, groupReplay: {},
+      sel: [], bgPicked: false, editing: null, inspectGroup: null, zoom: null, tool: 'select', playhead: 0, playing: isAnimated(next.bg), animStart: null, groupReplay: {},
       exportFormat: isAnimated(next.bg) ? (cur.exportFormat === 'png' ? 'mp4' : cur.exportFormat) : 'png',
     })
   },
@@ -573,7 +595,7 @@ export const useStore = create<State>((set, get) => ({
     set({
       deckName: deck.name, slides: deck.slides, slideId: open.id, transitions: deck.transitions, defaultTransition: deck.defaultTransition,
       tfiles: deck.tfiles, outputs: usedOutputs(deck.outputs, deck.slides), onAir: oneOnAirPerLink(deck.onAir, deck.slides), takeTransition: null,
-      doc: open.doc, bg: open.bg, fonts, assets, sel: [], editing: null, inspectGroup: null, zoom: null, tool: 'select', playhead: 0,
+      doc: open.doc, bg: open.bg, fonts, assets, sel: [], bgPicked: false, editing: null, inspectGroup: null, zoom: null, tool: 'select', playhead: 0,
       playing: isAnimated(open.bg), animStart: null, groupReplay: {}, exportFormat: isAnimated(open.bg) ? 'mp4' : 'png',
     })
     get().resetHistory()
@@ -627,13 +649,27 @@ export const outputOf = (outputs: LiveOutput[], slide: Pick<ParkedSlide, 'output
 /** the selected layer when exactly one is selected */
 export const selectedLayer = (s: Pick<State, 'doc' | 'sel'>) => (s.sel.length === 1 ? s.doc.layers.find(l => l.id === s.sel[0]) ?? null : null)
 
-/** ids of a whole group */
-export const groupMembers = (doc: Doc, group: string) => doc.layers.filter(l => l.group === group).map(l => l.id)
+/** ids of a whole group (its sub-groups included) */
+export const groupMembers = (doc: Doc, group: string) => memberIds(doc, group)
 
-/** the group that is selected as a whole, if the selection is exactly one group */
-export function selectedGroup(s: Pick<State, 'doc' | 'sel'>): string | null {
+/**
+ * A new overlay of another size resizes the canvas; the overlay's own layer keeps its place relative to
+ * the canvas (one that covered the old canvas covers the new one), so it shows the new file the same way.
+ */
+function fitBgLayers(doc: Doc, prev: Doc): Doc {
+  const kx = doc.width / prev.width, ky = doc.height / prev.height
+  if (kx === 1 && ky === 1) return doc
+  return mapLayers(doc, l => (l.kind === 'image' && isBgLayer(l) ? { ...l, x: Math.round(layerX(l, prev.width) * kx), y: Math.round(layerY(l, prev.height) * ky), w: Math.max(1, Math.round(l.w * kx)), h: Math.max(1, Math.round(l.h * ky)) } : l))
+}
+
+/**
+ * The group that is selected as a whole, if the selection is exactly one group. A group holding only
+ * one sub-group has the same layers as it: the one picked in the Layers panel, else the outer one.
+ */
+export function selectedGroup(s: Pick<State, 'doc' | 'sel'> & { inspectGroup?: string | null }): string | null {
   const first = s.doc.layers.find(l => l.id === s.sel[0])
-  const g = first?.group
-  if (!g) return null
-  return sameIds(s.sel, groupMembers(s.doc, g)) ? g : null
+  if (!first) return null
+  const whole = layerChain(s.doc, first).filter(g => sameIds(s.sel, groupMembers(s.doc, g)))
+  if (!whole.length) return null
+  return s.inspectGroup && whole.includes(s.inspectGroup) ? s.inspectGroup : whole[whole.length - 1]
 }

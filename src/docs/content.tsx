@@ -196,21 +196,25 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'groups', title: 'Groups', group: 'Building', keywords: 'group ungroup parent children select scale move photoshop multi selection',
+    id: 'groups', title: 'Groups', group: 'Building', keywords: 'group ungroup parent children select scale move photoshop multi selection merge flatten background overlay combine nested subgroup folder inside',
     summary: 'Combine elements into one unit that moves, scales and animates together.',
     body: () => <>
       <p>Groups work like folders in Photoshop: one <b>parent</b> with its elements inside. A group moves, scales, hides and animates as one unit, and its elements always stay next to each other in the layer list.</p>
       <GroupDemo />
       <div className="rule-grid">
         {[
-          ['Click', 'picks the whole group'],
-          ['Double-click', 'picks one element inside it'],
+          ['Click', 'picks the whole (outer-most) group'],
+          ['Double-click', 'goes one level in: a group inside it, then one element'],
           ['Drag a corner', 'scales everything together, text included'],
           ['Shift-click', 'adds or removes from the selection'],
-          [`${MOD} G`, 'groups the selection (a single element works too)'],
+          [`${MOD} G`, 'groups the selection (a single element works too); on a whole group, puts it in a new group'],
           [`${MOD} Shift G`, 'ungroups'],
+          [`${MOD} E`, 'merges the selection into one image'],
         ].map(([k, v]) => <div key={k} className="rule reveal"><b>{k}</b><span>{v}</span></div>)}
       </div>
+      <p><b>Groups inside groups.</b> Pick whole groups (and layers) and group them: they keep their own groups inside the new one, like folders in folders. In Layers each level is indented and folds open; the arrows move a group or layer among the others in the same group. An outer group's animation wraps the ones inside it, and a looping group restarts everything in it every cycle. Ungroup moves the contents one level up.</p>
+      <p><b>The background too.</b> The overlay sits at the bottom of the Layers list as <b>Background</b>. Shift-click it with other layers (or with a group) and group them: it becomes a layer, looking exactly the same, and moves, scales and animates with the rest. The group stays at the background's place at the bottom, so it never covers your other layers.</p>
+      <p><b>Merge</b> ({MOD} E) flattens still layers, the background included, into one picture, as they look now. Videos, GIFs, looping effects, animated text and live data (brackets, tables, comments) can't be merged: group them instead. {MOD} Z undoes a merge.</p>
       <p>Select a group to rename it in the inspector, give it a <A to="group-animation">template animation and loop</A>, or <b>Save as template</b>.</p>
     </>,
   },

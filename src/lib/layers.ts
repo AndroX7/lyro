@@ -5,6 +5,7 @@ import { ALIGNS } from './textAlign'
 import type { ElimFx, ElimKeyMode, GenFx } from '../types'
 import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
+import { arrange, chainOf, unitsIn } from './groups'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
 
 export const DOTS = ['#ff6b3d', '#ffb547', '#4da3ff', '#3ddc97', '#c084fc', '#ff5d8f', '#5eead4']
@@ -91,6 +92,22 @@ export const FRAME_SHAPES: readonly FrameShape[] = ['circle', 'rounded', 'rect',
 
 export function newTextLayer(patch: Partial<TextLayer>, index: number): TextLayer {
   return { ...TEXT_DEFAULTS, name: `Text ${index + 1}`, dot: DOTS[index % DOTS.length], ...patch, kind: 'text', id: uid() }
+}
+
+/**
+ * The slide's own overlay turned into a layer (like Photoshop's Background → Layer): an image layer
+ * whose picture is the overlay itself, whatever it is (image, video, GIF), so it can be grouped,
+ * moved and merged with the other layers. Its file stays the slide's overlay (nothing is copied).
+ */
+export const BG_ASSET = '@bg'
+export const isBgLayer = (l: Layer): boolean => l.kind === 'image' && l.assetId === BG_ASSET
+/** the overlay's layer, or a picture merged from it: the weather's back pass goes just over it */
+export const isBaseLayer = (l: Layer): boolean => l.kind === 'image' && (l.assetId === BG_ASSET || !!l.base)
+
+/** The overlay as a layer, bottom-most and covering the canvas exactly, so nothing looks different. */
+export function overlayToLayer(doc: Doc): { doc: Doc; id: string } {
+  const l = newImageLayer({ assetId: BG_ASSET, name: 'Background', x: 0, y: 0, w: doc.width, h: doc.height, key: doc.bgKey, base: true }, doc.layers.length)
+  return { doc: { ...doc, bgKey: null, layers: [...doc.layers, l] }, id: l.id }
 }
 
 export function newImageLayer(patch: Partial<ImageLayer> & { assetId: string }, index: number): ImageLayer {
@@ -448,6 +465,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       opacity: num(r.opacity, d.opacity, 0, 1),
       lockAspect: bool(r.lockAspect, d.lockAspect),
       key: normalizeKey(r.key),
+      ...(r.base === true ? { base: true } : {}),
       ...look(),
     }
   }
@@ -506,7 +524,7 @@ export const docAssetIds = (d: { layers: Layer[]; bgKey: ChromaKey | null; elimF
 
 /** Images used by a layer: an image layer's picture, a filled frame's, a bracket's team logos. */
 export function layerAssetIds(l: Layer): string[] {
-  if (l.kind === 'image' || l.kind === 'frame') return [...(l.assetId ? [l.assetId] : []), ...keyAssetIds(l.key)]
+  if (l.kind === 'image' || l.kind === 'frame') return [...(l.assetId && l.assetId !== BG_ASSET ? [l.assetId] : []), ...keyAssetIds(l.key)]
   if (l.kind === 'bracket') return [...Object.values(l.logos), ...(l.eventLogo ? [l.eventLogo] : []), ...(l.travelImage ? [l.travelImage] : [])]
   if (l.kind === 'table') return l.style.panelImg ? [l.style.panelImg] : []
   return []
@@ -534,29 +552,43 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
 }
 
 /**
- * Split the layer list into units: each group's members (kept next to each other) form one unit,
- * every ungrouped layer is a unit of its own. Returns [start, end) index pairs.
+ * Split the layer list into top-level units: each top-level group's block (sub-groups included) is one
+ * unit, every loose layer a unit of its own. Returns [start, end) index pairs.
  */
-export function layerUnits(layers: Layer[]): [number, number][] {
-  const out: [number, number][] = []
-  for (let i = 0; i < layers.length;) {
-    const g = layers[i].group
-    let j = i + 1
-    if (g) while (j < layers.length && layers[j].group === g) j++
-    out.push([i, j])
-    i = j
-  }
-  return out
+export function layerUnits(layers: Layer[], doc: Pick<Doc, 'groupParent'> = {}): [number, number][] {
+  return unitsIn(doc, layers, null).map(([a, b]) => [a, b])
 }
 
-/** Drop group names nobody uses any more. (A group may hold a single layer, e.g. a one-element template.) */
+/**
+ * Drop groups nobody uses any more (a group may hold a single layer, e.g. a one-element template) and
+ * their animations; a sub-group whose parent went away moves up to the next one. Then every group is
+ * made one block again (see arrange).
+ */
 export function tidyGroups(doc: Doc): Doc {
-  const count = new Map<string, number>()
-  for (const l of doc.layers) if (l.group) count.set(l.group, (count.get(l.group) ?? 0) + 1)
+  const used = new Set<string>()
+  for (const l of doc.layers) for (const g of chainOf(doc, l.group)) used.add(g)
   const groups: Record<string, string> = {}
-  for (const [g, n] of count) if (n > 0) groups[g] = doc.groups[g] ?? 'Group'
-  const layers = doc.layers.map(l => (l.group && !groups[l.group] ? { ...l, group: null } : l))
+  for (const g of used) groups[g] = doc.groups[g] ?? 'Group'
+  const groupParent: Record<string, string> = {}
+  for (const g of used) {
+    // the nearest ancestor still in use
+    const up = chainOf(doc, g).slice(1).find(p => used.has(p))
+    if (up) groupParent[g] = up
+  }
+  // a loop in a broken file (a group inside itself): cut where it closes
+  let cut = false
+  for (const g of Object.keys(groupParent)) {
+    const seen = new Set([g])
+    for (let p: string | undefined = groupParent[g]; p; p = groupParent[p]) {
+      // back at itself: it is in the loop, which is cut here; a loop further up is cut at one of its own
+      if (p === g) { delete groupParent[g]; cut = true; break }
+      if (seen.has(p)) break
+      seen.add(p)
+    }
+  }
   const groupFx: Doc['groupFx'] = {}
-  for (const g of Object.keys(groups)) if (doc.groupFx?.[g]) groupFx[g] = doc.groupFx[g]
-  return { ...doc, layers, groups, groupFx }
+  for (const g of used) if (doc.groupFx?.[g]) groupFx[g] = doc.groupFx[g]
+  const next = { ...doc, groups, groupParent, groupFx }
+  // after a cut, once more: groups that were only reachable through the loop are dropped
+  return cut ? tidyGroups(next) : { ...next, layers: arrange(next, doc.layers) }
 }

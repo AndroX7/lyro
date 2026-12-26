@@ -171,7 +171,13 @@ export function normalizeDoc(raw: unknown): Doc {
   if (r.groupFx && typeof r.groupFx === 'object') {
     for (const [g, fx] of Object.entries(r.groupFx)) { const n = normalizeGroupFx(fx); if (n) groupFx[g] = n }
   }
+  // nested groups: only strings, and a group never inside itself (chainOf cuts loops)
+  const groupParent: Record<string, string> = {}
+  if (r.groupParent && typeof r.groupParent === 'object') {
+    for (const [g, p] of Object.entries(r.groupParent)) if (typeof p === 'string' && p && p !== g) groupParent[g] = p
+  }
   return tidyGroups({
+    groupParent,
     name: typeof r.name === 'string' && r.name.trim() ? r.name : 'Untitled overlay',
     width: side(r.width),
     height: r.height == null ? 1080 : side(r.height),

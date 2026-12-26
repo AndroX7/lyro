@@ -1,12 +1,13 @@
 import { create } from 'zustand'
 import { ensureFxAssets } from './gl3d'
-import { useStore } from '../store'
+import { selectedGroup, useStore } from '../store'
 import type { CustomFont, GroupFx, Layer } from '../types'
 import { makeAsset, replayGroup } from './actions'
 import { canvasToBlob } from './files'
 import { ensureFonts, registerCustomFont } from './fonts'
 import { boundsOf, layerX, layerY } from './geometry'
-import { cloneLayer, layerAssetIds, layerFonts, normalizeGroupFx, normalizeLayer, scaleLayer, uid } from './layers'
+import { chainOf, memberIds, parentOf } from './groups'
+import { cloneLayer, isBgLayer, layerAssetIds, layerFonts, normalizeGroupFx, normalizeLayer, scaleLayer, uid } from './layers'
 import { deleteRecord, getAllWithPrefix, getRecord, putRecord } from './persist'
 import type { StoredAsset } from './projectFile'
 import { drawScene } from './render'
@@ -33,6 +34,8 @@ interface TemplateRecord {
   canvasH?: number
   /** the template's own animation / loop */
   fx?: GroupFx
+  /** groups inside the template (absent in older ones): names, nesting (absent = right in the template) and animations; layers name theirs in `group` */
+  inner?: { groups: Record<string, string>; parents: Record<string, string>; fx: Record<string, GroupFx> }
   /** positions are relative to the bounding box */
   layers: Layer[]
   assets: StoredAsset[]
@@ -90,15 +93,25 @@ async function renderThumb(layers: Layer[], x: number, y: number, w: number, h: 
 /** Save the given layers as a template. Returns its name. */
 export async function saveTemplate(ids: string[], name?: string) {
   const { doc, assets, fonts } = useStore.getState()
-  const picked = doc.layers.filter(l => ids.includes(l.id) && l.visible)
-  if (!picked.length) return toast('Select the visible layers you want in the template.')
+  // the overlay's layer stays with its slide: it has no file of its own to save
+  const picked = doc.layers.filter(l => ids.includes(l.id) && l.visible && !isBgLayer(l))
+  if (!picked.length) return toast('Select the visible layers you want in the template (the background is not saved in templates).')
   const { width: W, height: H } = doc
   const b = boundsOf(picked, W, H)
   const usedAssets = new Set(picked.flatMap(layerAssetIds))
   const families = new Set(picked.flatMap(layerFonts))
   // a whole group keeps its name
-  const group = picked[0].group
-  const wholeGroup = !!group && picked.length > 1 && picked.every(l => l.group === group) && doc.layers.filter(l => l.group === group).length === picked.length
+  const group = selectedGroup({ doc, sel: picked.map(l => l.id), inspectGroup: useStore.getState().inspectGroup })
+  const wholeGroup = !!group && picked.length > 1
+  // the groups inside it, whole, keep their nesting
+  const ids2 = new Set(picked.map(l => l.id))
+  const inner = new Set(Object.keys(doc.groups).filter(g => g !== group && memberIds(doc, g).every(id => ids2.has(id))))
+  const innerOf = (g: string | null) => chainOf(doc, g).find(x => inner.has(x)) ?? null
+  const tree = inner.size ? {
+    groups: Object.fromEntries([...inner].map(g => [g, doc.groups[g]])),
+    parents: Object.fromEntries([...inner].flatMap(g => { const p = innerOf(parentOf(doc, g)); return p ? [[g, p]] : [] })),
+    fx: Object.fromEntries([...inner].flatMap(g => (doc.groupFx[g] ? [[g, doc.groupFx[g]]] : []))),
+  } : undefined
   const n = useTemplates.getState().items.length + 1
   const rec: TemplateRecord = {
     id: uid('T'),
@@ -107,7 +120,8 @@ export async function saveTemplate(ids: string[], name?: string) {
     w: b.w, h: b.h,
     x: b.x, y: b.y, canvasW: W, canvasH: H,
     fx: wholeGroup ? doc.groupFx[group] : undefined,
-    layers: picked.map(l => ({ ...l, x: layerX(l, W) - b.x, y: layerY(l, H) - b.y, group: null, locked: false })),
+    inner: tree,
+    layers: picked.map(l => ({ ...l, x: layerX(l, W) - b.x, y: layerY(l, H) - b.y, group: innerOf(l.group), locked: false })),
     assets: Object.values(assets).filter(a => usedAssets.has(a.id)).map(({ id, name, blob }) => ({ id, name, blob })),
     fonts: fonts.filter(f => families.has(f.family)),
     thumb: await renderThumb(picked, b.x, b.y, b.w, b.h),
@@ -119,7 +133,7 @@ export async function saveTemplate(ids: string[], name?: string) {
   }
   useTemplates.setState(s => ({ items: [toItem(rec), ...s.items] }))
   // on the canvas too, the saved layers become one unit named after the template, and play together once
-  const unit = wholeGroup ? group : useStore.getState().groupLayers(picked.map(l => l.id), rec.name)
+  const unit = wholeGroup ? group! : useStore.getState().groupLayers(picked.map(l => l.id), rec.name)
   if (unit) replayGroup(unit)
   toast(`Saved template "${rec.name}". Find it in the Templates tab.`)
 }
@@ -155,6 +169,7 @@ export async function insertTemplate(id: string) {
   ox = Math.round(Math.min(Math.max(0, ox), W - w))
   oy = Math.round(Math.min(Math.max(0, oy), H - h))
   const group = uid('G')
+  const ids = new Map(Object.keys(rec.inner?.groups ?? {}).map(g => [g, uid('G')]))
   // saved by older versions: fill in fields added since (text effects…) the same way projects are loaded
   // a template always comes in fresh: an eliminated mark saved with it is dropped
   // a generator inserted twice must not share its counter: fresh link ids per insert
@@ -164,10 +179,19 @@ export async function insertTemplate(id: string) {
   const layers = rec.layers.map((raw, i) => { const { dead: _dead, ...l } = normalizeLayer(raw, i); return (l.link ? { ...l, link: links.get(l.link) ?? links.set(l.link, uid('K')).get(l.link) } : l) as Layer })
     .map(l => (l.kind === 'bracket' && l.split ? { ...l, split: splits.get(l.split) ?? splits.set(l.split, uid('S')).get(l.split)! } : l)).map(l => {
     const placed = scaleLayer(l, k, l.x ?? 0, l.y ?? 0, 0, 0)
-    return cloneLayer(placed, { x: (placed.x ?? 0) + ox, y: (placed.y ?? 0) + oy, group })
+    return cloneLayer(placed, { x: (placed.x ?? 0) + ox, y: (placed.y ?? 0) + oy, group: (l.group && ids.get(l.group)) || group })
   })
   const fx = normalizeGroupFx(rec.fx)
-  useStore.getState().insertLayers(layers, { [group]: rec.name }, fx ? { [group]: fx } : {})
+  // its inner groups, with fresh ids, nested as saved
+  const groups: Record<string, string> = { [group]: rec.name }, parents: Record<string, string> = {}, fxs: Record<string, GroupFx> = fx ? { [group]: fx } : {}
+  for (const [g, n] of ids) {
+    groups[n] = typeof rec.inner?.groups[g] === 'string' ? rec.inner.groups[g] : 'Group'
+    const p = rec.inner?.parents[g]
+    parents[n] = (p && ids.get(p)) || group
+    const f = normalizeGroupFx(rec.inner?.fx[g])
+    if (f) fxs[n] = f
+  }
+  useStore.getState().insertLayers(layers, groups, fxs, parents)
   replayGroup(group)
   const where = !saved ? 'in the centre' : rec.canvasW === W && rec.canvasH === H ? `at its saved spot (${ox}, ${oy})` : 'at its saved spot, adjusted to this canvas size'
   toast(`Added "${rec.name}" ${where}.${k < 1 ? ' It was scaled down to fit.' : ''}`)

@@ -201,6 +201,8 @@ export interface ImageLayer extends LayerBase, ImageLook {
   lockAspect: boolean
   /** green-screen removal, null = off */
   key: ChromaKey | null
+  /** the overlay (or a picture merged from it): the weather's back pass is drawn just over it */
+  base?: boolean
 }
 
 export type FrameShape = 'circle' | 'rounded' | 'rect' | 'hexagon' | 'diamond'
@@ -607,6 +609,8 @@ export interface Doc {
   layers: Layer[]
   /** group id → group name */
   groups: Record<string, string>
+  /** group id → the group it sits in (nested groups); top-level groups have no entry */
+  groupParent?: Record<string, string>
   /** green-screen removal on the overlay/background, null = off */
   bgKey: ChromaKey | null
   /** group id → group animation / loop (absent = none) */

@@ -380,6 +380,8 @@ b.inline{display:inline;color:var(--text)}
 .lrow.grow{color:var(--text)}
 .lrow .caret{opacity:1;width:18px;margin-left:-6px;transform:rotate(-90deg);transition:transform .12s}
 .lrow .caret.open{transform:none}
+.lrow.bgrow .dot{background:var(--faint)}
+.lrow.bgrow .lbtn{opacity:.6}
 .lcount{font:500 10px var(--mono);color:var(--faint);background:var(--field);padding:1px 5px;border-radius:4px;margin-left:4px}
 
 .tgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}

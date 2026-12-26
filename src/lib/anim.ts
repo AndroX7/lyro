@@ -1,6 +1,7 @@
 import type { AnimAfter, AnimEasing, AnimType, Doc, Layer, LayerAnim } from '../types'
 import { boundsOf, layerRect, type Rect } from './geometry'
 import { rowIntroLength } from './tableDraw'
+import { chainOf, depthOf, inGroup, layerChain } from './groups'
 
 /**
  * Layer animations (PowerPoint-style entrances). A layer's look at time `t` (seconds since the
@@ -65,7 +66,10 @@ function bounceOut(p: number) {
 /** Length of one run (or one loop cycle) of an animation. */
 export const animLength = (a: LayerAnim) => a.delay + a.duration + (a.after === 'stay' ? 0 : a.hold + a.duration)
 
-const visibleMembers = (doc: Doc, g: string) => doc.layers.filter(l => l.group === g && l.visible)
+/** a group's visible layers, in its sub-groups too */
+const visibleMembers = (doc: Doc, g: string) => doc.layers.filter(l => l.visible && inGroup(doc, l, g))
+/** the groups inside `g` (any depth) with an animation of their own */
+const innerFx = (doc: Doc, g: string) => Object.keys(doc.groupFx ?? {}).filter(x => x !== g && chainOf(doc, x).includes(g))
 /** groups with an animation or loop that still have something visible */
 const activeGroups = (doc: Doc) => Object.keys(doc.groupFx ?? {}).filter(g => visibleMembers(doc, g).length)
 
@@ -78,6 +82,8 @@ export function groupPeriod(doc: Doc, g: string): number | null {
   if (!fx || fx.loop == null) return null
   let base = fx.anim ? animLength(fx.anim) : 0
   for (const l of visibleMembers(doc, g)) if (l.anim) base = Math.max(base, animLength(l.anim))
+  // a sub-group's own entrance plays inside each cycle too
+  for (const x of innerFx(doc, g)) { const a = doc.groupFx[x].anim; if (a) base = Math.max(base, animLength(a)) }
   const p = base + fx.loop
   return p > 0 ? p : null
 }
@@ -93,13 +99,16 @@ export function groupTime(doc: Doc, g: string | null, t: number) {
 export function timelineLength(doc: Doc): number {
   let end = 0
   const looping = new Set(activeGroups(doc).filter(g => groupPeriod(doc, g)))
+  // inside a looping group everything is covered by its cycle
+  const inLoop = (chain: string[]) => chain.some(g => looping.has(g))
   for (const l of doc.layers) {
-    if (!l.anim || !l.visible || (l.group && looping.has(l.group))) continue
+    if (!l.anim || !l.visible || inLoop(layerChain(doc, l))) continue
     end = Math.max(end, animLength(l.anim) + (l.anim.after === 'stay' ? 1 : 0))
   }
   // a table's rows coming in one after another
   for (const l of doc.layers) if (l.kind === 'table' && l.visible && l.rowIntro) end = Math.max(end, rowIntroLength(l) + 0.5)
   for (const g of activeGroups(doc)) {
+    if (inLoop(chainOf(doc, g).slice(1))) continue
     const fx = doc.groupFx[g], p = groupPeriod(doc, g)
     if (p) end = Math.max(end, p) // exactly one cycle, so an exported GIF loops seamlessly
     else if (fx.anim) end = Math.max(end, animLength(fx.anim) + (fx.anim.after === 'stay' ? 1 : 0))
@@ -187,18 +196,32 @@ export interface GroupFrame {
 /**
  * Per-group timing and block animation, for the renderer. `t` is the overlay clock; `groupT` holds
  * groups whose own clock was restarted (replay): their animations run from that moment instead.
+ * A group inside another runs on its parent's time (a looping parent restarts it every cycle).
  */
 export function groupFrames(doc: Doc, t: number | undefined, groupT: Record<string, number> = {}): Map<string, GroupFrame> {
   const out = new Map<string, GroupFrame>()
-  const ids = new Set([...activeGroups(doc), ...Object.keys(groupT).filter(g => doc.groups[g])])
+  const ids = [...new Set([...activeGroups(doc), ...Object.keys(groupT).filter(g => doc.groups[g])])]
+  // parents first, so their time is known when their sub-groups are worked out
+  ids.sort((a, b) => depthOf(doc, a) - depthOf(doc, b))
   for (const g of ids) {
-    const base = groupT[g] ?? t
+    const up = chainOf(doc, g).slice(1).find(p => out.has(p))
+    const base = groupT[g] ?? (up ? out.get(up)!.t : t)
     if (base === undefined) continue
     const gt = groupTime(doc, g, base)
     const box = boundsOf(visibleMembers(doc, g), doc.width, doc.height)
     out.set(g, { t: gt, state: boxState(doc.groupFx?.[g]?.anim ?? null, gt, box, doc.width, doc.height, false), box })
   }
   return out
+}
+
+/**
+ * The frames of the groups a layer is in, outer first (only groups that animate or replay), and the
+ * time its own animation runs on: the innermost such group's, else the overlay's.
+ */
+export function layerFrames(doc: Doc, frames: Map<string, GroupFrame>, l: Layer, t: number | undefined) {
+  if (!l.group || !frames.size) return { list: [] as GroupFrame[], t }
+  const list = layerChain(doc, l).map(g => frames.get(g)).filter((f): f is GroupFrame => !!f).reverse()
+  return { list, t: list.length ? list[list.length - 1].t : t }
 }
 
 /** true while a group (its block or any element) still changes after its own time t */
