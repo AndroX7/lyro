@@ -5,7 +5,7 @@ import { DEFAULT_COUNT, GENERATOR_ASSET, counterLayers, ensureGeneratorAsset } f
 import { groupDoc } from './grouping'
 import { memberIds } from './groups'
 import { AD_DEFAULTS, adBreakOf } from './ads'
-import { replayAds, withAds } from './adContent'
+import { BLOCKS, blockRects, replayAds, withAds } from './adContent'
 import { loadAsset } from './media'
 import { pickFile } from './files'
 
@@ -94,12 +94,12 @@ export async function addGameSet() {
 }
 
 /**
- * Ads: the ad break's eleven blocks (ice blue to begin with), with Show ads / Hide ads, and `count` ads
- * to switch between. One per slide. `layout` 'template': the blocks come filled with their texts and
- * picture frames; 'custom': plain blocks (Block 1…11, same places), each ad laid out with texts and
- * media of its own in the Ads popup.
+ * Ads: the ad break's blocks (ice blue to begin with), with Show ads / Hide ads, and `count` ads to
+ * switch between. One per slide. `layout` 'template': eleven blocks filled with their texts and picture
+ * frames; 'custom': `blockCount` plain blocks (Block 1…N), each ad laid out with texts and media of its
+ * own in the Ads popup.
  */
-export function addAdBreak(count = 1, layout: 'template' | 'custom' = 'template') {
+export function addAdBreak(count = 1, layout: 'template' | 'custom' = 'template', blockCount: number = BLOCKS.default) {
   const s = useStore.getState()
   if (!s.bg) return toast('Import an overlay (or make a blank canvas) first.')
   if (adBreakOf(s.doc)) return toast('This slide already has ads: Show ads on the canvas toolbar, or remove them in the Ad break card (Replace tab).')
@@ -158,9 +158,13 @@ export function addAdBreak(count = 1, layout: 'template' | 'custom' = 'template'
   ])
   const frameLine = { name: 'Picture frame', layers: [box('Picture frame', colW, 0, 1920 - colW, top, { paint: 'none', stroke: true, strokeC: '#8fdcff', strokeW: U(4) })] }
   if (layout === 'custom') {
-    // the same eleven places, plain: Block 1…9 down the column, 10 and 11 along the bottom
-    const rects = [...ys.slice(0, -1).map((_, i) => at(i)), [cL, top, cW, bandH] as const, [kL, top, kW, bandH] as const]
-    const blocks = rects.map(([x, y, w, h], i) => box(`Block ${i + 1}`, x, y, w, h, [3, 5, 7].includes(i)
+    // plain blocks: eleven in the template's places (Block 1…9 down the column, 10 and 11 along the
+    // bottom), any other number laid out evenly in the same space
+    const rects = blockCount === BLOCKS.default
+      ? [...ys.slice(0, -1).map((_, i) => at(i)), [cL, top, cW, bandH] as const, [kL, top, kW, bandH] as const]
+      : blockRects(1920, 1080, scale, blockCount)
+    const light = blockCount === BLOCKS.default ? [3, 5, 7] : []
+    const blocks = rects.map(([x, y, w, h], i) => box(`Block ${i + 1}`, x, y, w, h, light.includes(i)
       ? { paint: 'linear', c1: '#3a9bd9', c2: '#8fdcff', angle: 0, block: `Block ${i + 1}` }
       : { paint: 'linear', c1: '#0e2f52', c2: '#2c7fb8', angle: 90, block: `Block ${i + 1}` }))
     const made = insertGrouped(s.doc, [frameLine, { name: 'Blocks', layers: blocks.reverse() }], [], 'Ads')

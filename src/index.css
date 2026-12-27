@@ -1212,3 +1212,7 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
   .ads-edit.custom{grid-template-columns:1fr}
 }
 .ads-tools .seg button{white-space:nowrap}
+.ads-bcount{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.ads-bcount .tb-step-row{width:120px}
+.ads-create .lbl+.tb-step-row{margin-top:4px}
+.ads-tools .seg{flex:none}

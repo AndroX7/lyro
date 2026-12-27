@@ -6,7 +6,7 @@ import { LayerInspector, Swatch } from './Inspector'
 import { InPopup } from './inPopup'
 import { Icon } from './icons'
 import { adBreakOf } from '../lib/ads'
-import { MAX_ADS, addAd, addAdMedia, addAdText, adBlocks, adFields, adsOf, docShowing, itemsOf, mediaOf, moveAd, moveAdItem, paintBlocks, pickAdPic, removeAd, removeAdMedia, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
+import { BLOCKS, MAX_ADS, addAd, addAdMedia, addAdText, adBlocks, adFields, adsOf, docShowing, itemsOf, mediaOf, moveAd, moveAdItem, paintBlocks, pickAdPic, setBlockCount, removeAd, removeAdMedia, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
 import { addAdBreak, pickShapeImage, setAdBreak, setAdSpeed } from '../lib/gameSet'
 import { drawScene } from '../lib/render'
 import { inGroup } from '../lib/groups'
@@ -54,6 +54,7 @@ function AdsDialogInner() {
 function CreateAds() {
   const [count, setCount] = useState(3)
   const [layout, setLayout] = useState<'template' | 'custom'>('template')
+  const [blockCount, setBlockN] = useState(BLOCKS.default)
   const hasBg = useStore(s => !!s.bg)
   const choice = (id: 'template' | 'custom', title: string, note: string) => (
     <button role="radio" aria-checked={layout === id} className={'ads-layout' + (layout === id ? ' on' : '')} onClick={() => setLayout(id)}>
@@ -69,25 +70,44 @@ function CreateAds() {
     <div className="lbl ads-lbl">Layout</div>
     <div className="ads-layouts" role="radiogroup" aria-label="Ad layout">
       {choice('template', 'Template', 'Ready-made blocks (hero art, reasons, combo, counter pick): each ad fills in their texts and pictures.')}
-      {choice('custom', 'Custom', 'Eleven plain blocks you colour, move and size: each ad gets texts, pictures and videos of its own, placed anywhere.')}
+      {choice('custom', 'Custom', 'Plain blocks, as many as you like, that you colour, move and size: each ad gets texts, pictures and videos of its own, placed anywhere.')}
     </div>
+    {layout === 'custom' && <div className="ads-create">
+      <div className="lbl">How many blocks?</div>
+      <Stepper value={blockCount} min={BLOCKS.min} max={BLOCKS.max} onChange={setBlockN} label="Number of blocks" />
+      <p className="help sub">{blockCount === BLOCKS.default ? 'Eleven: the template’s places (nine down the left, two along the bottom).' : 'Laid out evenly down the left and along the bottom.'} You can change it later in the Ads popup (Blocks).</p>
+    </div>}
     <div className="ads-create">
       <div>
         <div className="lbl">How many ads?</div>
-        <div className="tb-step-row">
-          <button className="btn icon" disabled={count <= 1} onClick={() => setCount(c => c - 1)} aria-label="Fewer ads">−</button>
-          <input className="in mono" inputMode="numeric" value={count} aria-label="Number of ads"
-            onChange={e => { const v = Number(e.target.value.replace(/\D/g, '')); if (Number.isFinite(v)) setCount(Math.max(1, Math.min(MAX_ADS, v))) }} />
-          <button className="btn icon" disabled={count >= MAX_ADS} onClick={() => setCount(c => c + 1)} aria-label="More ads">+</button>
-        </div>
+        <Stepper value={count} min={1} max={MAX_ADS} onChange={setCount} label="Number of ads" />
         <p className="help sub">They share the eleven blocks (an ice blue gradient to begin with, each block's background yours to change); each ad gets its own {layout === 'custom' ? 'texts, pictures and videos' : 'texts and pictures'}. You can add or remove ads later.</p>
       </div>
     </div>
     <div className="dialog-foot">
       <button className="btn" onClick={close}>Cancel</button>
-      <button className="btn primary" disabled={!hasBg} onClick={() => addAdBreak(count, layout)}>Add {count} {count === 1 ? 'ad' : 'ads'}</button>
+      <button className="btn primary" disabled={!hasBg} onClick={() => addAdBreak(count, layout, blockCount)}>Add {count} {count === 1 ? 'ad' : 'ads'}</button>
     </div>
   </>
+}
+
+/** − [n] + kept in min…max; a typed number counts once it is done (Enter / leaving the box), so typing 20 never passes through 2 */
+function Stepper({ value, min, max, onChange, label }: { value: number; min: number; max: number; onChange: (v: number) => void; label: string }) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const done = () => {
+    if (draft == null) return
+    const v = Number(draft.replace(/\D/g, ''))
+    setDraft(null)
+    if (draft.trim() && Number.isFinite(v)) onChange(Math.max(min, Math.min(max, v)))
+  }
+  return (
+    <div className="tb-step-row">
+      <button className="btn icon" disabled={value <= min} onClick={() => onChange(value - 1)} aria-label={`Fewer (${label})`}>−</button>
+      <input className="in mono" inputMode="numeric" value={draft ?? value} aria-label={label}
+        onChange={e => setDraft(e.target.value)} onBlur={done} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.stopPropagation(); setDraft(null) } }} />
+      <button className="btn icon" disabled={value >= max} onClick={() => onChange(value + 1)} aria-label={`More (${label})`}>+</button>
+    </div>
+  )
 }
 
 /* ---------- editing ---------- */
@@ -446,6 +466,11 @@ function CustomAds({ ads }: { ads: AdBreak }) {
             <button role="tab" aria-selected={mode === 'items'} className={mode === 'items' ? 'on' : ''} onClick={() => pickMode('items')} title="Move and size this ad's texts, pictures and videos">Texts &amp; media</button>
             <button role="tab" aria-selected={mode === 'blocks'} className={mode === 'blocks' ? 'on' : ''} onClick={() => pickMode('blocks')} title="Move and size the blocks (shared by every ad)">Blocks</button>
           </div>
+          {mode === 'blocks' && <label className="ads-bcount" title="How many blocks: changing it lays them all out again evenly (colours are kept)">
+            <span>How many</span>
+            <Stepper value={blocks.length} min={BLOCKS.min} max={BLOCKS.max} label="Number of blocks"
+              onChange={n => { if (n === blocks.length) return; setBlockCount(n); setTargets(new Set(adBlocks(useStore.getState().doc).map(b => b.id))) }} />
+          </label>}
           <span className="grow" />
           <button className="btn" onClick={() => add(addAdText(sel))}><Icon.plus />Text</button>
           <button className="btn" onClick={() => void addAdMedia(sel).then(add)}><Icon.plus />Picture / video</button>
@@ -453,7 +478,7 @@ function CustomAds({ ads }: { ads: AdBreak }) {
         <LayoutCanvas i={sel} adId={ad.id} movable={movable} focus={focus} onFocus={choose} numbers={mode === 'blocks' ? blocks : null} hover={hover} />
         <p className="help sub ads-hint">{mode === 'items'
           ? 'Drag to move, the corner to size (a text’s corner scales its letters too). Snaps to the blocks and the other items; hold Alt to place freely. Arrows nudge, Delete removes, Ctrl+D duplicates.'
-          : 'Drag a block to move it, its corner to size it; every ad shares the blocks. Pick a block for its own settings (a picture as its background, rounded corners…).'}</p>
+          : 'Drag a block to move it, its corner to size it; every ad shares the blocks. Pick a block for its own settings (a picture as its background, rounded corners…). Changing how many lays them all out again evenly, colours kept.'}</p>
         <AdActions ads={ads} ad={ad} sel={sel} current={current} />
         <fieldset className="ads-sec ads-items">
           <legend>{ad.name}: texts &amp; media <span className="dim">(top first)</span></legend>

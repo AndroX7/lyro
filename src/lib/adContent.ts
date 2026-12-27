@@ -269,6 +269,66 @@ export function moveAdItem(id: string, up: boolean) {
   s.commit()
 }
 
+/* ---------- the blocks: how many, and their colours ---------- */
+
+export const BLOCKS = { min: 1, max: 24, default: 11 }
+
+/**
+ * `n` blocks laid out evenly in the space the shrunk picture leaves: a column on the left (full height)
+ * and, from two blocks on, a band along the bottom (about two blocks in eleven: 11 → 9 + 2, like the
+ * template). In reading order, as [x, y, w, h] on a W × H canvas.
+ */
+export function blockRects(W: number, H: number, scale: number, n: number): [number, number, number, number][] {
+  n = Math.max(BLOCKS.min, Math.min(BLOCKS.max, Math.round(n)))
+  const colW = Math.round(W * (1 - scale)), top = Math.round(H * scale)
+  const band = n >= 2 ? Math.max(1, Math.round(n * 2 / 11)) : 0
+  const col = n - band
+  const out: [number, number, number, number][] = []
+  for (let i = 0; i < col; i++) {
+    const y0 = Math.round(H * i / col), y1 = Math.round(H * (i + 1) / col)
+    out.push([0, y0, colW, y1 - y0])
+  }
+  for (let i = 0; i < band; i++) {
+    const x0 = colW + Math.round((W - colW) * i / band), x1 = colW + Math.round((W - colW) * (i + 1) / band)
+    out.push([x0, top, x1 - x0, H - top])
+  }
+  return out
+}
+
+/**
+ * A custom ad break with `n` blocks, laid out again evenly (one undo step). The blocks it keeps keep
+ * their colours and settings; new ones look like the last one; the ones beyond `n` go. Blocks still
+ * called "Block N" are renumbered; ones renamed by hand keep their name.
+ */
+export function setBlockCount(n: number) {
+  const s = useStore.getState()
+  const ads = adBreakOf(s.doc)
+  const blocks = adBlocks(s.doc)
+  if (!ads || !blocks.length) return
+  n = Math.max(BLOCKS.min, Math.min(BLOCKS.max, Math.round(n)))
+  const rects = blockRects(s.doc.width, s.doc.height, ads.scale, n)
+  const last = blocks[blocks.length - 1]
+  const named = (l: ShapeLayer, i: number) => (/^Block \d+$/.test(l.name) ? { name: `Block ${i + 1}`, block: `Block ${i + 1}` } : {})
+  const placed = new Map(blocks.slice(0, n).map((l, i) => {
+    const [x, y, w, h] = rects[i]
+    return [l.id, { ...l, ...named(l, i), x, y, w, h, rotation: 0 }]
+  }))
+  const extra = rects.slice(blocks.length).map(([x, y, w, h], j) => {
+    const i = blocks.length + j
+    return { ...last, id: uid(), name: `Block ${i + 1}`, block: `Block ${i + 1}`, x, y, w, h, rotation: 0 }
+  })
+  const gone = new Set(blocks.slice(n).map(l => l.id))
+  // new blocks go just over the top-most one (Block 1 is the bottom-most), in the blocks' group
+  const topAt = s.doc.layers.findIndex(l => placed.has(l.id))
+  const layers = s.doc.layers.flatMap((l, i) => {
+    if (gone.has(l.id)) return []
+    const me = placed.get(l.id) ?? l
+    return i === topAt ? [...[...extra].reverse(), me] : [me]
+  })
+  useStore.setState({ doc: { ...s.doc, layers }, sel: s.sel.filter(id => !gone.has(id)) })
+  s.commit()
+}
+
 /* ---------- the blocks' colours ---------- */
 
 /** The ad break's blocks in reading order (Block 1 first), shared by every ad. */
