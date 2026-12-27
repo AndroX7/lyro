@@ -96,7 +96,7 @@ export async function addGameSet() {
 /**
  * Ads: the ad break's blocks (ice blue to begin with), with Show ads / Hide ads, and `count` ads to
  * switch between. One per slide. `layout` 'template': eleven blocks filled with their texts and picture
- * frames; 'custom': `blockCount` plain blocks (Block 1…N), each ad laid out with texts and media of its
+ * frames; 'custom': `blockCount` plain blocks (Block 1…N; 0 = none yet, drawn by hand), each ad laid out with texts and media of its
  * own in the Ads popup.
  */
 export function addAdBreak(count = 1, layout: 'template' | 'custom' = 'template', blockCount: number = BLOCKS.default) {
@@ -160,17 +160,18 @@ export function addAdBreak(count = 1, layout: 'template' | 'custom' = 'template'
   if (layout === 'custom') {
     // plain blocks: eleven in the template's places (Block 1…9 down the column, 10 and 11 along the
     // bottom), any other number laid out evenly in the same space
-    const rects = blockCount === BLOCKS.default
+    const rects = blockCount <= 0 ? [] : blockCount === BLOCKS.default
       ? [...ys.slice(0, -1).map((_, i) => at(i)), [cL, top, cW, bandH] as const, [kL, top, kW, bandH] as const]
       : blockRects(1920, 1080, scale, blockCount)
     const light = blockCount === BLOCKS.default ? [3, 5, 7] : []
     const blocks = rects.map(([x, y, w, h], i) => box(`Block ${i + 1}`, x, y, w, h, light.includes(i)
       ? { paint: 'linear', c1: '#3a9bd9', c2: '#8fdcff', angle: 0, block: `Block ${i + 1}` }
       : { paint: 'linear', c1: '#0e2f52', c2: '#2c7fb8', angle: 90, block: `Block ${i + 1}` }))
-    const made = insertGrouped(s.doc, [frameLine, { name: 'Blocks', layers: blocks.reverse() }], [], 'Ads')
+    // none (Draw my own): they are drawn in the Ads popup, so only the frame goes in for now
+    const made = insertGrouped(s.doc, blocks.length ? [frameLine, { name: 'Blocks', layers: blocks.reverse() }] : [frameLine], [], 'Ads')
     useStore.setState({ doc: withAds({ ...made.doc, ads: { group: made.group, on: false, ...AD_DEFAULTS, layout: 'custom' } }, count), sel: [], editing: null, tool: 'select' })
     useStore.getState().commit()
-    toast('Custom ads added. Lay each one out in the Ads popup: add texts, pictures and videos anywhere in the blocks.')
+    toast(blocks.length ? 'Custom ads added. Lay each one out in the Ads popup: add texts, pictures and videos anywhere in the blocks.' : 'Custom ads added. Draw the blocks in the Ads popup (Blocks), then add texts, pictures and videos to each ad.')
     return
   }
   // on top of everything: the blocks only ever show outside the shrunk picture anyway

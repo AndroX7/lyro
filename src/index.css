@@ -1136,7 +1136,7 @@ button.gname{justify-content:center}
 .ads-live{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--faint);flex:none}
 .ads-live.on{background:var(--accent);border-color:var(--accent)}
 .ads-list-btns{margin-top:8px;display:flex;flex-direction:column;gap:6px}
-.ads-main{overflow:auto;min-height:0;padding-right:6px}
+.ads-main{overflow:auto;min-height:0;padding-right:6px;scrollbar-gutter:stable}
 .ads-preview{width:100%;max-width:560px;height:auto;margin:0 auto;border-radius:8px;background:repeating-conic-gradient(#2a2e35 0 25%,#1d2026 0 50%) 0 0/16px 16px;display:block}
 .ads-actions{display:flex;gap:8px;align-items:center;margin:10px 0}
 .ads-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
@@ -1183,6 +1183,8 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 .ads-schema.plain .t1{left:20%;bottom:4%;font:700 10px/1 system-ui,sans-serif;color:#fff;font-style:normal}
 .ads-schema.plain .m1{left:3%;top:30%;width:10%;height:22%;border-radius:3px;background:#ffb347}
 .dialog.ads-dialog.custom{width:min(1480px,100%)}
+/* the custom editor keeps its size: drawing the first block (or picking one) never moves the canvas under the pointer */
+.dialog.ads-dialog.custom.edit{height:calc(100vh - 56px)}
 .ads-edit.custom{grid-template-columns:170px minmax(0,1fr) 330px}
 .ads-tools{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 .ads-tools .grow{flex:1}
@@ -1225,3 +1227,6 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 .bp-pic .img-fit{margin-left:4px}
 .seg.card-fx button{padding-left:4px;padding-right:4px}
 .fx-dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:-1px;box-shadow:0 0 0 1px var(--line-2)}
+.ads-tools .btn.on{background:color-mix(in srgb,var(--accent) 22%,transparent);border-color:var(--accent);color:var(--text)}
+.ads-create .lbl+.seg{margin:4px 0 6px}
+.ads-create .seg+.lbl,.ads-create .help+.lbl{margin-top:10px}

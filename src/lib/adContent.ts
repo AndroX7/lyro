@@ -1,8 +1,9 @@
 import { useStore } from '../store'
+import type { Rect } from './geometry'
 import type { AdBreak, AdContent, Doc, FrameLayer, ImageLayer, Layer, ShapeLayer, TextLayer } from '../types'
 import { AD_SCALE, adBreakOf } from './ads'
 import { inGroup } from './groups'
-import { newImageLayer, newTextLayer, uid } from './layers'
+import { newImageLayer, newShapeLayer, newTextLayer, uid } from './layers'
 import { groupHasAnimation } from './anim'
 import { replayGroupLive } from './liveScene'
 import { MEDIA_ACCEPT, loadAsset } from './media'
@@ -304,7 +305,7 @@ export function setBlockCount(n: number) {
   const s = useStore.getState()
   const ads = adBreakOf(s.doc)
   const blocks = adBlocks(s.doc)
-  if (!ads || !blocks.length) return
+  if (!ads) return
   n = Math.max(BLOCKS.min, Math.min(BLOCKS.max, Math.round(n)))
   const rects = blockRects(s.doc.width, s.doc.height, ads.scale, n)
   const last = blocks[blocks.length - 1]
@@ -313,20 +314,50 @@ export function setBlockCount(n: number) {
     const [x, y, w, h] = rects[i]
     return [l.id, { ...l, ...named(l, i), x, y, w, h, rotation: 0 }]
   }))
-  const extra = rects.slice(blocks.length).map(([x, y, w, h], j) => {
-    const i = blocks.length + j
-    return { ...last, id: uid(), name: `Block ${i + 1}`, block: `Block ${i + 1}`, x, y, w, h, rotation: 0 }
-  })
+  const extra = rects.slice(blocks.length).map(([x, y, w, h], j) => newBlock(s.doc, last, blocks.length + j, { x, y, w, h }))
   const gone = new Set(blocks.slice(n).map(l => l.id))
+  const kept = s.doc.layers.flatMap(l => (gone.has(l.id) ? [] : [placed.get(l.id) ?? l]))
   // new blocks go just over the top-most one (Block 1 is the bottom-most), in the blocks' group
-  const topAt = s.doc.layers.findIndex(l => placed.has(l.id))
-  const layers = s.doc.layers.flatMap((l, i) => {
-    if (gone.has(l.id)) return []
-    const me = placed.get(l.id) ?? l
-    return i === topAt ? [...[...extra].reverse(), me] : [me]
-  })
+  const layers = extra.length ? withBlocks({ ...s.doc, layers: kept }, ads, [...extra].reverse()) : kept
   useStore.setState({ doc: { ...s.doc, layers }, sel: s.sel.filter(id => !gone.has(id)) })
   s.commit()
+}
+
+/** How a block starts when there is none to look like: the custom layout's dark blue gradient. */
+const BLOCK_LOOK: Partial<ShapeLayer> = { form: 'rect', radius: 0, paint: 'linear', c1: '#0e2f52', c2: '#2c7fb8', angle: 90 }
+
+/** Block number `i + 1` at `r`: a copy of `like` (colours, shape, picture…), or a plain one. */
+function newBlock(doc: Doc, like: ShapeLayer | undefined, i: number, r: Rect): ShapeLayer {
+  const name = `Block ${i + 1}`
+  const at = { x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) }
+  return like
+    ? { ...like, ...at, id: uid(), name, block: name, rotation: 0, visible: true, locked: false }
+    : newShapeLayer({ ...BLOCK_LOOK, ...at, name, block: name }, doc.layers.length + i)
+}
+
+/**
+ * The layers with `add` (new blocks, top-most first) put in just over the top-most block, in its group;
+ * with no block yet, at the bottom of the ad break (under every ad's texts and media).
+ */
+function withBlocks(doc: Doc, ads: AdBreak, add: ShapeLayer[]): Layer[] {
+  const top = adBlocks(doc).at(-1)
+  let at: number, group: string | null
+  if (top) { at = doc.layers.findIndex(l => l.id === top.id); group = top.group }
+  else { at = doc.layers.findLastIndex(l => inGroup(doc, l, ads.group)) + 1; group = ads.group }
+  return [...doc.layers.slice(0, at), ...add.map(b => ({ ...b, group })), ...doc.layers.slice(at)]
+}
+
+/** A new block drawn at `r` (next in number, looking like the last one), picked. Returns its id. */
+export function addBlock(r: Rect): string | null {
+  const s = useStore.getState()
+  const ads = adBreakOf(s.doc)
+  if (!ads) return null
+  const blocks = adBlocks(s.doc)
+  if (blocks.length >= BLOCKS.max) { toast(`Up to ${BLOCKS.max} blocks.`); return null }
+  const b = newBlock(s.doc, blocks.at(-1), blocks.length, r)
+  useStore.setState({ doc: { ...s.doc, layers: withBlocks(s.doc, ads, [b]) }, sel: [b.id] })
+  s.commit()
+  return b.id
 }
 
 /** The layers with every block still called "Block N" numbered again in reading order (renamed ones keep their name). */
@@ -341,11 +372,12 @@ function renumbered(doc: Doc, layers: Layer[]): Layer[] {
 }
 
 /**
- * Split a block in two, the other blocks staying where they are: a block in the left column into a top
- * and a bottom half, one along the bottom into a left and a right half. The new half is a copy (same
+ * Split a block in two, the other blocks staying where they are: along `cut` (a line across it, `axis`
+ * x = an up-down line at x, y = a left-right one at y), or else a block in the left column into a top
+ * and a bottom half, one along the bottom into a left and a right half. The new part is a copy (same
  * colours, picture…), next in reading order. Returns its id.
  */
-export function splitBlock(id: string): string | null {
+export function splitBlock(id: string, cut?: { axis: 'x' | 'y'; at: number }): string | null {
   const s = useStore.getState()
   const ads = adBreakOf(s.doc)
   const at = s.doc.layers.findIndex(l => l.id === id)
@@ -353,16 +385,17 @@ export function splitBlock(id: string): string | null {
   if (!ads || b?.kind !== 'shape' || !b.block) return null
   if (adBlocks(s.doc).length >= BLOCKS.max) { toast(`Up to ${BLOCKS.max} blocks.`); return null }
   const x = b.x ?? 0, y = b.y ?? 0
-  const inColumn = x + b.w / 2 < s.doc.width * (1 - ads.scale)
+  const axis = cut?.axis ?? (x + b.w / 2 < s.doc.width * (1 - ads.scale) ? 'y' : 'x')
   let first: Partial<ShapeLayer>, second: Partial<ShapeLayer>
-  if (inColumn) {
-    const h1 = Math.round(b.h / 2)
+  if (axis === 'y') {
+    const h1 = Math.round(cut ? cut.at - y : b.h / 2)
+    if (h1 < 2 || b.h - h1 < 2) return null
     first = { y, h: h1 }; second = { y: y + h1, h: b.h - h1 }
   } else {
-    const w1 = Math.round(b.w / 2)
+    const w1 = Math.round(cut ? cut.at - x : b.w / 2)
+    if (w1 < 2 || b.w - w1 < 2) return null
     first = { x, w: w1 }; second = { x: x + w1, w: b.w - w1 }
   }
-  if ((first.h ?? first.w ?? 2) < 2) return null
   const half: ShapeLayer = { ...b, ...second, id: uid(), name: 'Block 0', block: 'Block 0' }
   // just over it in the list: right after it in reading order
   const layers = [...s.doc.layers.slice(0, at), half, { ...b, ...first }, ...s.doc.layers.slice(at + 1)]
@@ -372,7 +405,55 @@ export function splitBlock(id: string): string | null {
 }
 
 /**
- * Remove a block (one always stays). A neighbour sharing the whole edge with it (above / left first)
+ * The line between blocks under the pointer (within `tol`): blocks touching on both sides of it, each
+ * chained to the next along the line, so dragging it moves that edge of all of them at once (one gets
+ * bigger, the one across smaller). `ends` have the line as their right / bottom edge, `starts` as their
+ * left / top one; it can go from `min` to `max` (every block keeping `keep` px). Turned blocks are left out.
+ */
+export interface BlockEdge { axis: 'x' | 'y'; at: number; starts: string[]; ends: string[]; min: number; max: number }
+export function blockEdgeAt(blocks: ShapeLayer[], px: number, py: number, tol: number, keep = 8): BlockEdge | null {
+  const flat = blocks.filter(b => b.visible && !b.locked && !(((b.rotation % 360) + 360) % 360))
+  let best: BlockEdge | null = null, bestD = tol
+  for (const axis of ['x', 'y'] as const) {
+    // along the line: a (where it is) and b (the other way)
+    const A = (l: ShapeLayer) => (axis === 'x' ? l.x ?? 0 : l.y ?? 0), S = (l: ShapeLayer) => (axis === 'x' ? l.w : l.h)
+    const B = (l: ShapeLayer) => (axis === 'x' ? l.y ?? 0 : l.x ?? 0), T = (l: ShapeLayer) => (axis === 'x' ? l.h : l.w)
+    const pa = axis === 'x' ? px : py, pb = axis === 'x' ? py : px
+    for (const h of flat) for (const line of [A(h), A(h) + S(h)]) {
+      const d = Math.abs(pa - line)
+      if (d >= bestD || pb < B(h) || pb > B(h) + T(h)) continue
+      const on = (l: ShapeLayer) => Math.abs(A(l) - line) <= 2 || Math.abs(A(l) + S(l) - line) <= 2
+      // chained along the line: overlapping (not just touching at a corner) what is in already
+      const inn = new Set([h.id]); let lo = B(h), hi = B(h) + T(h), grew = true
+      while (grew) {
+        grew = false
+        for (const l of flat) if (!inn.has(l.id) && on(l) && B(l) < hi - 2 && B(l) + T(l) > lo + 2) { inn.add(l.id); lo = Math.min(lo, B(l)); hi = Math.max(hi, B(l) + T(l)); grew = true }
+      }
+      const set = flat.filter(l => inn.has(l.id))
+      const ends = set.filter(l => Math.abs(A(l) + S(l) - line) <= 2), starts = set.filter(l => Math.abs(A(l) - line) <= 2 && !ends.includes(l))
+      if (!ends.length || !starts.length) continue
+      const min = Math.max(...ends.map(l => A(l) + keep)), max = Math.min(...starts.map(l => A(l) + S(l) - keep))
+      if (min > max) continue
+      best = { axis, at: line, starts: starts.map(l => l.id), ends: ends.map(l => l.id), min, max }; bestD = d
+    }
+  }
+  return best
+}
+
+/** The blocks' new places with `e`'s line moved to `at`. */
+export function edgePatches(blocks: ShapeLayer[], e: BlockEdge, at: number): Map<string, Partial<ShapeLayer>> {
+  at = Math.round(Math.min(e.max, Math.max(e.min, at)))
+  const out = new Map<string, Partial<ShapeLayer>>()
+  for (const b of blocks) {
+    const x = b.x ?? 0, y = b.y ?? 0
+    if (e.ends.includes(b.id)) out.set(b.id, e.axis === 'x' ? { w: at - x } : { h: at - y })
+    else if (e.starts.includes(b.id)) out.set(b.id, e.axis === 'x' ? { x: at, w: x + b.w - at } : { y: at, h: y + b.h - at })
+  }
+  return out
+}
+
+/**
+ * Remove a block (the last one too: blocks can be drawn again). A neighbour sharing the whole edge with it (above / left first)
  * grows into its place, so no hole is left; with none, the space stays empty.
  */
 export function removeBlock(id: string) {
@@ -380,7 +461,6 @@ export function removeBlock(id: string) {
   const blocks = adBlocks(s.doc)
   const b = blocks.find(l => l.id === id)
   if (!b) return
-  if (blocks.length <= 1) { toast('An ad break keeps at least one block.'); return }
   const X = (l: Layer) => l.x ?? 0, Y = (l: Layer) => l.y ?? 0
   const near = (a: number, c: number) => Math.abs(a - c) <= 2
   let grow: { id: string; patch: Partial<ShapeLayer> } | null = null

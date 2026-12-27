@@ -7,7 +7,7 @@ import { InPopup } from './inPopup'
 import { ImageFitSeg } from './ShapeInspector'
 import { Icon } from './icons'
 import { AD_SCALE, adBreakOf } from '../lib/ads'
-import { BLOCKS, MAX_ADS, addAd, removeBlock, resizeAdArea, splitBlock, withAdArea, addAdMedia, addAdText, adBlocks, adFields, adsOf, docShowing, itemsOf, mediaOf, moveAd, moveAdItem, paintBlocks, pickAdPic, setBlockCount, removeAd, removeAdMedia, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
+import { BLOCKS, MAX_ADS, addAd, addBlock, blockEdgeAt, edgePatches, type BlockEdge, removeBlock, resizeAdArea, splitBlock, withAdArea, addAdMedia, addAdText, adBlocks, adFields, adsOf, docShowing, itemsOf, mediaOf, moveAd, moveAdItem, paintBlocks, pickAdPic, setBlockCount, removeAd, removeAdMedia, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
 import { addAdBreak, pickShapeImage, setAdBreak, setAdSpeed } from '../lib/gameSet'
 import { drawScene } from '../lib/render'
 import { inGroup } from '../lib/groups'
@@ -56,6 +56,7 @@ function CreateAds() {
   const [count, setCount] = useState(3)
   const [layout, setLayout] = useState<'template' | 'custom'>('template')
   const [blockCount, setBlockN] = useState(BLOCKS.default)
+  const [draw, setDraw] = useState(false)
   const hasBg = useStore(s => !!s.bg)
   const choice = (id: 'template' | 'custom', title: string, note: string) => (
     <button role="radio" aria-checked={layout === id} className={'ads-layout' + (layout === id ? ' on' : '')} onClick={() => setLayout(id)}>
@@ -74,20 +75,29 @@ function CreateAds() {
       {choice('custom', 'Custom', 'Plain blocks, as many as you like, that you colour, move and size: each ad gets texts, pictures and videos of its own, placed anywhere.')}
     </div>
     {layout === 'custom' && <div className="ads-create">
-      <div className="lbl">How many blocks?</div>
-      <Stepper value={blockCount} min={BLOCKS.min} max={BLOCKS.max} onChange={setBlockN} label="Number of blocks" />
-      <p className="help sub">{blockCount === BLOCKS.default ? 'Eleven: the template’s places (nine down the left, two along the bottom).' : 'Laid out evenly down the left and along the bottom.'} You can change it later in the Ads popup (Blocks).</p>
+      <div className="lbl">Blocks</div>
+      <div className="seg sm" role="radiogroup" aria-label="How the blocks start">
+        <button role="radio" aria-checked={!draw} className={draw ? '' : 'on'} onClick={() => setDraw(false)}>Laid out for me</button>
+        <button role="radio" aria-checked={draw} className={draw ? 'on' : ''} onClick={() => setDraw(true)}>Draw my own</button>
+      </div>
+      {draw
+        ? <p className="help sub">No blocks to begin with: in the Ads popup (Blocks) drag on the layout to draw each one, any size and place; give it any shape (rounded, pill, slanted…), split it where you click, and drag the line between two blocks to share the space your way.</p>
+        : <>
+          <div className="lbl">How many blocks?</div>
+          <Stepper value={blockCount} min={BLOCKS.min} max={BLOCKS.max} onChange={setBlockN} label="Number of blocks" />
+          <p className="help sub">{blockCount === BLOCKS.default ? 'Eleven: the template’s places (nine down the left, two along the bottom).' : 'Laid out evenly down the left and along the bottom.'} You can change them later in the Ads popup (Blocks): draw more, split, resize, reshape.</p>
+        </>}
     </div>}
     <div className="ads-create">
       <div>
         <div className="lbl">How many ads?</div>
         <Stepper value={count} min={1} max={MAX_ADS} onChange={setCount} label="Number of ads" />
-        <p className="help sub">They share the eleven blocks (an ice blue gradient to begin with, each block's background yours to change); each ad gets its own {layout === 'custom' ? 'texts, pictures and videos' : 'texts and pictures'}. You can add or remove ads later.</p>
+        <p className="help sub">They share the blocks (each block's background yours to change); each ad gets its own {layout === 'custom' ? 'texts, pictures and videos' : 'texts and pictures'}. You can add or remove ads later.</p>
       </div>
     </div>
     <div className="dialog-foot">
       <button className="btn" onClick={close}>Cancel</button>
-      <button className="btn primary" disabled={!hasBg} onClick={() => addAdBreak(count, layout, blockCount)}>Add {count} {count === 1 ? 'ad' : 'ads'}</button>
+      <button className="btn primary" disabled={!hasBg} onClick={() => addAdBreak(count, layout, layout === 'custom' && draw ? 0 : blockCount)}>Add {count} {count === 1 ? 'ad' : 'ads'}</button>
     </div>
   </>
 }
@@ -473,9 +483,11 @@ function CustomAds({ ads }: { ads: AdBreak }) {
   const [pick, setPick] = useState(current)
   const sel = Math.min(pick, list.length - 1)
   const ad = list[sel]
-  const [mode, setMode] = useState<'items' | 'blocks'>('items')
   const items = useMemo(() => itemsOf(doc, ad.id), [doc, ad.id])
   const blocks = useMemo(() => adBlocks(doc), [doc])
+  // no block yet (Draw my own): straight to drawing them
+  const [mode, setMode] = useState<'items' | 'blocks'>(() => (blocks.length ? 'items' : 'blocks'))
+  const [tool, setTool] = useState<BlockTool>(() => (blocks.length ? 'pick' : 'draw'))
   const [targets, setTargets] = useState<Set<string>>(() => new Set(blocks.map(b => b.id)))
   const [hover, setHover] = useState<string | null>(null)
   // the picked layer is the editor's own selection, so Delete, Ctrl+D, arrows and undo work on it too
@@ -484,7 +496,10 @@ function CustomAds({ ads }: { ads: AdBreak }) {
   const focus = picked && movable.some(l => l.id === picked.id) ? picked : null
   const choose = (id: string | null) => useStore.getState().select(id ? [id] : null)
   const pickAd = (i: number) => { setPick(i); choose(null) }
-  const pickMode = (m: 'items' | 'blocks') => { setMode(m); choose(null) }
+  const pickMode = (m: 'items' | 'blocks') => { setMode(m); setTool('pick'); choose(null) }
+  const toolBtn = (t: BlockTool) => setTool(tool === t ? 'pick' : t)
+  // a block drawn or split off gets painted with the others
+  const added = (id: string) => setTargets(t => new Set(t).add(id))
   const add = (id: string | null) => { if (id) { setMode('items'); choose(id) } }
 
   return <>
@@ -498,8 +513,9 @@ function CustomAds({ ads }: { ads: AdBreak }) {
             <button role="tab" aria-selected={mode === 'blocks'} className={mode === 'blocks' ? 'on' : ''} onClick={() => pickMode('blocks')} title="Move and size the blocks (shared by every ad)">Blocks</button>
           </div>
           {mode === 'blocks' && <>
-            <button className="btn" disabled={!focus || blocks.length >= BLOCKS.max} onClick={() => focus && splitBlock(focus.id)} title={focus ? 'Split the picked block in two (the others stay where they are)' : 'Pick a block on the canvas first'}><Icon.plus />Split block</button>
-            <button className="btn danger" disabled={!focus || blocks.length <= 1} onClick={() => focus && removeBlock(focus.id)} title={focus ? 'Remove the picked block (its neighbour grows into its place)' : 'Pick a block on the canvas first'}><Icon.trash />Remove</button>
+            <button className={'btn' + (tool === 'draw' ? ' on' : '')} aria-pressed={tool === 'draw'} disabled={blocks.length >= BLOCKS.max} onClick={() => toolBtn('draw')} title="Drag on the layout to draw a new block (dragging on an empty spot always draws one)"><Icon.plus />Draw block</button>
+            <button className={'btn' + (tool === 'split' ? ' on' : '')} aria-pressed={tool === 'split'} disabled={!blocks.length || blocks.length >= BLOCKS.max} onClick={() => toolBtn('split')} title="Click a block where it should be cut in two (Shift: the other way)">Split</button>
+            <button className="btn danger" disabled={!focus} onClick={() => focus && removeBlock(focus.id)} title={focus ? 'Remove the picked block (a neighbour grows into its place)' : 'Pick a block on the canvas first'}><Icon.trash />Remove</button>
           </>}
           {mode === 'blocks' && <label className="ads-bcount" title="How many blocks: changing it lays them all out again evenly (colours are kept)">
             <span>How many</span>
@@ -512,10 +528,13 @@ function CustomAds({ ads }: { ads: AdBreak }) {
             <button className="btn" onClick={() => void addAdMedia(sel).then(add)}><Icon.plus />Picture / video</button>
           </>}
         </div>
-        <LayoutCanvas i={sel} adId={ad.id} movable={movable} focus={focus} onFocus={choose} numbers={mode === 'blocks' ? blocks : null} hover={hover} area={mode === 'blocks'} />
+        <LayoutCanvas i={sel} adId={ad.id} movable={movable} focus={focus} onFocus={choose} numbers={mode === 'blocks' ? blocks : null} hover={hover} area={mode === 'blocks'}
+          tool={mode === 'blocks' ? tool : 'pick'} onTool={setTool} onAdded={added} />
         <p className="help sub ads-hint">{mode === 'items'
           ? 'Drag to move, the corner to size (a text’s corner scales its letters too). Snaps to the blocks and the other items; hold Alt to place freely. Arrows nudge, Delete removes, Ctrl+D duplicates.'
-          : 'Drag a block to move it, its corner to size it; drag the picture’s edge (or the Ad area slider) to make the whole ad area bigger or smaller. Every ad shares the blocks. Split / Remove change one block (pick it first); How many lays them all out again evenly, colours kept.'}</p>
+          : tool === 'draw' ? 'Drag on the layout to draw a block (it snaps to the other blocks’ edges; hold Alt to draw freely). Its shape, outline and glow are in the panel on the right.'
+          : tool === 'split' ? 'Click a block where to cut it: the line shows where (it snaps to the middle and to the other blocks’ edges). Shift cuts the other way.'
+          : 'Drag a block to move it, its corner to size it, the line between two blocks to share their space; drag on an empty spot to draw a new one. Pick a block for its shape (rounded, pill, slanted…) on the right. The picture’s edge (or the Ad area slider) sizes the whole ad area. How many lays them all out again evenly, colours kept.'}</p>
         <AdActions ads={ads} ad={ad} sel={sel} current={current} />
         <fieldset className="ads-sec ads-items">
           <legend>{ad.name}: texts &amp; media <span className="dim">(top first)</span></legend>
@@ -532,7 +551,7 @@ function CustomAds({ ads }: { ads: AdBreak }) {
         <InPopup.Provider value={true}>
           {focus ? <LayerInspector l={focus} /> : <div className="ads-insp-empty">
             <Icon.file />
-            <p>Pick a text, picture or video on the canvas (or in the list) for all its settings: font, colours, effects, animation…</p>
+            <p>{mode === 'blocks' ? 'Pick a block on the canvas for its shape, outline, glow and shadow (its background is set below, for several blocks at once).' : 'Pick a text, picture or video on the canvas (or in the list) for all its settings: font, colours, effects, animation…'}</p>
             <p className="dim">Animations play each time the ads come in, and when another ad goes on.</p>
           </div>}
         </InPopup.Provider>
@@ -565,27 +584,46 @@ function ItemRow({ l, on, first, last, onPick }: { l: Layer; on: boolean; first:
 type LayoutDrag = { id: string; mode: 'move' | 'size'; px: number; py: number; box: Rect; size: number; kind: Layer['kind']; aspect: boolean }
 /** dragging the picture's edge: the ad area's size, from the project as it was when grabbed */
 type AreaDrag = { mode: 'area'; axis: 'x' | 'y'; origin: Doc }
+/** drawing a new block from (x0, y0); moving the line between blocks */
+type DrawDrag = { mode: 'draw'; x0: number; y0: number }
+type EdgeDrag = { mode: 'edge'; edge: BlockEdge }
+/** what a press does in Blocks mode: pick / move / size (and draw on an empty spot), always draw, cut a block in two */
+type BlockTool = 'pick' | 'draw' | 'split'
+
+/** `v` pulled to the nearest of `to` within `tol` (and that line, for a guide) */
+function snapTo(v: number, to: number[], tol: number): [number, number | null] {
+  let best: number | null = null
+  for (const t of to) if (Math.abs(t - v) < tol && (best == null || Math.abs(t - v) < Math.abs(best - v))) best = t
+  return best == null ? [v, null] : [best, best]
+}
 
 /**
  * The layout canvas: ad `i` on screen, big enough to work on, where its texts / media (or the blocks)
- * are dragged and sized. While dragging nothing is written to the project: the moved layer is only
- * drawn here (no re-render, no stage redraw, no live publish), at most once per frame; letting go writes
- * it in one step. The rest redraws only when something changes.
+ * are dragged and sized, and blocks drawn, split and their shared edges moved. While dragging nothing is
+ * written to the project: what changes is only drawn here (no re-render, no stage redraw, no live
+ * publish), at most once per frame; letting go writes it in one step. The rest redraws only when
+ * something changes.
  */
-function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area }: {
+function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area, tool, onTool, onAdded }: {
   i: number; adId: string; movable: Layer[]; focus: Layer | null; onFocus: (id: string | null) => void; numbers: ShapeLayer[] | null; hover: string | null
   /** the picture's edge can be dragged to size the ad area (Blocks mode) */
   area: boolean
+  tool: BlockTool; onTool: (t: BlockTool) => void
+  /** a block was drawn / split off */
+  onAdded: (id: string) => void
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
   const assets = useStore(s => s.assets)
-  const drag = useRef<LayoutDrag | AreaDrag | null>(null)
+  const drag = useRef<LayoutDrag | AreaDrag | DrawDrag | EdgeDrag | null>(null)
   /** the whole project as the ad area being dragged would make it (drawn here only until let go) */
   const liveDoc = useRef<Doc | null>(null)
-  /** the dragged layer's place / size so far, and the snap guides */
-  const live = useRef<{ id: string; patch: Partial<Layer>; gx: number | null; gy: number | null } | null>(null)
+  /** the dragged layers' places / sizes so far, and the snap guides */
+  const live = useRef<{ patches: Map<string, Partial<Layer>>; gx: number | null; gy: number | null } | null>(null)
+  /** the block being drawn; where the Split tool would cut */
+  const draft = useRef<Rect | null>(null)
+  const cut = useRef<{ id: string; axis: 'x' | 'y'; at: number } | null>(null)
   const W = doc.width, H = doc.height
 
   const paint = () => {
@@ -600,7 +638,7 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area }
     const k = c.width / W
     const lv = live.current
     let d: Doc = docShowing(liveDoc.current ?? doc, i)
-    if (lv) d = { ...d, layers: d.layers.map(l => (l.id === lv.id ? { ...l, ...lv.patch } as Layer : l)) }
+    if (lv) d = { ...d, layers: d.layers.map(l => { const p = lv.patches.get(l.id); return p ? { ...l, ...p } as Layer : l }) }
     ctx.setTransform(k, 0, 0, k, 0, 0)
     const src = !bg ? null : bg.kind === 'image' ? bg.img : bg.kind === 'video' ? bg.video : null
     drawScene(ctx, { ...d, weather: null }, src, assets, { instantMarks: true })
@@ -641,6 +679,23 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area }
       ctx.fillStyle = '#ffffff'
       for (const [x, y] of [[cx, ty / 2], [(cx + c.width) / 2, ty], [cx, ty]]) { ctx.fillRect(x - hs, y - hs, hs * 2, hs * 2); ctx.strokeRect(x - hs, y - hs, hs * 2, hs * 2) }
     }
+    // the block being drawn
+    const dr = draft.current
+    if (dr) {
+      ctx.fillStyle = 'rgba(255,79,216,.18)'; ctx.fillRect(dr.x * k, dr.y * k, dr.w * k, dr.h * k)
+      ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 1.5 * dpr; ctx.setLineDash([5 * dpr, 3 * dpr])
+      ctx.strokeRect(Math.round(dr.x * k) + 0.5, Math.round(dr.y * k) + 0.5, Math.round(dr.w * k), Math.round(dr.h * k))
+      ctx.setLineDash([])
+    }
+    // where the Split tool cuts
+    const ct = cut.current, cb = ct && d.layers.find(l => l.id === ct.id)
+    if (ct && cb) {
+      const r = rectOf(cb), at = Math.round(ct.at * k) + 0.5
+      ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 2 * dpr; ctx.setLineDash([6 * dpr, 4 * dpr])
+      ctx.beginPath()
+      if (ct.axis === 'x') { ctx.moveTo(at, r.y); ctx.lineTo(at, r.y + r.h) } else { ctx.moveTo(r.x, at); ctx.lineTo(r.x + r.w, at) }
+      ctx.stroke(); ctx.setLineDash([])
+    }
     if (focus) {
       // the picked one: its box and the size corner
       const r = rectOf(focus), hs = 5 * dpr
@@ -655,6 +710,8 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area }
   const queued = useRef(0)
   const schedule = () => { if (!queued.current) queued.current = requestAnimationFrame(() => { queued.current = 0; paintRef.current() }) }
   useEffect(schedule, [doc, bg, assets, i, focus, numbers, hover, area])
+  // a tool put away: its preview goes
+  useEffect(() => { cut.current = null; schedule() }, [tool])
   useEffect(() => {
     const c = ref.current
     if (!c) return
@@ -673,16 +730,38 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area }
   /** which of the picture's edges is under the pointer (Blocks mode): its left one sizes the area by width, its bottom one by height */
   const edgeAt = (p: { x: number; y: number; px: number }): 'x' | 'y' | null => {
     const sc = adBreakOf(doc)?.scale
-    if (!area || sc == null) return null
+    if (!area || tool !== 'pick' || sc == null) return null
     const cx = W * (1 - sc), ty = H * sc, near = 7 * p.px
     if (Math.abs(p.x - cx) < near && p.y < ty + near) return 'x'
     if (Math.abs(p.y - ty) < near && p.x > cx - near) return 'y'
     return null
   }
+  /** the line between blocks under the pointer (Blocks mode, picking) */
+  const lineAt = (p: { x: number; y: number; px: number }) => (numbers && tool === 'pick' ? blockEdgeAt(numbers, p.x, p.y, 6 * p.px) : null)
+  /** the lines a drawn block / a cut / a moved edge snap to: the slide's and the ad area's edges, every other block's edges */
+  const snapLines = (axis: 'x' | 'y', skip: (id: string) => boolean = () => false) => {
+    const sc = adBreakOf(doc)?.scale ?? 1
+    const out = axis === 'x' ? [0, W, W * (1 - sc)] : [0, H, H * sc]
+    for (const b of numbers ?? []) if (!skip(b.id)) {
+      const a = axis === 'x' ? b.x ?? 0 : b.y ?? 0, s = axis === 'x' ? b.w : b.h
+      out.push(a, a + s)
+    }
+    return out
+  }
+  /** where the Split tool would cut the block under the pointer: across its longer side (Shift: the other way), snapped to its middle and the other blocks' edges */
+  const cutAt = (p: { x: number; y: number; px: number }, shift: boolean) => {
+    const b = numbers?.find(l => l.visible && !l.locked && (() => { const r = layerRect(l, W, H); return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h })())
+    if (!b) return null
+    const r = layerRect(b, W, H)
+    const axis: 'x' | 'y' = (r.h >= r.w) !== shift ? 'y' : 'x'
+    const lo = axis === 'x' ? r.x : r.y, len = axis === 'x' ? r.w : r.h, keep = Math.min(8, len / 4)
+    const [v] = snapTo(axis === 'x' ? p.x : p.y, [lo + len / 2, ...snapLines(axis, id => id === b.id)], 6 * p.px)
+    return { id: b.id, axis, at: Math.round(Math.min(lo + len - keep, Math.max(lo + keep, v))) }
+  }
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return
     const p = at(e)
-    const onFocusCorner = focus && (() => { const b = layerRect(focus, W, H); return Math.abs(p.x - (b.x + b.w)) < 10 * p.px && Math.abs(p.y - (b.y + b.h)) < 10 * p.px })()
+    const onFocusCorner = tool === 'pick' && focus && (() => { const b = layerRect(focus, W, H); return Math.abs(p.x - (b.x + b.w)) < 10 * p.px && Math.abs(p.y - (b.y + b.h)) < 10 * p.px })()
     const edge = onFocusCorner ? null : edgeAt(p)
     if (edge) {
       e.currentTarget.setPointerCapture(e.pointerId)
@@ -690,14 +769,32 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area }
       schedule()
       return
     }
+    if (tool === 'split') {
+      const ct = cutAt(p, e.shiftKey)
+      cut.current = null
+      if (!ct) return
+      const id = splitBlock(ct.id, { axis: ct.axis, at: ct.at })
+      if (id) { onAdded(id); onTool('pick') }
+      return
+    }
+    const line = onFocusCorner ? null : lineAt(p)
+    if (line) {
+      e.currentTarget.setPointerCapture(e.pointerId)
+      drag.current = { mode: 'edge', edge: line }
+      return
+    }
     const inside = (l: Layer) => { const b = layerRect(l, W, H); return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h }
     let hit: Layer | undefined, mode: 'move' | 'size' = 'move'
     // the picked one's corner first, then the top-most under the pointer (a hidden one cannot be grabbed)
-    if (focus) {
-      const b = layerRect(focus, W, H)
-      if (Math.abs(p.x - (b.x + b.w)) < 10 * p.px && Math.abs(p.y - (b.y + b.h)) < 10 * p.px) { hit = focus; mode = 'size' }
+    if (onFocusCorner) { hit = focus!; mode = 'size' }
+    if (tool === 'pick') hit ??= movable.find(l => l.visible && inside(l))
+    // Blocks mode: the Draw tool, or an empty spot, draws a new block
+    if (!hit && numbers) {
+      onFocus(null)
+      e.currentTarget.setPointerCapture(e.pointerId)
+      drag.current = { mode: 'draw', x0: p.x, y0: p.y }
+      return
     }
-    hit ??= movable.find(l => l.visible && inside(l))
     onFocus(hit?.id ?? null)
     if (!hit) return
     if (hit.locked) { useStore.getState().showToast('This layer is locked. Unlock it in its settings to move it.'); return }
@@ -707,17 +804,51 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area }
   }
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current
+    const el = e.currentTarget
+    const cursor = (cur: string) => { if (el.style.cursor !== cur) el.style.cursor = cur }
     if (!d) {
-      // the edge to grab shows by the pointer
-      const edge = edgeAt(at(e))
-      const cur = edge === 'x' ? 'ew-resize' : edge === 'y' ? 'ns-resize' : ''
-      if (e.currentTarget.style.cursor !== cur) e.currentTarget.style.cursor = cur
-      return
+      const p = at(e)
+      if (tool === 'split') {
+        // the cut follows the pointer
+        const ct = cutAt(p, e.shiftKey), was = cut.current
+        cursor(ct ? (ct.axis === 'x' ? 'col-resize' : 'row-resize') : 'not-allowed')
+        if (ct?.id !== was?.id || ct?.at !== was?.at || ct?.axis !== was?.axis) { cut.current = ct; schedule() }
+        return
+      }
+      if (tool === 'draw') return cursor('crosshair')
+      // the edge / line to grab shows by the pointer
+      const edge = edgeAt(p), line = edge ? null : lineAt(p)
+      const ax = edge ?? line?.axis
+      return cursor(ax === 'x' ? 'ew-resize' : ax === 'y' ? 'ns-resize' : '')
     }
     const p = at(e)
     if (d.mode === 'area') {
       const sc = d.axis === 'x' ? 1 - p.x / W : p.y / H
       liveDoc.current = withAdArea(d.origin, Math.min(AD_SCALE.max, Math.max(AD_SCALE.min, Math.round(sc * 100) / 100)))
+      schedule()
+      return
+    }
+    if (d.mode === 'draw') {
+      // from where it was grabbed to the pointer, on the slide, its moving corner snapped to the other blocks
+      let x1 = Math.min(W, Math.max(0, p.x)), y1 = Math.min(H, Math.max(0, p.y)), gx: number | null = null, gy: number | null = null
+      let x0 = d.x0, y0 = d.y0
+      if (!e.altKey) {
+        const tol = 6 * p.px
+        ;[x0] = snapTo(x0, snapLines('x'), tol); [y0] = snapTo(y0, snapLines('y'), tol)
+        ;[x1, gx] = snapTo(x1, snapLines('x'), tol); [y1, gy] = snapTo(y1, snapLines('y'), tol)
+      }
+      draft.current = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) }
+      live.current = { patches: new Map(), gx, gy }
+      schedule()
+      return
+    }
+    if (d.mode === 'edge') {
+      // the line between blocks: all of them on it follow, snapped to the other blocks' edges
+      const moving = new Set([...d.edge.starts, ...d.edge.ends])
+      let [v, g] = [d.edge.axis === 'x' ? p.x : p.y, null as number | null]
+      if (!e.altKey) [v, g] = snapTo(v, snapLines(d.edge.axis, id => moving.has(id)), 6 * p.px)
+      const patches = edgePatches(numbers ?? [], d.edge, v) as Map<string, Partial<Layer>>
+      live.current = { patches, gx: d.edge.axis === 'x' ? g : null, gy: d.edge.axis === 'y' ? g : null }
       schedule()
       return
     }
@@ -748,13 +879,14 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area }
       if (d.aspect) { nw *= fit; nh *= fit } else { nw = Math.min(nw, W - x); nh = Math.min(nh, H - y) }
       patch = { x: Math.round(x), y: Math.round(y), w: Math.max(1, Math.round(nw)), h: Math.max(1, Math.round(nh)) } as Partial<Layer>
     }
-    live.current = { id: d.id, patch, gx, gy }
+    live.current = { patches: new Map([[d.id, patch]]), gx, gy }
     schedule()
   }
   const up = () => {
-    const d = drag.current, lv = live.current
+    const d = drag.current, lv = live.current, dr = draft.current
     drag.current = null
     live.current = null
+    draft.current = null
     if (!d) return
     if (d.mode === 'area') {
       const next = liveDoc.current
@@ -763,14 +895,23 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area }
       schedule()
       return
     }
-    if (lv) {
-      useStore.getState().setLayer(lv.id, lv.patch as never)
-      useStore.getState().commit()
+    if (d.mode === 'draw') {
+      // a click (or a sliver) draws nothing
+      const id = dr && dr.w >= 12 && dr.h >= 12 ? addBlock(dr) : null
+      if (id) { onAdded(id); if (tool === 'draw') onTool('pick') }
+      schedule()
+      return
+    }
+    if (lv?.patches.size) {
+      const s = useStore.getState()
+      s.putLayers(s.doc.layers.flatMap(l => { const p = lv.patches.get(l.id); return p ? [{ ...l, ...p } as Layer] : [] }))
+      s.commit()
     }
     schedule()
   }
   // double-click a text: straight to typing it in the inspector
   const dbl = () => { if (focus?.kind === 'text') document.querySelector<HTMLTextAreaElement>('.ads-insp textarea')?.focus() }
   return <canvas ref={ref} className="ads-preview ads-layout-canvas" style={{ aspectRatio: `${W} / ${H}` }} aria-label="Layout of this ad: drag to move, the corner to size"
-    onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={dbl} />
+    onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={dbl}
+    onPointerLeave={() => { if (cut.current) { cut.current = null; schedule() } }} />
 }
