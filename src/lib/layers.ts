@@ -183,6 +183,7 @@ export function normalizeKey(raw: unknown): ChromaKey | null {
     similarity: num(r.similarity, 0.4, 0, 1),
     smoothness: num(r.smoothness, 0.08, 0, 1),
     spill: num(r.spill, 0.1, 0, 1),
+    ...(r.fine === false ? { fine: false } : {}),
     ...(screens.length ? { screens } : {}),
   }
 }

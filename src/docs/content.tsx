@@ -249,10 +249,11 @@ export const SECTIONS: Section[] = [
       <Steps items={[
         { title: 'Select the image (or click the canvas background)', body: <>For the overlay, select nothing: the inspector shows the background settings.</> },
         { title: 'Turn on Remove green screen', body: <>Lyro detects the screen colour from the picture's edges automatically.</> },
-        { title: 'Fine-tune', body: <><b>Similarity</b>: how close to the screen colour a pixel must be to disappear. <b>Smoothness</b>: how soft the edge is. <b>Spill reduction</b>: washes leftover green out of hair and edges.</> },
+        { title: 'Fine-tune', body: <><b>Similarity</b>: how close to the screen colour a pixel must be to disappear. <b>Smoothness</b>: how soft the edge is. <b>Spill reduction</b>: washes leftover green out of hair and edges. <b>Keep fine details</b> (on by default): keeps thin light lines, small text and logo outlines that would otherwise go with the screen, without a green fringe.</> },
       ]} />
       <div className="fix-grid">
         <div className="fix reveal"><b>Green edges left?</b><span>Raise Similarity a little, then Spill reduction.</span></div>
+        <div className="fix reveal"><b>Thin lines or small text of a logo vanish?</b><span>Turn on Keep fine details (it is on unless you turned it off).</span></div>
         <div className="fix reveal"><b>Parts of the person vanish?</b><span>Lower Similarity. Clothes close to the screen colour need a lower value.</span></div>
         <div className="fix reveal"><b>Dull or uneven screen?</b><span>Use <b>Detect</b>, or pick the colour yourself with the swatch.</span></div>
       </div>

@@ -171,6 +171,8 @@ export interface ChromaKey {
   smoothness: number
   /** how much leftover key colour is washed out of the edges */
   spill: number
+  /** keep thin bright details (white logos, lines, small text, hair) the 3×3 average would remove; absent = on */
+  fine?: boolean
   /** separate screens of the key colour, each optionally showing its own media (absent = none) */
   screens?: KeyScreen[]
 }

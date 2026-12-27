@@ -121,6 +121,10 @@ function ChromaControls({ value, onChange, sample, what, owner }: {
             </div>
           </div>
         ))}
+        <div className="lbl fx" title="Keeps thin light lines, small text, logo outlines and hair that would otherwise go with the screen; their green fringe is taken out too">
+          <span>Keep fine details</span>
+          <Toggle label="Keep fine details" on={value.fine !== false} onClick={() => set({ fine: value.fine === false }, true)} />
+        </div>
         <div className="mini-btns">
           <button className="btn" onClick={() => set(keyDefaults(value.color), true)}>Reset settings</button>
         </div>

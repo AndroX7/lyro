@@ -41,26 +41,53 @@ attribute vec2 p;
 varying vec2 uv;
 void main() { uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p, 0.0, 1.0); }`
 
+/*
+ * On top of OBS's maths, thin bright details (white logos, lines, small text, hair) are kept: the 3×3
+ * average would read a 1–2 px white line on green as mostly green and remove it, and its soft edge with
+ * it. So (1) a pixel clearly unlike the key keeps its own distance, not the average; (2) a pixel brighter
+ * than the screen and paler than it is read as a mix of the key colour and a neutral colour (in CbCr a
+ * mix sits on the line from the key to the grey centre), its share of the neutral colour being its
+ * opacity, and the key colour is taken back out of it (no green fringe). Shadows and wrinkles in the
+ * screen are darker, hot spots more saturated: neither is touched.
+ */
 const FRAG = `
 precision mediump float;
 varying vec2 uv;
 uniform sampler2D tex;
 uniform vec2 px;
 uniform vec2 keyCbCr;
-uniform float similarity, smoothness, spill;
+uniform vec3 keyRgb;
+uniform float similarity, smoothness, spill, fine;
 const vec4 CB = vec4(-0.100644, -0.338572, 0.439216, 0.501961);
 const vec4 CR = vec4(0.439216, -0.398942, -0.040274, 0.501961);
-float dist(vec3 c) { return distance(keyCbCr, vec2(dot(c, CB.xyz) + CB.w, dot(c, CR.xyz) + CR.w)); }
+const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+vec2 cbcr(vec3 c) { return vec2(dot(c, CB.xyz) + CB.w, dot(c, CR.xyz) + CR.w); }
+float dist(vec3 c) { return distance(keyCbCr, cbcr(c)); }
 void main() {
   vec4 c = texture2D(tex, uv);
   float d = 0.0;
   for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) d += dist(texture2D(tex, uv + vec2(float(x), float(y)) * px).rgb);
-  float base = d / 9.0 - similarity;
+  d /= 9.0;
+  float own = dist(c.rgb);
+  if (fine > 0.5 && own > similarity + smoothness) d = max(d, own);
+  float base = d - similarity;
   float a = c.a * pow(clamp(base / max(smoothness, 0.0001), 0.0, 1.0), 1.5);
   float s = pow(clamp(base / max(spill, 0.0001), 0.0, 1.0), 1.5);
-  float grey = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-  vec3 rgb = mix(vec3(grey), c.rgb, s);
-  gl_FragColor = vec4(rgb * a, a);
+  vec3 rgb = mix(vec3(dot(c.rgb, LUM)), c.rgb, s) * a;
+  // a mix of the key and a neutral colour: how much of the key is in it (1 = all key, 0 = none)
+  vec2 dir = keyCbCr - CB.w;
+  float strength = length(dir);
+  if (fine > 0.5 && strength > 0.05) {
+    float k = dot(cbcr(c.rgb) - CB.w, dir) / (strength * strength);
+    float lit = smoothstep(0.02, 0.08, dot(c.rgb, LUM) - dot(keyRgb, LUM));
+    float u = c.a * lit * clamp((1.0 - k - 0.15) / 0.7, 0.0, 1.0);
+    // its own colour: the key colour taken back out (premultiplied)
+    vec3 un = clamp(c.rgb - (1.0 - u) * keyRgb, 0.0, u);
+    float w = smoothstep(-0.04, 0.04, u - a);
+    rgb = mix(rgb, un, w);
+    a = mix(a, u, w);
+  }
+  gl_FragColor = vec4(rgb, a);
 }`
 
 /**
@@ -84,7 +111,7 @@ interface Gpu {
   canvas: HTMLCanvasElement
   gl: WebGLRenderingContext
   prog: WebGLProgram
-  loc: Record<'px' | 'keyCbCr' | 'similarity' | 'smoothness' | 'spill', WebGLUniformLocation | null>
+  loc: Record<'px' | 'keyCbCr' | 'keyRgb' | 'similarity' | 'smoothness' | 'spill' | 'fine', WebGLUniformLocation | null>
   luma: WebGLProgram | null
   lumaLoc: Record<'lo' | 'soft', WebGLUniformLocation | null>
 }
@@ -128,7 +155,7 @@ function initGpu(): Gpu | null {
     const u = (n: string) => gl.getUniformLocation(prog, n)
     const lu = (n: string) => (luma ? gl.getUniformLocation(luma, n) : null)
     return {
-      canvas, gl, prog, loc: { px: u('px'), keyCbCr: u('keyCbCr'), similarity: u('similarity'), smoothness: u('smoothness'), spill: u('spill') },
+      canvas, gl, prog, loc: { px: u('px'), keyCbCr: u('keyCbCr'), keyRgb: u('keyRgb'), similarity: u('similarity'), smoothness: u('smoothness'), spill: u('spill'), fine: u('fine') },
       luma, lumaLoc: { lo: lu('lo'), soft: lu('soft') },
     }
   } catch {
@@ -153,6 +180,8 @@ function keyGpu(g: Gpu, src: CanvasImageSource, w: number, h: number, k: ChromaK
   gl.uniform1f(loc.similarity, k.similarity)
   gl.uniform1f(loc.smoothness, k.smoothness)
   gl.uniform1f(loc.spill, k.spill)
+  gl.uniform3f(loc.keyRgb, r, gg, b)
+  gl.uniform1f(loc.fine, k.fine === false ? 0 : 1)
   gl.clearColor(0, 0, 0, 0)
   gl.clear(gl.COLOR_BUFFER_BIT)
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
@@ -179,7 +208,7 @@ function lumaGpu(g: Gpu, src: CanvasImageSource, w: number, h: number, k: LumaKe
   return canvas
 }
 
-/* ---------- CPU fallback (no box filter) ---------- */
+/* ---------- CPU fallback (no box filter: each pixel's own distance) ---------- */
 
 let cpu: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null = null
 
@@ -197,16 +226,34 @@ function keyCpu(src: CanvasImageSource, w: number, h: number, k: ChromaKey): HTM
   const [kr, kg, kb] = hexRgb(k.color)
   const kcb = cb(kr, kg, kb), kcr = cr(kr, kg, kb)
   const sm = Math.max(k.smoothness, 1e-4), sp = Math.max(k.spill, 1e-4)
+  // thin bright details kept (see FRAG): a pale, bright mix of the key and a neutral colour
+  const fine = k.fine !== false
+  const dcb = kcb - 0.501961, dcr = kcr - 0.501961, str2 = dcb * dcb + dcr * dcr
+  const keyLum = 0.2126 * kr + 0.7152 * kg + 0.0722 * kb
+  const smooth = (e0: number, e1: number, v: number) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
   for (let i = 0; i < d.length; i += 4) {
-    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255
-    const base = Math.hypot(cb(r, g, b) - kcb, cr(r, g, b) - kcr) - k.similarity
-    const a = Math.min(1, Math.max(0, base / sm)) ** 1.5
+    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, ca = d[i + 3] / 255
+    const pcb = cb(r, g, b), pcr = cr(r, g, b)
+    const base = Math.hypot(pcb - kcb, pcr - kcr) - k.similarity
+    let a = ca * Math.min(1, Math.max(0, base / sm)) ** 1.5
     const s = Math.min(1, Math.max(0, base / sp)) ** 1.5
     const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b
-    d[i] = (grey + (r - grey) * s) * 255
-    d[i + 1] = (grey + (g - grey) * s) * 255
-    d[i + 2] = (grey + (b - grey) * s) * 255
-    d[i + 3] *= a
+    // premultiplied, as the GPU path
+    let pr = (grey + (r - grey) * s) * a, pg = (grey + (g - grey) * s) * a, pb = (grey + (b - grey) * s) * a
+    if (fine && str2 > 0.0025) {
+      const kk = ((pcb - 0.501961) * dcb + (pcr - 0.501961) * dcr) / str2
+      const u = ca * smooth(0.02, 0.08, grey - keyLum) * Math.min(1, Math.max(0, (1 - kk - 0.15) / 0.7))
+      const w = smooth(-0.04, 0.04, u - a)
+      if (w > 0) {
+        const un = (v: number, kv: number) => Math.min(u, Math.max(0, v - (1 - u) * kv))
+        pr += (un(r, kr) - pr) * w; pg += (un(g, kg) - pg) * w; pb += (un(b, kb) - pb) * w
+        a += (u - a) * w
+      }
+    }
+    // putImageData takes straight colour
+    const inv = a > 0 ? 255 / a : 0
+    d[i] = pr * inv; d[i + 1] = pg * inv; d[i + 2] = pb * inv
+    d[i + 3] = a * 255
   }
   ctx.putImageData(img, 0, 0)
   return canvas
@@ -272,7 +319,7 @@ export function applyKey(src: CanvasImageSource, k: ChromaKey, maxW = Infinity, 
   // per frame; still pictures are keyed once at full size and kept
   const fit = cacheable ? 1 : Math.min(1, maxW / size.w, maxH / size.h)
   const w = Math.max(1, Math.round(size.w * fit)), h = Math.max(1, Math.round(size.h * fit))
-  const sig = `${k.color}|${k.similarity}|${k.smoothness}|${k.spill}`
+  const sig = `${k.color}|${k.similarity}|${k.smoothness}|${k.spill}|${k.fine !== false}`
   if (cacheable) {
     const hit = still.get(src)
     if (hit?.sig === sig) return hit.canvas
