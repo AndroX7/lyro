@@ -1216,3 +1216,6 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 .ads-bcount .tb-step-row{width:120px}
 .ads-create .lbl+.tb-step-row{margin-top:4px}
 .ads-tools .seg{flex:none}
+.bp-pic{display:flex;align-items:center;gap:8px}
+.ads-tools{flex-wrap:wrap}
+.ads-tools .seg button{padding:0 10px}

@@ -213,16 +213,18 @@ export function setAdSpeed(duration: number, commit = false) {
   if (commit) s.commit()
 }
 
-/** Fill a shape with a picture (an ad block's background, or any shape set to Image). */
-export async function pickShapeImage(id: string) {
+/** Fill a shape with a picture (an ad block's background, or any shape set to Image); several shapes (ad blocks) share the one picture, each cropped to cover itself. */
+export async function pickShapeImage(id: string | string[]) {
+  const ids = new Set(typeof id === 'string' ? [id] : id)
   const f = await pickFile('image/png,image/jpeg,image/webp,image/gif,image/avif,.png,.jpg,.jpeg,.webp,.gif,.avif')
   if (!f) return
   try {
     const asset = await loadAsset(f, f.name, uid('A'))
     const s = useStore.getState()
-    if (!s.doc.layers.some(l => l.id === id && l.kind === 'shape')) return
+    const shapes = s.doc.layers.filter((l): l is ShapeLayer => ids.has(l.id) && l.kind === 'shape')
+    if (!shapes.length) return
     s.addAsset(asset)
-    s.setLayer(id, { paint: 'image', img: asset.id })
+    s.putLayers(shapes.map(l => ({ ...l, paint: 'image' as const, img: asset.id })))
     s.commit()
   } catch (e) {
     toast(e instanceof Error ? e.message : 'That picture could not be read.')

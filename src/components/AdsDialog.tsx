@@ -5,8 +5,8 @@ import type { AdBreak, AdContent, Doc, FrameLayer, ImageLayer, Layer, ShapeLayer
 import { LayerInspector, Swatch } from './Inspector'
 import { InPopup } from './inPopup'
 import { Icon } from './icons'
-import { adBreakOf } from '../lib/ads'
-import { BLOCKS, MAX_ADS, addAd, addAdMedia, addAdText, adBlocks, adFields, adsOf, docShowing, itemsOf, mediaOf, moveAd, moveAdItem, paintBlocks, pickAdPic, setBlockCount, removeAd, removeAdMedia, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
+import { AD_SCALE, adBreakOf } from '../lib/ads'
+import { BLOCKS, MAX_ADS, addAd, removeBlock, resizeAdArea, splitBlock, withAdArea, addAdMedia, addAdText, adBlocks, adFields, adsOf, docShowing, itemsOf, mediaOf, moveAd, moveAdItem, paintBlocks, pickAdPic, setBlockCount, removeAd, removeAdMedia, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
 import { addAdBreak, pickShapeImage, setAdBreak, setAdSpeed } from '../lib/gameSet'
 import { drawScene } from '../lib/render'
 import { inGroup } from '../lib/groups'
@@ -390,20 +390,25 @@ const ICE = (l: ShapeLayer) => (l.block?.endsWith(' title') ? { c1: '#3a9bd9', c
  * along the bottom), and the colours picked go on all of them at once, as they are picked.
  */
 function BlockPaint({ blocks, targets, onTargets, onHover }: { blocks: ShapeLayer[]; targets: Set<string>; onTargets: (t: Set<string>) => void; onHover?: (id: string | null) => void }) {
+  const assets = useStore(s => s.assets)
   if (!blocks.length) return null
   const on = blocks.filter(b => targets.has(b.id))
   const first = on[0] ?? blocks[0]
   const ids = on.map(b => b.id)
   const set = (patch: Parameters<typeof paintBlocks>[1], commit = false) => paintBlocks(ids, patch, commit)
   const gradient = first.paint === 'linear' || first.paint === 'radial'
+  const picture = first.paint === 'image'
+  const picUrl = (b: ShapeLayer) => (b.paint === 'image' && b.img ? assets[b.img]?.url : undefined)
+  // a picture already in the ticked blocks is reused when switching back to Picture; else one is picked
+  const usePicture = () => { const img = on.find(b => b.img && assets[b.img])?.img; if (img) set({ paint: 'image', img } as never, true); else void pickShapeImage(ids) }
   const toggle = (id: string) => { const t = new Set(targets); if (t.has(id)) t.delete(id); else t.add(id); onTargets(t) }
   return (
     <fieldset className="ads-sec blockpaint">
-      <legend>Block colours <span className="dim">(all ads)</span></legend>
+      <legend>Block backgrounds <span className="dim">(all ads)</span></legend>
       <div className="bp-chips" role="group" aria-label="Blocks to colour">
         {blocks.map((b, n) => (
           <button key={b.id} className={'bp-chip' + (targets.has(b.id) ? ' on' : '')} aria-pressed={targets.has(b.id)} title={b.block}
-            style={{ background: b.paint === 'solid' ? b.c1 : b.paint === 'image' ? undefined : `linear-gradient(135deg, ${b.c1}, ${b.c2})` }}
+            style={{ background: b.paint === 'solid' ? b.c1 : b.paint === 'image' ? (picUrl(b) ? `center / cover url("${picUrl(b)}")` : undefined) : `linear-gradient(135deg, ${b.c1}, ${b.c2})` }}
             onClick={() => toggle(b.id)} onPointerEnter={() => onHover?.(b.id)} onPointerLeave={() => onHover?.(null)}>{n + 1}</button>
         ))}
         <button className="linkbtn" onClick={() => onTargets(new Set(blocks.map(b => b.id)))}>All</button>
@@ -411,13 +416,17 @@ function BlockPaint({ blocks, targets, onTargets, onHover }: { blocks: ShapeLaye
       </div>
       {on.length ? <div className="bp-row">
         <div className="seg sm">
-          <button className={!gradient ? 'on' : ''} onClick={() => set({ paint: 'solid' }, true)}>Solid</button>
+          <button className={!gradient && !picture ? 'on' : ''} onClick={() => set({ paint: 'solid' }, true)}>Solid</button>
           <button className={gradient ? 'on' : ''} onClick={() => set({ paint: 'linear' }, true)}>Gradient</button>
+          <button className={picture ? 'on' : ''} onClick={usePicture} title="A picture covering each ticked block">Picture</button>
         </div>
-        <span className="key-color">
+        {picture ? <span className="bp-pic">
+          <span className="ads-thumb">{picUrl(first) ? <img src={picUrl(first)} alt="" /> : <Icon.image />}</span>
+          <button className="btn sm" onClick={() => void pickShapeImage(ids)}>{picUrl(first) ? 'Change…' : 'Choose…'}</button>
+        </span> : <span className="key-color">
           <Swatch label="Block colour 1" value={first.c1} onChange={c1 => set(first.paint === 'linear' || first.paint === 'radial' || first.paint === 'solid' ? { c1 } : { c1, paint: 'solid' })} />
           {gradient && <Swatch label="Block colour 2" value={first.c2} onChange={c2 => set({ c2 })} />}
-        </span>
+        </span>}
         {gradient && <label className="bp-range" title="Gradient direction">
           <span>Angle</span>
           <input type="range" min={0} max={360} step={5} value={first.angle} aria-label="Gradient angle"
@@ -429,8 +438,28 @@ function BlockPaint({ blocks, targets, onTargets, onHover }: { blocks: ShapeLaye
             onChange={e => set({ opacity: Number(e.target.value) })} onPointerUp={() => useStore.getState().commit()} onKeyUp={() => useStore.getState().commit()} />
         </label>
       </div> : <p className="help sub">Tick the blocks to colour.</p>}
-      <p className="help sub">{on.length === blocks.length ? 'Every block' : `${on.length} of ${blocks.length} blocks`} take{on.length === 1 ? 's' : ''} the colours as you pick them.</p>
+      <p className="help sub">{on.length === blocks.length ? 'Every block' : `${on.length} of ${blocks.length} blocks`} take{on.length === 1 ? 's' : ''} the colours (or the picture, cropped to cover each) as you pick them.</p>
     </fieldset>
+  )
+}
+
+/**
+ * How big the ad area is (the column's width and the band's height, as a share of the slide): the
+ * picture shrinks less or more, and the blocks and the ads' texts / media follow. Worked out from the
+ * project as it was when the slider was grabbed, so dragging back and forth never drifts.
+ */
+function AdArea({ ads }: { ads: AdBreak }) {
+  const origin = useRef<Doc | null>(null)
+  const pct = Math.round((1 - ads.scale) * 100)
+  const start = () => { origin.current ??= useStore.getState().doc }
+  const end = () => { if (origin.current) { origin.current = null; useStore.getState().commit() } }
+  return (
+    <div className="field ads-speed ads-area">
+      <div className="lbl fx"><span title="The left column's width and the bottom band's height, as a share of the slide">Ad area</span><span className="mono dim">{pct}%</span></div>
+      <div className="range-row"><input type="range" min={Math.round((1 - AD_SCALE.max) * 100)} max={Math.round((1 - AD_SCALE.min) * 100)} step={1} value={pct} aria-label="Ad area size"
+        onPointerDown={start} onKeyDown={start}
+        onChange={e => resizeAdArea(origin.current ?? useStore.getState().doc, 1 - Number(e.target.value) / 100)} onPointerUp={end} onKeyUp={end} onBlur={end} /></div>
+    </div>
   )
 }
 
@@ -466,6 +495,10 @@ function CustomAds({ ads }: { ads: AdBreak }) {
             <button role="tab" aria-selected={mode === 'items'} className={mode === 'items' ? 'on' : ''} onClick={() => pickMode('items')} title="Move and size this ad's texts, pictures and videos">Texts &amp; media</button>
             <button role="tab" aria-selected={mode === 'blocks'} className={mode === 'blocks' ? 'on' : ''} onClick={() => pickMode('blocks')} title="Move and size the blocks (shared by every ad)">Blocks</button>
           </div>
+          {mode === 'blocks' && <>
+            <button className="btn" disabled={!focus || blocks.length >= BLOCKS.max} onClick={() => focus && splitBlock(focus.id)} title={focus ? 'Split the picked block in two (the others stay where they are)' : 'Pick a block on the canvas first'}><Icon.plus />Split block</button>
+            <button className="btn danger" disabled={!focus || blocks.length <= 1} onClick={() => focus && removeBlock(focus.id)} title={focus ? 'Remove the picked block (its neighbour grows into its place)' : 'Pick a block on the canvas first'}><Icon.trash />Remove</button>
+          </>}
           {mode === 'blocks' && <label className="ads-bcount" title="How many blocks: changing it lays them all out again evenly (colours are kept)">
             <span>How many</span>
             <Stepper value={blocks.length} min={BLOCKS.min} max={BLOCKS.max} label="Number of blocks"
@@ -475,10 +508,10 @@ function CustomAds({ ads }: { ads: AdBreak }) {
           <button className="btn" onClick={() => add(addAdText(sel))}><Icon.plus />Text</button>
           <button className="btn" onClick={() => void addAdMedia(sel).then(add)}><Icon.plus />Picture / video</button>
         </div>
-        <LayoutCanvas i={sel} adId={ad.id} movable={movable} focus={focus} onFocus={choose} numbers={mode === 'blocks' ? blocks : null} hover={hover} />
+        <LayoutCanvas i={sel} adId={ad.id} movable={movable} focus={focus} onFocus={choose} numbers={mode === 'blocks' ? blocks : null} hover={hover} area={mode === 'blocks'} />
         <p className="help sub ads-hint">{mode === 'items'
           ? 'Drag to move, the corner to size (a text’s corner scales its letters too). Snaps to the blocks and the other items; hold Alt to place freely. Arrows nudge, Delete removes, Ctrl+D duplicates.'
-          : 'Drag a block to move it, its corner to size it; every ad shares the blocks. Pick a block for its own settings (a picture as its background, rounded corners…). Changing how many lays them all out again evenly, colours kept.'}</p>
+          : 'Drag a block to move it, its corner to size it; drag the picture’s edge (or the Ad area slider) to make the whole ad area bigger or smaller. Every ad shares the blocks. Split / Remove change one block (pick it first); How many lays them all out again evenly, colours kept.'}</p>
         <AdActions ads={ads} ad={ad} sel={sel} current={current} />
         <fieldset className="ads-sec ads-items">
           <legend>{ad.name}: texts &amp; media <span className="dim">(top first)</span></legend>
@@ -486,6 +519,7 @@ function CustomAds({ ads }: { ads: AdBreak }) {
             onPick={() => { setMode('items'); choose(l.id) }} />)
             : <p className="help sub">Nothing yet: add a text, a picture or a video. Each one shows only while “{ad.name}” is on.</p>}
         </fieldset>
+        <AdArea ads={ads} />
         <BlockPaint blocks={blocks} targets={targets} onTargets={setTargets} onHover={setHover} />
         <AdSpeed ads={ads} />
       </div>
@@ -525,6 +559,8 @@ function ItemRow({ l, on, first, last, onPick }: { l: Layer; on: boolean; first:
 }
 
 type LayoutDrag = { id: string; mode: 'move' | 'size'; px: number; py: number; box: Rect; size: number; kind: Layer['kind']; aspect: boolean }
+/** dragging the picture's edge: the ad area's size, from the project as it was when grabbed */
+type AreaDrag = { mode: 'area'; axis: 'x' | 'y'; origin: Doc }
 
 /**
  * The layout canvas: ad `i` on screen, big enough to work on, where its texts / media (or the blocks)
@@ -532,14 +568,18 @@ type LayoutDrag = { id: string; mode: 'move' | 'size'; px: number; py: number; b
  * drawn here (no re-render, no stage redraw, no live publish), at most once per frame; letting go writes
  * it in one step. The rest redraws only when something changes.
  */
-function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover }: {
+function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area }: {
   i: number; adId: string; movable: Layer[]; focus: Layer | null; onFocus: (id: string | null) => void; numbers: ShapeLayer[] | null; hover: string | null
+  /** the picture's edge can be dragged to size the ad area (Blocks mode) */
+  area: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
   const assets = useStore(s => s.assets)
-  const drag = useRef<LayoutDrag | null>(null)
+  const drag = useRef<LayoutDrag | AreaDrag | null>(null)
+  /** the whole project as the ad area being dragged would make it (drawn here only until let go) */
+  const liveDoc = useRef<Doc | null>(null)
   /** the dragged layer's place / size so far, and the snap guides */
   const live = useRef<{ id: string; patch: Partial<Layer>; gx: number | null; gy: number | null } | null>(null)
   const W = doc.width, H = doc.height
@@ -555,14 +595,15 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover }: {
     if (c.height !== hh) c.height = hh
     const k = c.width / W
     const lv = live.current
-    let d: Doc = docShowing(doc, i)
+    let d: Doc = docShowing(liveDoc.current ?? doc, i)
     if (lv) d = { ...d, layers: d.layers.map(l => (l.id === lv.id ? { ...l, ...lv.patch } as Layer : l)) }
     ctx.setTransform(k, 0, 0, k, 0, 0)
     const src = !bg ? null : bg.kind === 'image' ? bg.img : bg.kind === 'video' ? bg.video : null
     drawScene(ctx, { ...d, weather: null }, src, assets, { instantMarks: true })
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     const dpr = c.width / Math.max(1, c.clientWidth)
-    const rectOf = (l: Layer) => { const m = lv && l.id === lv.id ? { ...l, ...lv.patch } as Layer : l; const r = layerRect(m, W, H); return { x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k } }
+    // as drawn now (a layer being dragged, or the whole area): its place in `d`
+    const rectOf = (l: Layer) => { const r = layerRect(d.layers.find(x => x.id === l.id) ?? l, W, H); return { x: r.x * k, y: r.y * k, w: r.w * k, h: r.h * k } }
     // the blocks' numbers (Blocks mode), the one hovered in the colour list
     if (numbers) {
       ctx.font = `700 ${Math.round(12 * dpr)}px system-ui, sans-serif`
@@ -585,6 +626,17 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover }: {
       if (lv.gx != null) { ctx.beginPath(); ctx.moveTo(Math.round(lv.gx * k) + 0.5, 0); ctx.lineTo(Math.round(lv.gx * k) + 0.5, c.height); ctx.stroke() }
       if (lv.gy != null) { ctx.beginPath(); ctx.moveTo(0, Math.round(lv.gy * k) + 0.5); ctx.lineTo(c.width, Math.round(lv.gy * k) + 0.5); ctx.stroke() }
     }
+    if (area) {
+      // the picture's edges: drag them to size the ad area
+      const sc = adBreakOf(d)?.scale ?? 1, cx = Math.round(W * (1 - sc) * k) + 0.5, ty = Math.round(H * sc * k) + 0.5
+      ctx.strokeStyle = drag.current?.mode === 'area' ? '#ff4fd8' : '#4da3ff'; ctx.lineWidth = 2 * dpr
+      ctx.setLineDash([6 * dpr, 4 * dpr])
+      ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, ty); ctx.lineTo(c.width, ty); ctx.stroke()
+      ctx.setLineDash([])
+      const hs = 5 * dpr
+      ctx.fillStyle = '#ffffff'
+      for (const [x, y] of [[cx, ty / 2], [(cx + c.width) / 2, ty], [cx, ty]]) { ctx.fillRect(x - hs, y - hs, hs * 2, hs * 2); ctx.strokeRect(x - hs, y - hs, hs * 2, hs * 2) }
+    }
     if (focus) {
       // the picked one: its box and the size corner
       const r = rectOf(focus), hs = 5 * dpr
@@ -598,7 +650,7 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover }: {
   useLayoutEffect(() => { paintRef.current = paint })
   const queued = useRef(0)
   const schedule = () => { if (!queued.current) queued.current = requestAnimationFrame(() => { queued.current = 0; paintRef.current() }) }
-  useEffect(schedule, [doc, bg, assets, i, focus, numbers, hover])
+  useEffect(schedule, [doc, bg, assets, i, focus, numbers, hover, area])
   useEffect(() => {
     const c = ref.current
     if (!c) return
@@ -614,9 +666,26 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover }: {
     const r = ref.current!.getBoundingClientRect()
     return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * W / r.width, px: W / r.width }
   }
+  /** which of the picture's edges is under the pointer (Blocks mode): its left one sizes the area by width, its bottom one by height */
+  const edgeAt = (p: { x: number; y: number; px: number }): 'x' | 'y' | null => {
+    const sc = adBreakOf(doc)?.scale
+    if (!area || sc == null) return null
+    const cx = W * (1 - sc), ty = H * sc, near = 7 * p.px
+    if (Math.abs(p.x - cx) < near && p.y < ty + near) return 'x'
+    if (Math.abs(p.y - ty) < near && p.x > cx - near) return 'y'
+    return null
+  }
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return
     const p = at(e)
+    const onFocusCorner = focus && (() => { const b = layerRect(focus, W, H); return Math.abs(p.x - (b.x + b.w)) < 10 * p.px && Math.abs(p.y - (b.y + b.h)) < 10 * p.px })()
+    const edge = onFocusCorner ? null : edgeAt(p)
+    if (edge) {
+      e.currentTarget.setPointerCapture(e.pointerId)
+      drag.current = { mode: 'area', axis: edge, origin: doc }
+      schedule()
+      return
+    }
     const inside = (l: Layer) => { const b = layerRect(l, W, H); return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h }
     let hit: Layer | undefined, mode: 'move' | 'size' = 'move'
     // the picked one's corner first, then the top-most under the pointer (a hidden one cannot be grabbed)
@@ -634,8 +703,20 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover }: {
   }
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current
-    if (!d) return
+    if (!d) {
+      // the edge to grab shows by the pointer
+      const edge = edgeAt(at(e))
+      const cur = edge === 'x' ? 'ew-resize' : edge === 'y' ? 'ns-resize' : ''
+      if (e.currentTarget.style.cursor !== cur) e.currentTarget.style.cursor = cur
+      return
+    }
     const p = at(e)
+    if (d.mode === 'area') {
+      const sc = d.axis === 'x' ? 1 - p.x / W : p.y / H
+      liveDoc.current = withAdArea(d.origin, Math.min(AD_SCALE.max, Math.max(AD_SCALE.min, Math.round(sc * 100) / 100)))
+      schedule()
+      return
+    }
     const dx = p.x - d.px, dy = p.y - d.py
     const { x, y, w, h } = d.box
     let patch: Partial<Layer>, gx: number | null = null, gy: number | null = null
@@ -671,6 +752,13 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover }: {
     drag.current = null
     live.current = null
     if (!d) return
+    if (d.mode === 'area') {
+      const next = liveDoc.current
+      liveDoc.current = null
+      if (next?.ads) resizeAdArea(d.origin, next.ads.scale, true)
+      schedule()
+      return
+    }
     if (lv) {
       useStore.getState().setLayer(lv.id, lv.patch as never)
       useStore.getState().commit()

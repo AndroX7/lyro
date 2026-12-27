@@ -1,6 +1,6 @@
 import { useStore } from '../store'
 import type { AdBreak, AdContent, Doc, FrameLayer, ImageLayer, Layer, ShapeLayer, TextLayer } from '../types'
-import { adBreakOf } from './ads'
+import { AD_SCALE, adBreakOf } from './ads'
 import { inGroup } from './groups'
 import { newImageLayer, newTextLayer, uid } from './layers'
 import { groupHasAnimation } from './anim'
@@ -327,6 +327,121 @@ export function setBlockCount(n: number) {
   })
   useStore.setState({ doc: { ...s.doc, layers }, sel: s.sel.filter(id => !gone.has(id)) })
   s.commit()
+}
+
+/** The layers with every block still called "Block N" numbered again in reading order (renamed ones keep their name). */
+function renumbered(doc: Doc, layers: Layer[]): Layer[] {
+  const blocks = adBlocks({ ...doc, layers })
+  const at = new Map(blocks.map((b, i) => [b.id, i + 1]))
+  return layers.map(l => {
+    const n = at.get(l.id)
+    if (!n || l.kind !== 'shape' || !/^Block \d+$/.test(l.name) || l.name === `Block ${n}`) return l
+    return { ...l, name: `Block ${n}`, block: `Block ${n}` }
+  })
+}
+
+/**
+ * Split a block in two, the other blocks staying where they are: a block in the left column into a top
+ * and a bottom half, one along the bottom into a left and a right half. The new half is a copy (same
+ * colours, picture…), next in reading order. Returns its id.
+ */
+export function splitBlock(id: string): string | null {
+  const s = useStore.getState()
+  const ads = adBreakOf(s.doc)
+  const at = s.doc.layers.findIndex(l => l.id === id)
+  const b = s.doc.layers[at]
+  if (!ads || b?.kind !== 'shape' || !b.block) return null
+  if (adBlocks(s.doc).length >= BLOCKS.max) { toast(`Up to ${BLOCKS.max} blocks.`); return null }
+  const x = b.x ?? 0, y = b.y ?? 0
+  const inColumn = x + b.w / 2 < s.doc.width * (1 - ads.scale)
+  let first: Partial<ShapeLayer>, second: Partial<ShapeLayer>
+  if (inColumn) {
+    const h1 = Math.round(b.h / 2)
+    first = { y, h: h1 }; second = { y: y + h1, h: b.h - h1 }
+  } else {
+    const w1 = Math.round(b.w / 2)
+    first = { x, w: w1 }; second = { x: x + w1, w: b.w - w1 }
+  }
+  if ((first.h ?? first.w ?? 2) < 2) return null
+  const half: ShapeLayer = { ...b, ...second, id: uid(), name: 'Block 0', block: 'Block 0' }
+  // just over it in the list: right after it in reading order
+  const layers = [...s.doc.layers.slice(0, at), half, { ...b, ...first }, ...s.doc.layers.slice(at + 1)]
+  useStore.setState({ doc: { ...s.doc, layers: renumbered(s.doc, layers) }, sel: [half.id] })
+  s.commit()
+  return half.id
+}
+
+/**
+ * Remove a block (one always stays). A neighbour sharing the whole edge with it (above / left first)
+ * grows into its place, so no hole is left; with none, the space stays empty.
+ */
+export function removeBlock(id: string) {
+  const s = useStore.getState()
+  const blocks = adBlocks(s.doc)
+  const b = blocks.find(l => l.id === id)
+  if (!b) return
+  if (blocks.length <= 1) { toast('An ad break keeps at least one block.'); return }
+  const X = (l: Layer) => l.x ?? 0, Y = (l: Layer) => l.y ?? 0
+  const near = (a: number, c: number) => Math.abs(a - c) <= 2
+  let grow: { id: string; patch: Partial<ShapeLayer> } | null = null
+  for (const o of blocks) {
+    if (o.id === id) continue
+    if (near(X(o), X(b)) && near(o.w, b.w)) {
+      if (near(Y(o) + o.h, Y(b))) { grow = { id: o.id, patch: { h: Y(b) + b.h - Y(o) } }; break }
+      if (near(Y(b) + b.h, Y(o)) && !grow) grow = { id: o.id, patch: { y: Y(b), h: Y(o) + o.h - Y(b) } }
+    }
+    if (near(Y(o), Y(b)) && near(o.h, b.h)) {
+      if (near(X(o) + o.w, X(b))) { grow = { id: o.id, patch: { w: X(b) + b.w - X(o) } }; break }
+      if (near(X(b) + b.w, X(o)) && !grow) grow = { id: o.id, patch: { x: X(b), w: X(o) + o.w - X(b) } }
+    }
+  }
+  const layers = s.doc.layers.filter(l => l.id !== id).map(l => (grow && l.id === grow.id ? { ...l, ...grow.patch } as Layer : l))
+  useStore.setState({ doc: { ...s.doc, layers: renumbered(s.doc, layers) }, sel: grow ? [grow.id] : [] })
+  s.commit()
+}
+
+/**
+ * The ad area's size (how much the picture shrinks: 1 - `scale` of the width / height), worked out from
+ * `origin` (the project when the slider was grabbed) so dragging back and forth never drifts. Everything
+ * in the ad break follows: the left column's blocks get wider / narrower (heights kept), the bottom
+ * band's taller / shorter, the frame follows the picture's edge, and the ads' texts / media keep their
+ * place in their part, scaled with it. `commit` when the slider is let go.
+ */
+export function resizeAdArea(origin: Doc, scale: number, commit = false) {
+  const next = withAdArea(origin, scale)
+  const s = useStore.getState()
+  if (next === origin || !adBreakOf(s.doc)) return
+  useStore.setState({ doc: { ...s.doc, layers: next.layers, ads: { ...adBreakOf(s.doc)!, scale: next.ads!.scale } } })
+  if (commit) s.commit()
+}
+
+/** `origin` with its ad area at `scale` (see resizeAdArea); nothing is stored, so it can be previewed while dragging. */
+export function withAdArea(origin: Doc, scale: number): Doc {
+  const ads0 = adBreakOf(origin)
+  if (!ads0) return origin
+  const s1 = Math.min(AD_SCALE.max, Math.max(AD_SCALE.min, scale))
+  const { width: W, height: H } = origin
+  const c0 = W * (1 - ads0.scale), c1 = W * (1 - s1), t0 = H * ads0.scale, t1 = H * s1
+  const fx = (x: number) => (x <= c0 ? x * c1 / c0 : c1 + (x - c0) * (W - c1) / (W - c0))
+  const fy = (y: number) => (y <= t0 ? y * t1 / t0 : t1 + (y - t0) * (H - t1) / (H - t0))
+  const layers = origin.layers.map(l => {
+    if (!inGroup(origin, l, ads0.group) || (l.kind !== 'shape' && l.kind !== 'text' && l.kind !== 'image')) return l
+    const r = { x: l.x ?? Math.round((W - l.w) / 2), y: l.y ?? 0, w: l.w, h: l.kind === 'text' ? Math.round(l.text.split('\n').length * l.size * l.lh) : l.h }
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2
+    // the left column keeps its height (it runs the whole height whatever the area)
+    const column = cx < c0
+    const mx = fx, my = column ? (y: number) => y : fy
+    if (l.kind === 'shape') {
+      const x = Math.round(mx(r.x)), y = Math.round(my(r.y))
+      return { ...l, x, y, w: Math.max(1, Math.round(mx(r.x + r.w)) - x), h: Math.max(1, Math.round(my(r.y + r.h)) - y) }
+    }
+    // a text / picture keeps its proportions: scaled as its part is, around where its centre goes
+    const k = column ? c1 / c0 : cy >= t0 ? (H - t1) / (H - t0) : t1 / t0
+    const w = Math.max(1, Math.round(r.w * k)), h = Math.max(1, Math.round(r.h * k))
+    const x = Math.round(Math.min(W - w, Math.max(0, mx(cx) - w / 2))), y = Math.round(Math.min(H - h, Math.max(0, my(cy) - h / 2)))
+    return l.kind === 'text' ? { ...l, x, y, w, size: Math.max(6, Math.round(l.size * k)) } : { ...l, x, y, w, h }
+  })
+  return { ...origin, layers, ads: { ...ads0, scale: s1 } }
 }
 
 /* ---------- the blocks' colours ---------- */
