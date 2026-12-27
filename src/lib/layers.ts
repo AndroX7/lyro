@@ -3,7 +3,7 @@ import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import { ALIGNS } from './textAlign'
 import type { ElimFx, ElimKeyMode, GenFx } from '../types'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, ItemsLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, SlotLook, TableTextRole, TextLook, RowIntro } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, ItemsLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, SlotLook, ItemsAura, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { arrange, chainOf, unitsIn } from './groups'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
@@ -363,6 +363,10 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       flames: bool(r.flames, d.flames), opacity: num(r.opacity, d.opacity, 0, 1),
       ...slotLooks('picLook', r.picLook), ...slotLooks('gearLook', r.gearLook),
       ...(r.nameLook && typeof r.nameLook === 'object' ? { nameLook: normalizeLook(r.nameLook as Record<string, unknown>) } : {}),
+      ...(r.aura && typeof r.aura === 'object' ? (() => {
+        const k = r.aura as Record<string, unknown>
+        return { aura: { kind: oneOf<ItemsAura['kind']>(k.kind, ['aura', 'fire', 'water', 'wind'], 'aura'), size: num(k.size, 1, 0.3, 2), amount: num(k.amount, 1, 0.2, 1.5), speed: num(k.speed, 1, 0.25, 3) } }
+      })() : {}),
       pop: (() => {
         const p = (r.pop && typeof r.pop === 'object' ? r.pop : {}) as Record<string, unknown>
         const dp = d.pop

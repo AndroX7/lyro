@@ -1,6 +1,7 @@
 import type { Asset, ImageLayer, ItemsLayer, SlotAdj, SlotLook, TextLayer, TextLook } from '../types'
 import { layerX, layerY } from './geometry'
 import { drawWithLook } from './imagefx'
+import { auraPeriod, drawCardAura } from './cardAura'
 
 /**
  * Drawing the Player's Item card: a dark panel with glowing edges (and flames up its sides), one
@@ -337,6 +338,7 @@ function picsOf(l: ItemsLayer, assets: Record<string, Asset> | undefined) {
 export function itemsLoopLength(l: ItemsLayer): number {
   if (!l.visible) return 0
   let m = l.nameLook && l.nameLook.fx !== 'none' ? l.nameLook.fxSpeed : 0
+  if (l.aura) m = Math.max(m, auraPeriod(l.aura))
   for (const part of ['pic', 'gear'] as const) {
     const ids = part === 'pic' ? l.pics : l.gear
     for (let i = 0; i < l.slots; i++) { const k = slotLookOf(l, part, i); if (ids[i] && k && k.ifx !== 'none') m = Math.max(m, k.ifxSpeed) }
@@ -461,6 +463,8 @@ export function drawItemsLayer(ctx: CanvasRenderingContext2D, l: ItemsLayer, W: 
   const X = layerX(l, W), Y = layerY(l, H)
   ctx.save()
   ctx.globalAlpha *= l.opacity
+  // the card's effect, under it (the overlay's own drawing only, not thumbnails)
+  if (l.aura && text) drawCardAura(ctx, l, X, Y, clock, res)
   ctx.drawImage(e.canvas, X, Y, l.w, l.h)
   // pictures standing out of the card (over it, not cut to their slot) and pictures with a look of their
   // own (glow, outline, effect: cut to their slot unless out of it), one drawImage each, plus their halo

@@ -1223,3 +1223,5 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 .slot-fx{position:absolute;left:3px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--panel);pointer-events:none}
 .slot-look-h{margin-top:12px}
 .bp-pic .img-fit{margin-left:4px}
+.seg.card-fx button{padding-left:4px;padding-right:4px}
+.fx-dot{display:inline-block;width:9px;height:9px;border-radius:50%;vertical-align:-1px;box-shadow:0 0 0 1px var(--line-2)}

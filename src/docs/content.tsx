@@ -320,7 +320,7 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'players-item', title: "Player's Item", group: 'Effects', keywords: 'player item card frame players pictures carried items loadout names team roster flames horns colours animation glow outline effect font name style',
+    id: 'players-item', title: "Player's Item", group: 'Effects', keywords: 'player item card frame players pictures carried items loadout names team roster flames horns colours animation glow outline effect font name style aura fire water wind card effect 3d',
     summary: 'A framed card for a team: each player\'s picture, name and carried item, moving and animating as one.',
     body: () => <>
       <p><b>Player's Item</b> (<b>+ Add</b> → Widgets) adds a card drawn by Lyro: a dark panel with glowing edges and flames, one part per player (up to six): their <b>picture</b>, their <b>name</b> on a bar, and the <b>item</b> they carry. Two layouts (Style → Layout): <b>Bar</b>, one long strip along the bottom with each item beside its player, flames at the ends; and <b>Card</b>, taller, pictures on top and items below, flames up the sides.</p>
@@ -332,6 +332,7 @@ export const SECTIONS: Section[] = [
         <li><b>Off screen until shown.</b> Press <b>Show</b> (its inspector's Show tab, or its card in the Replace tab): it flies in from the bottom, top, left or right, stays for the time you set, then sinks back out the way it came. <b>Hide</b> sends it out early; Stays for 0 keeps it until Hide. Live in OBS too. In the editor it shows faintly while off screen, so you can still place and fill it.</li>
         <li>Style: colour sets (Frost, Inferno, Toxic, Royal, Mono) or each colour on its own (panel, edges, flames, name bars, names), the names' font, and the flames on or off.</li>
         <li><b>Picture effects</b>: each picture in the card (players and items) can have its own glow, outline and looping effect (fire, frost, sparkles…), the same as any picture: ⤢ on its thumbnail, then <i>Glow, outline &amp; effect</i>. A dot on the thumbnail shows one is set.</li>
+        <li><b>Card effect</b> (Style → Card effect): <b>Aura</b>, <b>Fire</b>, <b>Water</b> or <b>Wind</b> wrapped round the whole card, drawn in 3D (WebGL, lit from the top left) in the card's own colours: its Edges and Flames colours, so it follows a colour set or your own colours. Size, Strength and Speed. It loops seamlessly in GIF / MP4 exports and costs nothing while the card is off screen.</li>
         <li><b>Custom name style</b> (Style → Names): the names get a text box's settings: font, weight, size, capitals, letter spacing, solid or gradient fill, glow, outline and looping text effects.</li>
       </ul>
     </>,

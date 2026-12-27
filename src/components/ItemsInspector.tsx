@@ -5,6 +5,7 @@ import { adjAt, defaultItemsNameLook, slotLookOf } from '../lib/itemsDraw'
 import { ImageLookEditor, LayerTabs, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
 import { TextLookEditor } from './TableDesign'
 import { SLOT_LOOK } from '../lib/layers'
+import { AURA_DEFAULTS, AURA_KINDS } from '../lib/cardAura'
 import { Slider } from './ShapeInspector'
 import { Icon } from './icons'
 import { BUILTIN_FONTS } from '../lib/fonts'
@@ -125,6 +126,29 @@ function SlotAdjust({ l }: { l: ItemsLayer }) {
   )
 }
 
+/**
+ * An effect round the whole card (aura, fire, water, wind), drawn in 3D with WebGL in the card's own
+ * colours: its edges' and its flames' (change those and the effect follows).
+ */
+function CardEffect({ l }: { l: ItemsLayer }) {
+  const { setLayer, commit } = useStore.getState()
+  const a = l.aura
+  const set = (p: Partial<NonNullable<ItemsLayer['aura']>>, now = false) => { setLayer(l.id, { aura: { ...(a ?? AURA_DEFAULTS), ...p } }); if (now) commit() }
+  return <>
+    <div className="sec-h"><span className="eyebrow">Card effect</span>{a && <span className="pill auto">Loops</span>}</div>
+    <div className="seg card-fx">
+      <button className={!a ? 'on' : ''} onClick={() => { setLayer(l.id, { aura: null }); commit() }}>None</button>
+      {AURA_KINDS.map(k => <button key={k.kind} className={a?.kind === k.kind ? 'on' : ''} title={k.hint} onClick={() => set({ kind: k.kind }, true)}>{k.label}</button>)}
+    </div>
+    {a && <>
+      <p className="help sub">{AURA_KINDS.find(k => k.kind === a.kind)?.hint}. In the card's colours: <i className="fx-dot" style={{ background: l.edgeC }} /> edges and <i className="fx-dot" style={{ background: l.accentC }} /> flames, lit in 3D.</p>
+      <Slider label="Size" value={Math.round(a.size * 100)} min={30} max={200} unit="%" onChange={v => set({ size: v / 100 })} />
+      <Slider label="Strength" value={Math.round(a.amount * 100)} min={20} max={150} unit="%" onChange={v => set({ amount: v / 100 })} />
+      <Slider label="Speed" value={Math.round(a.speed * 100)} min={25} max={300} unit="%" onChange={v => set({ speed: v / 100 })} />
+    </>}
+  </>
+}
+
 export function ItemsInspector({ l }: { l: ItemsLayer }) {
   const { setLayer, commit } = useStore.getState()
   const fonts = useStore(s => s.fonts)
@@ -167,6 +191,7 @@ export function ItemsInspector({ l }: { l: ItemsLayer }) {
             <label key={k} className="items-color"><Swatch label={label} value={l[k]} onChange={c => set({ [k]: c })} /><span>{label}</span></label>
           ))}
         </div>
+        <CardEffect l={l} />
         <div className="sec-h"><span className="eyebrow">Names</span></div>
         <div className="field">
           <div className="lbl fx"><span title="Font, size, gradient, glow, outline and looping effects for the names, like any text box">Custom name style</span>

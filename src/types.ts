@@ -643,6 +643,19 @@ export interface ItemsLayer extends LayerBase {
   gearLook?: (SlotLook | null)[]
   /** the names drawn like text boxes: font, size, fill, glow, outline, looping effect (absent / null = the card's own) */
   nameLook?: TextLook | null
+  /** an effect wrapped round the whole card, in its edge and flame colours (absent / null = none) */
+  aura?: ItemsAura | null
+}
+
+/** A Player's Item's card effect (WebGL, 3D-lit), coloured by the card's edges and flames. */
+export interface ItemsAura {
+  kind: 'aura' | 'fire' | 'water' | 'wind'
+  /** how far it reaches out of the card, multiplier (0.3..2) */
+  size: number
+  /** how strong / opaque it is (0.2..1.5) */
+  amount: number
+  /** how fast it moves, multiplier (0.25..3) */
+  speed: number
 }
 
 /** A Player's Item picture's look: the same glow, outline and effect a picture layer has. */
