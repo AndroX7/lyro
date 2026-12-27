@@ -310,6 +310,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     anim: normalizeAnim(r.anim),
     ...(r.dead === true ? { dead: true } : {}),
     ...(typeof r.link === 'string' && r.link ? { link: r.link } : {}),
+    ...(typeof r.ad === 'string' && r.ad ? { ad: r.ad } : {}),
   }
   const look = (): ImageLook => {
     const d = LOOK_DEFAULTS
@@ -529,7 +530,6 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       lockAspect: bool(r.lockAspect, d.lockAspect),
       key: normalizeKey(r.key),
       ...(r.base === true ? { base: true } : {}),
-      ...(typeof r.ad === 'string' && r.ad ? { ad: r.ad } : {}),
       ...look(),
     }
   }

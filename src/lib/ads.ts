@@ -93,8 +93,8 @@ export function adFrame(doc: Doc, instant: boolean): AdFrame | null {
     isPanel: l => ids.has(l.id),
     otherAd: l => isOtherAd(ads, l),
     placePanel: (c, l) => {
-      // an ad's own picture / video can sit anywhere (over the picture too): it fades with the break
-      if (l.kind === 'image' && l.ad) { c.globalAlpha *= p; return }
+      // an ad's own text / picture / video can sit anywhere (over the picture too): it fades with the break
+      if (l.ad) { c.globalAlpha *= p; return }
       // a frame around the picture: from where the picture ends up to where it is now
       if (l.w > W / 2 && layerHeight(l) > H / 2) {
         c.globalAlpha *= p
@@ -115,8 +115,8 @@ export function adFrame(doc: Doc, instant: boolean): AdFrame | null {
 /** the id of the ad on show (an older break without a list: its one ad) */
 export const currentAdId = (ads: AdBreak) => ads.variants?.[Math.min(ads.variants.length - 1, Math.max(0, ads.current ?? 0))]?.id ?? 'ad0'
 
-/** an ad's own picture / video while another ad is on */
-const isOtherAd = (ads: AdBreak, l: Layer) => l.kind === 'image' && !!l.ad && l.ad !== currentAdId(ads)
+/** an ad's own text / picture / video while another ad is on */
+const isOtherAd = (ads: AdBreak, l: Layer) => !!l.ad && l.ad !== currentAdId(ads)
 
 /** Whether a layer is off the stage for editing: ad panels while the break is off (and other ads' media), everything else while it is on. */
 export function hiddenByAds(doc: Doc, l: Layer): boolean {

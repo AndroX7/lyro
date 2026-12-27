@@ -2,7 +2,9 @@ import { useStore } from '../store'
 import type { AdBreak, AdContent, Doc, FrameLayer, ImageLayer, Layer, ShapeLayer, TextLayer } from '../types'
 import { adBreakOf } from './ads'
 import { inGroup } from './groups'
-import { newImageLayer, uid } from './layers'
+import { newImageLayer, newTextLayer, uid } from './layers'
+import { groupHasAnimation } from './anim'
+import { replayGroupLive } from './liveScene'
 import { MEDIA_ACCEPT, loadAsset } from './media'
 import { pickFile } from './files'
 
@@ -21,7 +23,7 @@ export const MAX_ADS = 20
 export interface AdFields { texts: TextLayer[]; pics: FrameLayer[]; blocks: ShapeLayer[] }
 export function adFields(doc: Doc, ads: AdBreak): AdFields {
   // bottom-most first: the order they were laid out in
-  const mine = doc.layers.filter(l => inGroup(doc, l, ads.group) && !(l.kind === 'image' && l.ad)).reverse()
+  const mine = doc.layers.filter(l => inGroup(doc, l, ads.group) && !l.ad).reverse()
   return {
     texts: mine.filter((l): l is TextLayer => l.kind === 'text'),
     pics: mine.filter((l): l is FrameLayer => l.kind === 'frame'),
@@ -80,6 +82,19 @@ export function switchAd(i: number) {
   const st = state()
   if (!st || !st.list[i] || i === st.current) return
   put(st.doc, st.ads, st.list, i, withContent(st.doc.layers, st.list[i]))
+  if (st.ads.on) replayAds()
+}
+
+/**
+ * Play the ad break's animations (its texts' / media's entrances) from the start, in the editor and in
+ * OBS: when the break comes in, and when another ad goes on during it. Nothing animated: nothing to do.
+ */
+export function replayAds() {
+  const s = useStore.getState()
+  const ads = adBreakOf(s.doc)
+  if (!ads || !groupHasAnimation(s.doc, ads.group)) return
+  s.setGroupReplay(ads.group, true)
+  replayGroupLive(ads.group)
 }
 
 /** A text of ad `i` (typing: commit when done). */
@@ -131,8 +146,8 @@ export function addAd(from: number): number {
   for (let k = n; st.list.some(v => v.name === name); k++) name = `Ad ${k + 1}`
   const id = uid('D')
   const list = [...st.list, { ...src, id, name, texts: { ...src.texts }, pics: { ...src.pics } }]
-  // its own pictures / videos too, in the same places
-  const copies = mediaOf(st.doc, src.id).map(l => ({ ...l, id: uid(), ad: id }))
+  // its own texts, pictures and videos too, in the same places
+  const copies = itemsOf(st.doc, src.id).map(l => ({ ...l, id: uid(), ad: id }))
   put(st.doc, st.ads, list, st.current, copies.length ? withMedia(st.doc, st.ads, copies) : st.doc.layers)
   return list.length - 1
 }
@@ -148,9 +163,9 @@ export function removeAd(i: number) {
   const st = state()
   if (!st || !st.list[i] || st.list.length <= 1) return
   const list = st.list.filter((_, j) => j !== i)
-  // its own pictures / videos go with it
+  // its own texts, pictures and videos go with it
   const gone = st.list[i].id
-  const layers = st.doc.layers.filter(l => !(l.kind === 'image' && l.ad === gone))
+  const layers = st.doc.layers.filter(l => l.ad !== gone)
   if (i === st.current) {
     const next = Math.min(i, list.length - 1)
     put(st.doc, st.ads, list, next, withContent(layers, list[next]))
@@ -178,14 +193,19 @@ export function withAds(doc: Doc, count: number): Doc {
   return { ...doc, ads: { ...ads, variants: list, current: 0 } }
 }
 
-/* ---------- an ad's own pictures / videos, placed anywhere ---------- */
+/* ---------- an ad's own texts, pictures and videos, placed anywhere ---------- */
 
-/** Ad `adId`'s own pictures / videos, top-most first. They are image layers in the ad break's group (drawn over its blocks) shown only while that ad is on. */
+/**
+ * Ad `adId`'s own texts, pictures and videos, top-most first. They are ordinary layers (so they have
+ * every setting a text or picture has: font, effects, animation…) in the ad break's group, drawn over
+ * its blocks, shown only while that ad is on.
+ */
+export const itemsOf = (doc: Doc, adId: string): Layer[] => doc.layers.filter(l => l.ad === adId)
 export const mediaOf = (doc: Doc, adId: string): ImageLayer[] =>
   doc.layers.filter((l): l is ImageLayer => l.kind === 'image' && l.ad === adId)
 
 /** The layers with `add` put on top of the ad break's group (so the group stays in one piece). */
-function withMedia(doc: Doc, ads: AdBreak, add: ImageLayer[]): Layer[] {
+function withMedia(doc: Doc, ads: AdBreak, add: Layer[]): Layer[] {
   const top = doc.layers.findIndex(l => inGroup(doc, l, ads.group))
   const at = top < 0 ? 0 : top
   return [...doc.layers.slice(0, at), ...add.map(l => ({ ...l, group: ads.group })), ...doc.layers.slice(at)]
@@ -213,6 +233,58 @@ export async function addAdMedia(i: number): Promise<string | null> {
   // the list is written too, so an older break gets its ids
   put(st.doc, st.ads, st.list, st.current, withMedia(st.doc, st.ads, [l]))
   return l.id
+}
+
+/** Add a text to ad `i` (it starts in the middle of the left column, on top); returns its layer id. */
+export function addAdText(i: number): string | null {
+  const st = state()
+  if (!st || !st.list[i]) return null
+  const { width: W, height: H } = st.doc
+  const u = Math.min(W / 1920, H / 1080)
+  const colW = W * (1 - st.ads.scale)
+  const n = itemsOf(st.doc, st.list[i].id).filter(l => l.kind === 'text').length
+  const size = Math.max(8, Math.round(40 * u))
+  const w = Math.max(40, Math.round(colW - 28 * u))
+  const l = newTextLayer({
+    name: `Ad text ${n + 1}`, text: 'YOUR TEXT', font: 'Montserrat', weight: 700, align: 'center', lh: 1.15, size, w,
+    x: Math.round((colW - w) / 2), y: Math.round(Math.min(H - size * 1.2, H * 0.2 + n * size * 1.6)), ad: st.list[i].id,
+  }, st.doc.layers.length)
+  put(st.doc, st.ads, st.list, st.current, withMedia(st.doc, st.ads, [l]))
+  return l.id
+}
+
+/** Move one of an ad's own items over / under its neighbour of the same ad (`up` = drawn on top); other ads' items keep their place. */
+export function moveAdItem(id: string, up: boolean) {
+  const s = useStore.getState()
+  const at = s.doc.layers.findIndex(l => l.id === id)
+  const l = s.doc.layers[at]
+  if (!l?.ad) return
+  const mine = s.doc.layers.map((x, j) => (x.ad === l.ad ? j : -1)).filter(j => j >= 0)
+  const k = mine.indexOf(at)
+  const to = mine[up ? k - 1 : k + 1]
+  if (to == null) return
+  const layers = [...s.doc.layers]
+  ;[layers[at], layers[to]] = [layers[to], layers[at]]
+  useStore.setState({ doc: { ...s.doc, layers } })
+  s.commit()
+}
+
+/* ---------- the blocks' colours ---------- */
+
+/** The ad break's blocks in reading order (Block 1 first), shared by every ad. */
+export function adBlocks(doc: Doc): ShapeLayer[] {
+  const ads = adBreakOf(doc)
+  return ads ? adFields(doc, ads).blocks : []
+}
+
+/** Paint some blocks (one step on screen; `commit` when the pick is done). */
+export function paintBlocks(ids: string[], patch: Partial<Pick<ShapeLayer, 'paint' | 'c1' | 'c2' | 'angle' | 'opacity'>>, commit = false) {
+  const s = useStore.getState()
+  const want = new Set(ids)
+  const picked = s.doc.layers.filter((l): l is ShapeLayer => l.kind === 'shape' && want.has(l.id))
+  if (!picked.length) return
+  s.putLayers(picked.map(l => ({ ...l, ...patch })))
+  if (commit) s.commit()
 }
 
 /** Remove one of an ad's pictures / videos. */

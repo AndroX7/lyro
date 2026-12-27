@@ -80,6 +80,8 @@ interface LayerBase {
   dead?: boolean
   /** generator counter: the icon (frame) and its count (text) share this id; each can sit anywhere */
   link?: string
+  /** an ad's own text / picture / video placed freely in the ad break: shown only while that ad (AdContent id) is on */
+  ad?: string
 }
 
 /**
@@ -203,8 +205,6 @@ export interface ImageLayer extends LayerBase, ImageLook {
   key: ChromaKey | null
   /** the overlay (or a picture merged from it): the weather's back pass is drawn just over it */
   base?: boolean
-  /** an ad's own picture / video placed freely in the ad break: shown only while that ad (AdContent id) is on */
-  ad?: string
 }
 
 export type FrameShape = 'circle' | 'rounded' | 'rect' | 'hexagon' | 'diamond'
@@ -706,6 +706,11 @@ export interface AdBreak {
    */
   variants?: AdContent[]
   current?: number
+  /**
+   * 'template' (absent): the ready-made blocks, each ad filling in their texts and pictures. 'custom':
+   * plain blocks (Block 1…11) the operator lays out, each ad with texts and media of its own placed freely.
+   */
+  layout?: 'template' | 'custom'
 }
 
 /** One ad's content: the texts of the ad blocks' text layers and the pictures of their frames, by layer id. */

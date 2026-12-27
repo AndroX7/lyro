@@ -175,6 +175,7 @@ function normalizeAds(raw: unknown): AdBreak | null {
   return {
     group: r.group, on: r.on === true, scale: num(r.scale, AD_DEFAULTS.scale, AD_SCALE.min, AD_SCALE.max), duration: num(r.duration, AD_DEFAULTS.duration, 0.1, 5),
     ...(variants.length ? { variants, current: Math.round(num(r.current, 0, 0, variants.length - 1)) } : {}),
+    ...(r.layout === 'custom' ? { layout: 'custom' as const } : {}),
   }
 }
 

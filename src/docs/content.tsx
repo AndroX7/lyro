@@ -335,7 +335,7 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'game-set', title: 'Game set & ads', group: 'Effects', keywords: 'game set match generator killer name tag survivor hook counters ads ad break commercial sponsor show hide panels shrink resize why this pick combo counter pick hero',
+    id: 'game-set', title: 'Game set & ads', group: 'Effects', keywords: 'game set match generator killer name tag survivor hook counters ads ad break commercial sponsor show hide panels shrink resize why this pick combo counter pick hero custom layout block colour',
     summary: 'A whole match in one click, and ads on their own: Show ads shrinks the slide into the corner and uncovers the ad blocks.',
     body: () => <>
       <p><b>Game set</b> (<b>+ Add</b> → Widgets) adds a <b>Scoreboard</b> group with everything a match needs, each part a group of its own: a <b>generator</b>, the <b>killer</b>'s name tag (picture + name) and four <b>survivors</b>' hook counters. Like any hook counter, every picture, number and name moves on its own: double-click to go into a group, then drag.</p>
@@ -346,6 +346,8 @@ export const SECTIONS: Section[] = [
         <li><b>Hide ads</b>: it all grows back to its full size just as smoothly, covering the blocks again. Speed sets how long it takes. OBS plays it live.</li>
         <li>Each of the eleven blocks has a background of its own: an ice blue gradient to begin with, any two colours, or a picture covering it (Ad break card → Block backgrounds, or the block's shape: Fill → Image).</li>
         <li>Each ad can also have pictures, GIFs and videos of its own, placed anywhere: Ads popup → Pictures &amp; videos → Add picture / video, then drag it on the preview (the corner resizes it) or on the canvas like any layer. They show only while that ad is on and fade in and out with the break; copying an ad copies them, removing an ad removes them.</li>
+        <li><b>Custom layout</b>: when adding ads, pick <i>Custom</i> instead of <i>Template</i> for eleven plain blocks (Block 1…11) and lay each ad out yourself in the Ads popup: <b>+ Text</b> and <b>+ Picture / video</b> add to the ad on its own (inside the ad break's group), dragged on the big layout canvas (the corner sizes them; they snap to the blocks and to each other, Alt places freely). Pick one for every setting a text or picture has, right in the popup: font, colours, effects, animation… Its animation plays each time the ads come in, and when another ad goes on. <i>Blocks</i> mode moves and sizes the blocks (shared by every ad).</li>
+        <li><b>Block colours</b>: tick any of Block 1…11 and the colours you pick (solid or gradient, angle, opacity) go on all the ticked blocks at once, in both layouts.</li>
         <li>Drop pictures on the round and square frames; type the texts in the Replace tab. During the break you edit the blocks on the canvas; outside it, the scoreboard.</li>
         <li>It is a transform when drawn: no layer moves, so text never shifts, dragging stays light and the break costs next to nothing to draw.</li>
       </ul>

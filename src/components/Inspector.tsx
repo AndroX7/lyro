@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
+import { InPopup } from './inPopup'
 import { useStore, selectedGroup, selectedLayer } from '../store'
 import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer, Marquee } from '../types'
 import { Icon } from './icons'
@@ -579,10 +580,11 @@ export function InspectorHead({ l }: { l: Layer }) {
  * marked eliminated shows its eliminated effect on top of the first tab, where it is seen right away.
  */
 export function LayerTabs({ l, tabs }: { l: Layer; tabs: (InspectorTab | false | null | undefined)[] }) {
+  const inPopup = useContext(InPopup)
   const list = tabs.filter((t): t is InspectorTab => !!t)
   const first = l.dead && !l.link ? { ...list[0], render: () => <><ElimFxSection />{list[0].render()}</> } : list[0]
   const counter: InspectorTab | null = l.link ? { id: 'counter', label: 'Counter', render: () => <GeneratorSection link={l.link!} /> } : null
-  return <InspectorTabs kind={l.link ? 'counter' : l.kind} head={<InspectorHead l={l} />} bar={l.group ? <ParentBar group={l.group} /> : null}
+  return <InspectorTabs kind={l.link ? 'counter' : l.kind} head={<InspectorHead l={l} />} bar={l.group && !inPopup ? <ParentBar group={l.group} /> : null}
     tabs={[counter, first, ...list.slice(1)]} />
 }
 
@@ -1567,6 +1569,18 @@ function BracketInspector({ l }: { l: BracketLayer }) {
   )
 }
 
+/** One layer's inspector, whatever its kind: the right panel's, and the Ads popup's for an ad's own text or media. */
+export function LayerInspector({ l }: { l: Layer }) {
+  if (l.kind === 'image') return <ImageInspector key={l.id} l={l} />
+  if (l.kind === 'frame') return <FrameInspector key={l.id} l={l} />
+  if (l.kind === 'bracket') return <BracketInspector key={l.id} l={l} />
+  if (l.kind === 'chat') return <ChatInspector key={l.id} l={l} />
+  if (l.kind === 'table') return <TableInspector key={l.id} l={l} />
+  if (l.kind === 'shape') return <ShapeInspector key={l.id} l={l} />
+  if (l.kind === 'items') return <ItemsInspector key={l.id} l={l} />
+  return <TextInspector key={l.id} l={l} />
+}
+
 export function Inspector() {
   const l = useStore(selectedLayer)
   const sel = useStore(s => s.sel)
@@ -1576,14 +1590,7 @@ export function Inspector() {
   const bgPicked = useStore(s => s.bgPicked)
   if (sel.length > 1 || (bgPicked && sel.length > 0) || (group && inspectGroup === group)) body = <SelectionInspector ids={sel} group={group} />
   else if (!l) body = <CanvasInfo />
-  else if (l.kind === 'image') body = <ImageInspector key={l.id} l={l} />
-  else if (l.kind === 'frame') body = <FrameInspector key={l.id} l={l} />
-  else if (l.kind === 'bracket') body = <BracketInspector key={l.id} l={l} />
-  else if (l.kind === 'chat') body = <ChatInspector key={l.id} l={l} />
-  else if (l.kind === 'table') body = <TableInspector key={l.id} l={l} />
-  else if (l.kind === 'shape') body = <ShapeInspector key={l.id} l={l} />
-  else if (l.kind === 'items') body = <ItemsInspector key={l.id} l={l} />
-  else body = <TextInspector key={l.id} l={l} />
+  else body = <LayerInspector l={l} />
   return (
     <aside className="side right">
       <div className="scroll">{body}</div>
