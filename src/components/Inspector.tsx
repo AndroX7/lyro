@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react'
 import { InPopup } from './inPopup'
 import { useStore, selectedGroup, selectedLayer } from '../store'
-import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, TextLayer, Marquee } from '../types'
+import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, SlotLook, TextLayer, Marquee } from '../types'
 import { Icon } from './icons'
 import { ChatInspector } from './ChatInspector'
 import { WeatherSection } from './WeatherPanel'
@@ -649,6 +649,15 @@ function RotationSection({ l }: { l: ImageLayer | FrameLayer }) {
 /** Glow, outline and looping effect of a picture / frame: they follow its shape, transparent parts included. */
 function ImageLookSection({ l }: { l: ImageLayer | FrameLayer }) {
   const { set, setNow } = usePatch(l.id)
+  return <div className="sec">
+    <div className="sec-h"><span className="eyebrow">Glow &amp; outline</span>{l.ifx && l.ifx !== 'none' && <span className="pill auto">Loops</span>}</div>
+    <ImageLookEditor look={l} onChange={(p, now) => (now ? setNow(p) : set(p))} />
+  </div>
+}
+
+/** A picture's glow, outline and looping effect: a picture layer's, a frame's, a Player's Item slot's. */
+export function ImageLookEditor({ look: l, onChange }: { look: SlotLook; onChange: (p: Partial<SlotLook>, now?: boolean) => void }) {
+  const set = (p: Partial<SlotLook>) => onChange(p), setNow = (p: Partial<SlotLook>) => onChange(p, true)
   const info = imageFxInfo(l.ifx ?? 'none')
   const groups = [...new Set(IMAGE_FX.map(x => x.group).filter(Boolean))]
   const pick = (ifx: ImageFx) => {
@@ -656,8 +665,7 @@ function ImageLookSection({ l }: { l: ImageLayer | FrameLayer }) {
     setNow({ ifx, ...(next.color ? { ifxC: next.color } : {}), ...(imageFxNeedsGlow(ifx) && !l.glow ? { glow: true, glowB: l.glowB || 24 } : {}) })
   }
   return (
-    <div className="sec">
-      <div className="sec-h"><span className="eyebrow">Glow &amp; outline</span>{l.ifx && l.ifx !== 'none' && <span className="pill auto">Loops</span>}</div>
+    <>
       <div className="field">
         <div className="lbl fx"><span>Glow</span><Toggle label="Image glow" on={!!l.glow} onClick={() => setNow({ glow: !l.glow })} /></div>
         {l.glow && <div className="grid2 subfx"><Swatch label="Glow colour" value={l.glowC} onChange={glowC => set({ glowC })} /><NumIn k="B" label="Glow size" min={0} max={200} value={l.glowB} onChange={v => set({ glowB: clamp(v ?? 0, 0, 200) })} /></div>}
@@ -689,7 +697,7 @@ function ImageLookSection({ l }: { l: ImageLayer | FrameLayer }) {
         </>}
       </div>
       <p className="help sub">Follows the picture's own shape: a transparent PNG glows around its outline, not its box.</p>
-    </div>
+    </>
   )
 }
 

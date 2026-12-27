@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { useStore } from '../store'
 import type { ItemsLayer, SlotAdj } from '../types'
-import { adjAt } from '../lib/itemsDraw'
-import { LayerTabs, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
+import { adjAt, defaultItemsNameLook, slotLookOf } from '../lib/itemsDraw'
+import { ImageLookEditor, LayerTabs, NumIn, PositionSection, Swatch, Toggle } from './Inspector'
+import { TextLookEditor } from './TableDesign'
+import { SLOT_LOOK } from '../lib/layers'
 import { Slider } from './ShapeInspector'
 import { Icon } from './icons'
 import { BUILTIN_FONTS } from '../lib/fonts'
-import { ITEMS_PRESETS, clearItemsSlot, hideItems, itemSlotsMax, itemsHeightFor, pickItemsSlot, resetSlotAdj, setItemsName, setItemsPop, setSlotAdj, showItems } from '../lib/items'
+import { ITEMS_PRESETS, clearItemsSlot, hideItems, itemSlotsMax, itemsHeightFor, pickItemsSlot, resetSlotAdj, setItemsName, setItemsPop, setSlotAdj, setSlotLook, showItems } from '../lib/items'
 
 /** A slot's picture: click to pick (or change) it, × to empty it. */
 export function SlotPick({ l, part, i }: { l: ItemsLayer; part: 'pic' | 'gear'; i: number }) {
@@ -21,7 +23,8 @@ export function SlotPick({ l, part, i }: { l: ItemsLayer; part: 'pic' | 'gear'; 
       </button>
       {url && <button className="slot-x" onClick={() => clearItemsSlot(l.id, part, i)} title={`Remove ${what}`} aria-label={`Remove ${what}`}>×</button>}
       {url && <button className={'slot-adj' + (editing ? ' on' : '')} onClick={() => { useStore.getState().select(l.id); useStore.setState({ itemsEdit: editing ? null : { id: l.id, part, i } }) }}
-        title={`Size and position ${what}`} aria-label={`Size and position ${what}`} aria-pressed={editing}>⤢</button>}
+        title={`Size, position and effects of ${what}`} aria-label={`Size, position and effects of ${what}`} aria-pressed={editing}>⤢</button>}
+      {url && slotLookOf(l, part, i) && <i className="slot-fx" title="Has a glow / outline / effect" />}
     </span>
   )
 }
@@ -97,7 +100,7 @@ function SlotAdjust({ l }: { l: ItemsLayer }) {
   )
   return (
     <div className="slot-adjust">
-      <div className="lbl">{`Player ${ed.i + 1}'s ${ed.part === 'pic' ? 'picture' : 'item'}`} <span className="dim">size and position</span></div>
+      <div className="lbl">{`Player ${ed.i + 1}'s ${ed.part === 'pic' ? 'picture' : 'item'}`} <span className="dim">size, position and effects</span></div>
       <div className="field">
         <div className="lbl fx"><span title="Drawn over the card, not cut to its slot: it can stand out of the card">Outside the card</span>
           <Toggle label="Outside the card" on={!!a.out} onClick={() => setSlotAdj(l.id, ed.part, ed.i, !a.out && w === 1 && h === 1 && !a.x && !a.y
@@ -112,6 +115,10 @@ function SlotAdjust({ l }: { l: ItemsLayer }) {
       {row('Up / down', a.y * 100, -lim, lim, v => set({ y: v / 100 }), 'Negative moves it up (out of the card: above it)')}
       <div className="mini-btns">
         <button className="btn" onClick={() => resetSlotAdj(l.id, ed.part, ed.i)}>Fit again</button>
+      </div>
+      <div className="lbl slot-look-h">Glow, outline &amp; effect <span className="dim">like any picture</span></div>
+      <ImageLookEditor look={(ed.part === 'pic' ? l.picLook : l.gearLook)?.[ed.i] ?? SLOT_LOOK} onChange={(p, now) => setSlotLook(l.id, ed.part, ed.i, p, now)} />
+      <div className="mini-btns">
         <button className="btn primary" onClick={() => useStore.setState({ itemsEdit: null })}>Done</button>
       </div>
     </div>
@@ -160,13 +167,22 @@ export function ItemsInspector({ l }: { l: ItemsLayer }) {
             <label key={k} className="items-color"><Swatch label={label} value={l[k]} onChange={c => set({ [k]: c })} /><span>{label}</span></label>
           ))}
         </div>
+        <div className="sec-h"><span className="eyebrow">Names</span></div>
         <div className="field">
-          <div className="lbl">Name font</div>
-          <select className="sel-in" value={l.font} aria-label="Name font" onChange={e => set({ font: e.target.value }, true)}>
-            {BUILTIN_FONTS.map(f => <option key={f.family}>{f.family}</option>)}
-            {fonts.length > 0 && <optgroup label="Your fonts">{fonts.map(f => <option key={f.family}>{f.family}</option>)}</optgroup>}
-          </select>
+          <div className="lbl fx"><span title="Font, size, gradient, glow, outline and looping effects for the names, like any text box">Custom name style</span>
+            <Toggle label="Custom name style" on={!!l.nameLook} onClick={() => set({ nameLook: l.nameLook ? null : defaultItemsNameLook(l) }, true)} /></div>
         </div>
+        {l.nameLook
+          ? <><TextLookEditor look={l.nameLook} onChange={(p, now) => l.nameLook && set({ nameLook: { ...l.nameLook, ...p } }, !!now)} />
+            <p className="help sub">A long name shrinks to fit its bar.</p></>
+          : <div className="field">
+            <div className="lbl">Name font</div>
+            <select className="sel-in" value={l.font} aria-label="Name font" onChange={e => set({ font: e.target.value }, true)}>
+              {BUILTIN_FONTS.map(f => <option key={f.family}>{f.family}</option>)}
+              {fonts.length > 0 && <optgroup label="Your fonts">{fonts.map(f => <option key={f.family}>{f.family}</option>)}</optgroup>}
+            </select>
+            <p className="help sub">Turn on Custom name style for the size, a gradient, glow, outline and text effects.</p>
+          </div>}
         <div className="field"><div className="lbl fx"><span>Flames <span className="dim">and horns</span></span><Toggle label="Flames" on={l.flames} onClick={() => set({ flames: !l.flames }, true)} /></div></div>
         <Slider label="Opacity" value={Math.round(l.opacity * 100)} min={0} max={100} unit="%" onChange={v => set({ opacity: v / 100 })} />
       </div> },

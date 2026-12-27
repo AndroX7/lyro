@@ -320,7 +320,7 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
-    id: 'players-item', title: "Player's Item", group: 'Effects', keywords: 'player item card frame players pictures carried items loadout names team roster flames horns colours animation',
+    id: 'players-item', title: "Player's Item", group: 'Effects', keywords: 'player item card frame players pictures carried items loadout names team roster flames horns colours animation glow outline effect font name style',
     summary: 'A framed card for a team: each player\'s picture, name and carried item, moving and animating as one.',
     body: () => <>
       <p><b>Player's Item</b> (<b>+ Add</b> → Widgets) adds a card drawn by Lyro: a dark panel with glowing edges and flames, one part per player (up to six): their <b>picture</b>, their <b>name</b> on a bar, and the <b>item</b> they carry. Two layouts (Style → Layout): <b>Bar</b>, one long strip along the bottom with each item beside its player, flames at the ends; and <b>Card</b>, taller, pictures on top and items below, flames up the sides.</p>
@@ -331,6 +331,8 @@ export const SECTIONS: Section[] = [
         <li>It is one layer: drag a corner to size it (wide for a landscape overlay, or taller; the slots follow); the frame, pictures and names always move together.</li>
         <li><b>Off screen until shown.</b> Press <b>Show</b> (its inspector's Show tab, or its card in the Replace tab): it flies in from the bottom, top, left or right, stays for the time you set, then sinks back out the way it came. <b>Hide</b> sends it out early; Stays for 0 keeps it until Hide. Live in OBS too. In the editor it shows faintly while off screen, so you can still place and fill it.</li>
         <li>Style: colour sets (Frost, Inferno, Toxic, Royal, Mono) or each colour on its own (panel, edges, flames, name bars, names), the names' font, and the flames on or off.</li>
+        <li><b>Picture effects</b>: each picture in the card (players and items) can have its own glow, outline and looping effect (fire, frost, sparkles…), the same as any picture: ⤢ on its thumbnail, then <i>Glow, outline &amp; effect</i>. A dot on the thumbnail shows one is set.</li>
+        <li><b>Custom name style</b> (Style → Names): the names get a text box's settings: font, weight, size, capitals, letter spacing, solid or gradient fill, glow, outline and looping text effects.</li>
       </ul>
     </>,
   },
@@ -347,7 +349,7 @@ export const SECTIONS: Section[] = [
         <li>Each of the eleven blocks has a background of its own: an ice blue gradient to begin with, any two colours, or a picture covering it (Ad break card → Block backgrounds, or the block's shape: Fill → Image).</li>
         <li>Each ad can also have pictures, GIFs and videos of its own, placed anywhere: Ads popup → Pictures &amp; videos → Add picture / video, then drag it on the preview (the corner resizes it) or on the canvas like any layer. They show only while that ad is on and fade in and out with the break; copying an ad copies them, removing an ad removes them.</li>
         <li><b>Custom layout</b>: when adding ads, pick <i>Custom</i> instead of <i>Template</i> for plain blocks (Block 1…N: eleven to begin with, 1 to 24; change it later with <i>How many</i> in Blocks mode, which lays them out again evenly and keeps their colours) and lay each ad out yourself in the Ads popup: <b>+ Text</b> and <b>+ Picture / video</b> add to the ad on its own (inside the ad break's group), dragged on the big layout canvas (the corner sizes them; they snap to the blocks and to each other, Alt places freely). Pick one for every setting a text or picture has, right in the popup: font, colours, effects, animation… Its animation plays each time the ads come in, and when another ad goes on. <i>Blocks</i> mode moves and sizes the blocks (shared by every ad); <i>Split block</i> cuts the picked one in two and <i>Remove</i> takes it out (a neighbour grows into its place), the others staying put; drag the picture's dashed edge, or the <i>Ad area</i> slider, to make the whole ad area bigger or smaller (blocks, texts and media follow).</li>
-        <li><b>Block colours</b>: tick any of the blocks and the background you pick (solid, gradient with its angle, or a <i>Picture</i> cropped to cover each block; opacity too) goes on all the ticked blocks at once, in both layouts.</li>
+        <li><b>Block colours</b>: tick any of the blocks and the background you pick (solid, gradient with its angle, or a <i>Picture</i>: <i>Fill</i> crops it to cover each block, <i>Fit</i> shows the whole picture, nothing cut even when the block is turned; opacity too) goes on all the ticked blocks at once, in both layouts.</li>
         <li>Drop pictures on the round and square frames; type the texts in the Replace tab. During the break you edit the blocks on the canvas; outside it, the scoreboard.</li>
         <li>It is a transform when drawn: no layer moves, so text never shifts, dragging stays light and the break costs next to nothing to draw.</li>
       </ul>

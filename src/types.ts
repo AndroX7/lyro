@@ -600,6 +600,8 @@ export interface ShapeLayer extends LayerBase {
   img?: string
   /** a game set's ad block: its name in the Ad break card, where its background is picked */
   block?: string
+  /** paint 'image': 'cover' (absent) fills the shape, cropping the picture; 'contain' shows the whole picture inside it */
+  imgFit?: 'cover' | 'contain'
 }
 
 /**
@@ -636,7 +638,15 @@ export interface ItemsLayer extends LayerBase {
   opacity: number
   /** off screen until shown: Show flies it in, it stays a while, then it sinks back the way it came */
   pop: ItemsPop
+  /** per slot: the picture's glow, outline and looping effect, like any picture's (absent / null = none) */
+  picLook?: (SlotLook | null)[]
+  gearLook?: (SlotLook | null)[]
+  /** the names drawn like text boxes: font, size, fill, glow, outline, looping effect (absent / null = the card's own) */
+  nameLook?: TextLook | null
 }
+
+/** A Player's Item picture's look: the same glow, outline and effect a picture layer has. */
+export type SlotLook = Pick<ImageLook, 'glow' | 'glowC' | 'glowB' | 'stroke' | 'strokeC' | 'strokeW' | 'ifx' | 'ifxSpeed' | 'ifxC' | 'ifxOp' | 'ifxDen'>
 
 /**
  * How a picture sits in its slot: its offset, as shares of the slot (-1..1), and its size (1 = as it fits:

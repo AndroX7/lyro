@@ -17,7 +17,7 @@ import { bracketNameFx, drawBracketLayer } from './bracketDraw'
 import { drawChatLayer } from './chatDraw'
 import { drawTableLayer } from './tableDraw'
 import { drawShapeLayer, traceForm } from './shapeDraw'
-import { drawItemsLayer } from './itemsDraw'
+import { drawItemsLayer, itemsLoopLength } from './itemsDraw'
 import { popFrame } from './itemsPop'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 import { BG_ASSET, isBaseLayer, isBgLayer } from './layers'
@@ -688,7 +688,7 @@ export function drawScene(
           c.save()
           if (pf.p > 0) c.translate(pf.dx, pf.dy)
           else c.globalAlpha *= 0.3
-          drawItemsLayer(c as CanvasRenderingContext2D, l, W, H, assets)
+          drawItemsLayer(c as CanvasRenderingContext2D, l, W, H, assets, clock, drawTextBox)
           c.restore()
         }
       }
@@ -707,7 +707,7 @@ export function drawScene(
     // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
     const own = isBgLayer(l)
     const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
-    const still = !a && !gstates.length && !fx && !marq && !claws && !asset?.media && !(own && (!bg || bgMoves(bg))) && !hasImageFx(l) && !(gens && l.link && gens.has(l.link)) && !(l.kind === 'bracket' && (l.loop || bracketNameFx(l) > 0))
+    const still = !a && !gstates.length && !fx && !marq && !claws && !asset?.media && !(own && (!bg || bgMoves(bg))) && !hasImageFx(l) && !(gens && l.link && gens.has(l.link)) && !(l.kind === 'bracket' && (l.loop || bracketNameFx(l) > 0)) && !(l.kind === 'items' && itemsLoopLength(l) > 0)
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${own && bg ? bgVer(bg) : asset?.url ?? ''}|${!!opts.placeholders}`)
     if (place) ctx.restore()
   }

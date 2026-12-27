@@ -453,7 +453,7 @@ export function adBlocks(doc: Doc): ShapeLayer[] {
 }
 
 /** Paint some blocks (one step on screen; `commit` when the pick is done). */
-export function paintBlocks(ids: string[], patch: Partial<Pick<ShapeLayer, 'paint' | 'c1' | 'c2' | 'angle' | 'opacity'>>, commit = false) {
+export function paintBlocks(ids: string[], patch: Partial<Pick<ShapeLayer, 'paint' | 'c1' | 'c2' | 'angle' | 'opacity' | 'img' | 'imgFit'>>, commit = false) {
   const s = useStore.getState()
   const want = new Set(ids)
   const picked = s.doc.layers.filter((l): l is ShapeLayer => l.kind === 'shape' && want.has(l.id))

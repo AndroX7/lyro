@@ -3,7 +3,7 @@ import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import { ALIGNS } from './textAlign'
 import type { ElimFx, ElimKeyMode, GenFx } from '../types'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, ItemsLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, TableTextRole, TextLook, RowIntro } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, ItemsLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, SlotLook, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { arrange, chainOf, unitsIn } from './groups'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
@@ -275,6 +275,30 @@ function normalizeLooks(raw: Record<string, unknown>): Partial<Record<TableTextR
 }
 
 /** one styled text's look (a table part's, a bracket's team names) */
+/** a Player's Item's per-slot picture looks (only slots that have one) */
+function slotLooks(key: 'picLook' | 'gearLook', v: unknown): { picLook?: (SlotLook | null)[]; gearLook?: (SlotLook | null)[] } {
+  if (!Array.isArray(v)) return {}
+  const d = LOOK_DEFAULTS
+  const list = Array.from({ length: MAX_ITEM_SLOTS }, (_, i): SlotLook | null => {
+    const r = v[i]
+    if (!r || typeof r !== 'object') return null
+    const k = r as Record<string, unknown>
+    return {
+      glow: bool(k.glow, d.glow), glowC: color(k.glowC, d.glowC), glowB: num(k.glowB, d.glowB, 0, 200),
+      stroke: bool(k.stroke, d.stroke), strokeC: color(k.strokeC, d.strokeC), strokeW: num(k.strokeW, d.strokeW, 0, 100),
+      ifx: oneOf<ImageFx>(k.ifx, IMAGE_FX_IDS, d.ifx), ifxSpeed: num(k.ifxSpeed, d.ifxSpeed, 0.3, 20), ifxC: color(k.ifxC, d.ifxC),
+      ifxOp: num(k.ifxOp, d.ifxOp, 0, 1), ifxDen: num(k.ifxDen, d.ifxDen, 0.25, 2),
+    }
+  })
+  return list.some(Boolean) ? { [key]: list } : {}
+}
+
+/** a Player's Item picture's look to begin with: nothing on (the picture layers' defaults) */
+export const SLOT_LOOK: SlotLook = {
+  glow: LOOK_DEFAULTS.glow, glowC: LOOK_DEFAULTS.glowC, glowB: LOOK_DEFAULTS.glowB, stroke: LOOK_DEFAULTS.stroke, strokeC: LOOK_DEFAULTS.strokeC, strokeW: LOOK_DEFAULTS.strokeW,
+  ifx: LOOK_DEFAULTS.ifx, ifxSpeed: LOOK_DEFAULTS.ifxSpeed, ifxC: LOOK_DEFAULTS.ifxC, ifxOp: LOOK_DEFAULTS.ifxOp, ifxDen: LOOK_DEFAULTS.ifxDen,
+}
+
 function normalizeLook(k: Record<string, unknown>): TextLook {
   return {
     font: str(k.font, 'Inter').slice(0, 80), weight: Math.round(num(k.weight, 600, 100, 900)), bold: bool(k.bold, false),
@@ -337,6 +361,8 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       panelC: color(r.panelC, d.panelC), edgeC: color(r.edgeC, d.edgeC), accentC: color(r.accentC, d.accentC),
       barC: color(r.barC, d.barC), inkC: color(r.inkC, d.inkC), font: str(r.font, d.font).slice(0, 80),
       flames: bool(r.flames, d.flames), opacity: num(r.opacity, d.opacity, 0, 1),
+      ...slotLooks('picLook', r.picLook), ...slotLooks('gearLook', r.gearLook),
+      ...(r.nameLook && typeof r.nameLook === 'object' ? { nameLook: normalizeLook(r.nameLook as Record<string, unknown>) } : {}),
       pop: (() => {
         const p = (r.pop && typeof r.pop === 'object' ? r.pop : {}) as Record<string, unknown>
         const dp = d.pop
@@ -360,6 +386,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       paint: oneOf<ShapePaint>(r.paint, ['none', 'solid', 'linear', 'radial', 'image'], d.paint),
       ...(typeof r.img === 'string' && r.img ? { img: r.img } : {}),
       ...(typeof r.block === 'string' && r.block ? { block: r.block.slice(0, 60) } : {}),
+      ...(r.imgFit === 'contain' ? { imgFit: 'contain' as const } : {}),
       c1: color(r.c1, d.c1), c2: color(r.c2, d.c2), angle: num(r.angle, d.angle, -360, 360), opacity: num(r.opacity, d.opacity, 0, 1),
       radius: num(r.radius, d.radius, 0, 100000),
       stroke: bool(r.stroke, d.stroke), strokeC: color(r.strokeC, d.strokeC), strokeW: num(r.strokeW, d.strokeW, 0, 500), dash: bool(r.dash, d.dash),
@@ -577,7 +604,8 @@ function normalizeMarquee(raw: unknown): Marquee | null {
 
 /** Font families a layer draws with (for loading, saving and uploading the custom ones). */
 export function layerFonts(l: Layer): string[] {
-  if (l.kind === 'text' || l.kind === 'chat' || l.kind === 'items') return [l.font]
+  if (l.kind === 'items') return [l.font, ...(l.nameLook ? [l.nameLook.font] : [])]
+  if (l.kind === 'text' || l.kind === 'chat') return [l.font]
   if (l.kind === 'bracket') return [...(l.design === 'classic' ? [l.style.font] : [l.style.font, l.style.nameFont]), ...(l.nameLook ? [l.nameLook.font] : [])]
   if (l.kind === 'table') return [l.style.font, l.style.headFont, ...Object.values(l.looks ?? {}).map(k => k!.font)]
   return []
@@ -615,7 +643,7 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
   if (l.kind === 'bracket') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)) }
   if (l.kind === 'table') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)), ...(l.unit != null ? { unit: l.unit * k } : {}) }
   if (l.kind === 'chat') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(40, Math.round(l.h * k)), size: Math.max(8, Math.round(l.size * k)), radius: Math.round(l.radius * k) }
-  if (l.kind === 'items') return { ...l, ...pos, w: Math.max(20, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)) }
+  if (l.kind === 'items') return { ...l, ...pos, w: Math.max(20, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)), ...(l.nameLook ? { nameLook: { ...l.nameLook, size: Math.max(4, Math.round(l.nameLook.size * k)), strokeW: Math.round(l.nameLook.strokeW * k * 10) / 10, glowB: Math.round(l.nameLook.glowB * k) } } : {}) }
   if (l.kind === 'shape') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), radius: Math.round(l.radius * k), strokeW: Math.round(l.strokeW * k * 10) / 10, glowB: Math.round(l.glowB * k) }
   const box = { w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), glowB: Math.round(l.glowB * k), strokeW: Math.round(l.strokeW * k * 10) / 10 }
   if (l.kind === 'image') return { ...l, ...pos, ...box }

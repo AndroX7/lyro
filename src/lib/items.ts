@@ -1,6 +1,6 @@
 import { useStore } from '../store'
-import type { ItemsLayer, SlotAdj } from '../types'
-import { MAX_ITEM_SLOTS, newItemsLayer, uid } from './layers'
+import type { ItemsLayer, SlotAdj, SlotLook } from '../types'
+import { MAX_ITEM_SLOTS, SLOT_LOOK, newItemsLayer, uid } from './layers'
 import { loadAsset } from './media'
 import { pickFile } from './files'
 
@@ -60,6 +60,17 @@ export function clearItemsSlot(id: string, part: 'pic' | 'gear', i: number) {
 }
 
 /** A player's name (commit when done typing). */
+/** A slot's picture look: glow, outline, looping effect (like any picture's). */
+export function setSlotLook(id: string, part: 'pic' | 'gear', i: number, patch: Partial<SlotLook>, commit = false) {
+  const l = current(id)
+  if (!l) return
+  const key = part === 'pic' ? 'picLook' : 'gearLook'
+  const list = Array.from({ length: MAX_ITEM_SLOTS }, (_, j) => l[key]?.[j] ?? null)
+  list[i] = { ...(list[i] ?? SLOT_LOOK), ...patch }
+  useStore.getState().setLayer(id, { [key]: list })
+  if (commit) useStore.getState().commit()
+}
+
 export function setItemsName(id: string, i: number, name: string, commit = false) {
   const l = current(id)
   if (!l) return

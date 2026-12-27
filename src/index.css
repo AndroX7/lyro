@@ -1219,3 +1219,7 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 .bp-pic{display:flex;align-items:center;gap:8px}
 .ads-tools{flex-wrap:wrap}
 .ads-tools .seg button{padding:0 10px}
+.slot-pick{position:relative}
+.slot-fx{position:absolute;left:3px;top:3px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--panel);pointer-events:none}
+.slot-look-h{margin-top:12px}
+.bp-pic .img-fit{margin-left:4px}

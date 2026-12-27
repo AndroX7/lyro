@@ -7,16 +7,27 @@ import { SHAPE_FORMS } from '../lib/layers'
 import { FORM_BOX, FORM_LABELS, PAINTS, SHAPE_PRESETS, traceForm } from '../lib/shapeDraw'
 import { pickShapeImage } from '../lib/gameSet'
 
-/** The picture filling a shape: a thumbnail and the button to pick (or change) it. */
+/** Fill (cover, cropped) or Fit (the whole picture, nothing cut): how a picture sits in its shape. */
+export function ImageFitSeg({ value, onChange }: { value: ShapeLayer['imgFit']; onChange: (v: 'cover' | 'contain') => void }) {
+  return (
+    <div className="seg sm img-fit">
+      <button className={value !== 'contain' ? 'on' : ''} onClick={() => onChange('cover')} title="Fill the shape: the picture is cropped to cover it">Fill</button>
+      <button className={value === 'contain' ? 'on' : ''} onClick={() => onChange('contain')} title="The whole picture inside the shape: nothing is cut off (turned too)">Fit</button>
+    </div>
+  )
+}
+
+/** The picture filling a shape: a thumbnail and the button to pick (or change) it, and how it sits. */
 export function ShapeImage({ l }: { l: ShapeLayer }) {
   const url = useStore(s => (l.img ? s.assets[l.img]?.url : undefined))
   return (
     <div className="field">
-      <div className="lbl">Picture <span className="dim">covers the shape</span></div>
+      <div className="lbl">Picture <span className="dim">{l.imgFit === 'contain' ? 'whole, inside the shape' : 'covers the shape'}</span></div>
       <div className="mini-btns">
         <span className="shape-pic">{url ? <img src={url} alt="" /> : null}</span>
         <button className="btn" onClick={() => void pickShapeImage(l.id)}>{url ? 'Change picture…' : 'Choose picture…'}</button>
       </div>
+      <ImageFitSeg value={l.imgFit} onChange={imgFit => { useStore.getState().setLayer(l.id, { imgFit }); useStore.getState().commit() }} />
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { useStore } from '../store'
 import type { AdBreak, AdContent, Doc, FrameLayer, ImageLayer, Layer, ShapeLayer, TextLayer } from '../types'
 import { LayerInspector, Swatch } from './Inspector'
 import { InPopup } from './inPopup'
+import { ImageFitSeg } from './ShapeInspector'
 import { Icon } from './icons'
 import { AD_SCALE, adBreakOf } from '../lib/ads'
 import { BLOCKS, MAX_ADS, addAd, removeBlock, resizeAdArea, splitBlock, withAdArea, addAdMedia, addAdText, adBlocks, adFields, adsOf, docShowing, itemsOf, mediaOf, moveAd, moveAdItem, paintBlocks, pickAdPic, setBlockCount, removeAd, removeAdMedia, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
@@ -423,6 +424,7 @@ function BlockPaint({ blocks, targets, onTargets, onHover }: { blocks: ShapeLaye
         {picture ? <span className="bp-pic">
           <span className="ads-thumb">{picUrl(first) ? <img src={picUrl(first)} alt="" /> : <Icon.image />}</span>
           <button className="btn sm" onClick={() => void pickShapeImage(ids)}>{picUrl(first) ? 'Change…' : 'Choose…'}</button>
+          <ImageFitSeg value={first.imgFit} onChange={imgFit => set({ imgFit }, true)} />
         </span> : <span className="key-color">
           <Swatch label="Block colour 1" value={first.c1} onChange={c1 => set(first.paint === 'linear' || first.paint === 'radial' || first.paint === 'solid' ? { c1 } : { c1, paint: 'solid' })} />
           {gradient && <Swatch label="Block colour 2" value={first.c2} onChange={c2 => set({ c2 })} />}
@@ -505,8 +507,10 @@ function CustomAds({ ads }: { ads: AdBreak }) {
               onChange={n => { if (n === blocks.length) return; setBlockCount(n); setTargets(new Set(adBlocks(useStore.getState().doc).map(b => b.id))) }} />
           </label>}
           <span className="grow" />
-          <button className="btn" onClick={() => add(addAdText(sel))}><Icon.plus />Text</button>
-          <button className="btn" onClick={() => void addAdMedia(sel).then(add)}><Icon.plus />Picture / video</button>
+          {mode === 'items' && <>
+            <button className="btn" onClick={() => add(addAdText(sel))}><Icon.plus />Text</button>
+            <button className="btn" onClick={() => void addAdMedia(sel).then(add)}><Icon.plus />Picture / video</button>
+          </>}
         </div>
         <LayoutCanvas i={sel} adId={ad.id} movable={movable} focus={focus} onFocus={choose} numbers={mode === 'blocks' ? blocks : null} hover={hover} area={mode === 'blocks'} />
         <p className="help sub ads-hint">{mode === 'items'

@@ -1,5 +1,6 @@
-import type { Asset, ItemsLayer, SlotAdj } from '../types'
+import type { Asset, ImageLayer, ItemsLayer, SlotAdj, SlotLook, TextLayer, TextLook } from '../types'
 import { layerX, layerY } from './geometry'
+import { drawWithLook } from './imagefx'
 
 /**
  * Drawing the Player's Item card: a dark panel with glowing edges (and flames up its sides), one
@@ -8,7 +9,9 @@ import { layerX, layerY } from './geometry'
  * The layout is worked out from the layer's own box, so the card fits any size (wide for a landscape
  * overlay, or taller); pictures fill their slots (players: cover, items: fit inside). The whole card is
  * painted once into a bitmap of its own and reused until something in it changes, like shapes: moving,
- * dragging and animating it cost one drawImage a frame.
+ * dragging and animating it cost one drawImage a frame. Only what has a look of its own is drawn over it
+ * live: a picture with a glow / outline / effect (the picture layers' renderer, with its cached halo) and
+ * names with a text style (the text boxes' renderer, with its cached bitmaps and looping effects).
  */
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -161,7 +164,7 @@ function placed(r: Rect, iw: number, ih: number, cover: boolean, a: SlotAdj, ins
 }
 
 /** a player's slot: glowing edge, dark glass with a diagonal sheen, the picture covering it */
-function picPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: number, pic: HTMLImageElement | undefined, a: SlotAdj) {
+function picPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: number, pic: HTMLImageElement | undefined, a: SlotAdj, live: boolean) {
   const lw = m * 0.006
   ctx.save()
   ctx.beginPath()
@@ -173,8 +176,7 @@ function picPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: numbe
   ctx.fill()
   ctx.clip()
   if (pic?.naturalWidth && !a.out) {
-    const d = placed(r, pic.naturalWidth, pic.naturalHeight, true, a)
-    ctx.drawImage(pic, d.x, d.y, d.w, d.h)
+    if (!live) { const d = placed(r, pic.naturalWidth, pic.naturalHeight, true, a); ctx.drawImage(pic, d.x, d.y, d.w, d.h) }
   } else if (!pic?.naturalWidth) {
     // the empty slot's glass: a soft diagonal band
     ctx.beginPath()
@@ -222,7 +224,7 @@ function barPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, name: st
 }
 
 /** an item's slot: cut corners with accent tips at the bottom, the picture fitted inside */
-function gearPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: number, pic: HTMLImageElement | undefined, a: SlotAdj) {
+function gearPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: number, pic: HTMLImageElement | undefined, a: SlotAdj, live: boolean) {
   const c = Math.min(r.w, r.h) * 0.12
   const lw = m * 0.006
   chamfer(ctx, r, c)
@@ -248,7 +250,7 @@ function gearPart(ctx: CanvasRenderingContext2D, l: ItemsLayer, r: Rect, m: numb
     ctx.closePath()
     ctx.fill()
   }
-  if (pic?.naturalWidth && !a.out) {
+  if (pic?.naturalWidth && !a.out && !live) {
     const d = placed(r, pic.naturalWidth, pic.naturalHeight, false, a, Math.min(r.w, r.h) * 0.12)
     ctx.save()
     chamfer(ctx, r, c)
@@ -318,15 +320,34 @@ function flamePart(ctx: CanvasRenderingContext2D, l: ItemsLayer, lay: ItemsLayou
 interface Cached { sig: string; canvas: HTMLCanvasElement; res: number }
 const cache = new Map<string, Cached>()
 
+/** a slot's picture look, when it has anything on */
+export const slotLookOf = (l: ItemsLayer, part: 'pic' | 'gear', i: number): SlotLook | null => {
+  const k = (part === 'pic' ? l.picLook : l.gearLook)?.[i]
+  return k && ((k.glow && k.glowB > 0) || (k.stroke && k.strokeW > 0) || k.ifx !== 'none') ? k : null
+}
+
 function picsOf(l: ItemsLayer, assets: Record<string, Asset> | undefined) {
   const get = (id: string) => (id ? assets?.[id]?.img : undefined)
-  return { pics: l.pics.map(get), gear: l.gear.map(get) }
+  const pics = l.pics.map(get), gear = l.gear.map(get)
+  // pictures with a look are drawn live, over the bitmap
+  return { pics, gear, livePic: pics.map((p, i) => !!p && !!slotLookOf(l, 'pic', i)), liveGear: gear.map((p, i) => !!p && !!slotLookOf(l, 'gear', i)) }
+}
+
+/** A looping effect on a card's pictures or names: its slowest cycle in seconds (0 = none). */
+export function itemsLoopLength(l: ItemsLayer): number {
+  if (!l.visible) return 0
+  let m = l.nameLook && l.nameLook.fx !== 'none' ? l.nameLook.fxSpeed : 0
+  for (const part of ['pic', 'gear'] as const) {
+    const ids = part === 'pic' ? l.pics : l.gear
+    for (let i = 0; i < l.slots; i++) { const k = slotLookOf(l, part, i); if (ids[i] && k && k.ifx !== 'none') m = Math.max(m, k.ifxSpeed) }
+  }
+  return m
 }
 
 function sigOf(l: ItemsLayer, res: number, p: ReturnType<typeof picsOf>) {
   const ready = (i: HTMLImageElement | undefined) => (i ? `${i.src.slice(-12)}:${i.naturalWidth}` : '')
   const fonts = typeof document !== 'undefined' && document.fonts ? +document.fonts.check(`700 20px "${l.font}"`) : 1
-  return [l.layout, l.w, l.h, l.slots, l.flames, l.panelC, l.edgeC, l.accentC, l.barC, l.inkC, l.font, fonts, res, l.tags.join('\u0001'), p.pics.map(ready).join(), p.gear.map(ready).join(), JSON.stringify(l.picAdj ?? ''), JSON.stringify(l.gearAdj ?? '')].join('|')
+  return [l.layout, l.w, l.h, l.slots, l.flames, l.panelC, l.edgeC, l.accentC, l.barC, l.inkC, l.font, fonts, res, l.tags.join('\u0001'), p.pics.map(ready).join(), p.gear.map(ready).join(), JSON.stringify(l.picAdj ?? ''), JSON.stringify(l.gearAdj ?? ''), p.livePic.map(Number).join(''), p.liveGear.map(Number).join(''), !!l.nameLook].join('|')
 }
 
 function render(l: ItemsLayer, res: number, p: ReturnType<typeof picsOf>): Cached {
@@ -341,14 +362,90 @@ function render(l: ItemsLayer, res: number, p: ReturnType<typeof picsOf>): Cache
   const m = Math.min(l.w, l.h)
   if (l.flames) { flamePart(ctx, l, lay, -1); flamePart(ctx, l, lay, 1) }
   panelPart(ctx, l, lay.panel, m)
-  lay.pics.forEach((r, i) => picPart(ctx, l, r, m, p.pics[i], adjAt(l, 'pic', i)))
-  lay.bars.forEach((r, i) => barPart(ctx, l, r, l.tags[i] ?? ''))
-  lay.gear.forEach((r, i) => gearPart(ctx, l, r, m, p.gear[i], adjAt(l, 'gear', i)))
+  lay.pics.forEach((r, i) => picPart(ctx, l, r, m, p.pics[i], adjAt(l, 'pic', i), p.livePic[i]))
+  // styled names are drawn live, over the bars
+  lay.bars.forEach((r, i) => barPart(ctx, l, r, l.nameLook ? '' : l.tags[i] ?? ''))
+  lay.gear.forEach((r, i) => gearPart(ctx, l, r, m, p.gear[i], adjAt(l, 'gear', i), p.liveGear[i]))
   return { sig: sigOf(l, res, p), canvas, res }
 }
 
-/** Draw the card at its place (its animation, if any, is applied by the caller). */
-export function drawItemsLayer(ctx: CanvasRenderingContext2D, l: ItemsLayer, W: number, H: number, assets?: Record<string, Asset>) {
+/* ---------- drawn live over the card: pictures with a look, styled names ---------- */
+
+/** the picture layer each looked picture is drawn as (kept per slot, so its halo stays cached) */
+const lookLayers = new Map<string, ImageLayer>()
+function lookLayer(key: string, k: SlotLook, box: Rect): ImageLayer {
+  const prev = lookLayers.get(key)
+  if (prev && prev.x === box.x && prev.y === box.y && prev.w === box.w && prev.h === box.h && lookOf.get(prev) === k) return prev
+  const l: ImageLayer = {
+    id: key, kind: 'image', name: '', x: box.x, y: box.y, w: box.w, h: box.h, visible: true, locked: false, dot: '#fff', group: null, anim: null,
+    assetId: '', opacity: 1, lockAspect: true, key: null, ...k, rotation: 0,
+  }
+  if (lookLayers.size > 600) lookLayers.clear()
+  lookLayers.set(key, l)
+  lookOf.set(l, k)
+  return l
+}
+const lookOf = new WeakMap<ImageLayer, SlotLook>()
+
+/** draws a text box (the overlay's own text renderer) */
+export type ItemsTextRenderer = (ctx: CanvasRenderingContext2D, l: TextLayer, clock: number) => void
+
+const LH = 1.2
+const lookFont = (k: TextLook, size: number) => `${k.bold ? Math.max(k.weight, 700) : k.weight} ${size}px "${k.font}", Inter, system-ui, sans-serif`
+let measurer: CanvasRenderingContext2D | null = null
+/** the text boxes the names are drawn as, kept while nothing about them changes (their bitmaps are reused) */
+const nameBoxes = new Map<string, TextLayer>()
+const boxLook = new WeakMap<TextLayer, TextLook>()
+
+/** A name in the card's name style, centred on its bar (shrunk to fit it), drawn like a text box. */
+function styledName(ctx: CanvasRenderingContext2D, l: ItemsLayer, lk: TextLook, r: Rect, i: number, X: number, Y: number, clock: number, text: ItemsTextRenderer) {
+  const raw = (l.tags[i] ?? '').trim()
+  if (!raw) return
+  const t = lk.upper ? raw.toUpperCase() : raw
+  measurer ??= document.createElement('canvas').getContext('2d')
+  let size = lk.size
+  if (measurer) {
+    measurer.font = lookFont(lk, size)
+    const tw = measurer.measureText(t).width + lk.track * [...t].length
+    const room = r.w - r.h * 0.6
+    if (tw > room && tw > 0) size = Math.max(4, Math.floor(size * room / tw * 2) / 2)
+  }
+  const w = Math.ceil(r.w), key = `${l.id}:name:${i}`
+  const prev = nameBoxes.get(key)
+  const tl: TextLayer = prev && prev.text === t && prev.w === w && prev.size === size && boxLook.get(prev) === lk ? prev : {
+    id: key, kind: 'text', name: '', x: 0, y: 0, w, visible: true, locked: false, dot: '#fff', group: null, anim: null,
+    text: t, font: lk.font, weight: lk.weight, bold: lk.bold, size, lh: LH, track: lk.track, align: 'center',
+    fill: lk.fill, c1: lk.c1, c2: lk.c2, glow: lk.glow, glowC: lk.glowC, glowB: lk.glowB,
+    stroke: lk.stroke, strokeC: lk.strokeC, strokeW: lk.strokeW, fx: lk.fx, fxSpeed: lk.fxSpeed, fxC: lk.fxC,
+  }
+  if (tl !== prev) {
+    if (nameBoxes.size > 600) nameBoxes.clear()
+    nameBoxes.set(key, tl)
+    boxLook.set(tl, lk)
+  }
+  ctx.save()
+  // whole pixels, so the cached bitmap stays sharp
+  ctx.translate(Math.round(X + r.x), Math.round(Y + r.y + r.h * 0.53 - (size * LH) / 2))
+  text(ctx, tl, clock)
+  ctx.restore()
+}
+
+/** The names' style to begin with: the card's own (its font and name colour, the size its bars fit). */
+export function defaultItemsNameLook(l: ItemsLayer): TextLook {
+  const bar = itemsLayout(l).bars[0]
+  return {
+    font: l.font, weight: 700, bold: false, size: Math.max(6, Math.round((bar?.h ?? 30) * 0.58)), track: 0, upper: false,
+    fill: 'solid', c1: l.inkC, c2: l.edgeC, glow: false, glowC: l.edgeC, glowB: 10,
+    stroke: false, strokeC: '#000000', strokeW: 2, fx: 'none', fxSpeed: 2, fxC: l.accentC,
+  }
+}
+
+/**
+ * Draw the card at its place (its animation, if any, is applied by the caller). `clock` and `text` (the
+ * overlay's text renderer) draw the pictures' effects and the styled names; without them (thumbnails)
+ * styled names are left out and pictures drawn plain.
+ */
+export function drawItemsLayer(ctx: CanvasRenderingContext2D, l: ItemsLayer, W: number, H: number, assets?: Record<string, Asset>, clock = 0, text?: ItemsTextRenderer) {
   if (l.opacity <= 0 || l.w < 2 || l.h < 2) return
   // the resolution it is shown at (editor zoom, exports, a scaling animation), in steps
   const t = ctx.getTransform()
@@ -365,18 +462,39 @@ export function drawItemsLayer(ctx: CanvasRenderingContext2D, l: ItemsLayer, W: 
   ctx.save()
   ctx.globalAlpha *= l.opacity
   ctx.drawImage(e.canvas, X, Y, l.w, l.h)
-  // pictures standing out of the card: over it, not cut to their slot (one drawImage each)
-  if (l.picAdj?.some(a => a.out) || l.gearAdj?.some(a => a.out)) {
+  // pictures standing out of the card (over it, not cut to their slot) and pictures with a look of their
+  // own (glow, outline, effect: cut to their slot unless out of it), one drawImage each, plus their halo
+  const anyLive = p.livePic.some(Boolean) || p.liveGear.some(Boolean)
+  if (anyLive || l.picAdj?.some(a => a.out) || l.gearAdj?.some(a => a.out) || (l.nameLook && text)) {
     const lay = itemsLayout(l)
     ctx.imageSmoothingQuality = 'high'
-    for (const [part, rects, imgs] of [['pic', lay.pics, p.pics], ['gear', lay.gear, p.gear]] as const) {
+    for (const [part, rects, imgs, live] of [['pic', lay.pics, p.pics, p.livePic], ['gear', lay.gear, p.gear, p.liveGear]] as const) {
       rects.forEach((r, i) => {
         const a = adjAt(l, part, i), img = imgs[i]
-        if (!a.out || !img?.naturalWidth) return
+        if ((!a.out && !live[i]) || !img?.naturalWidth) return
         const d = placed(r, img.naturalWidth, img.naturalHeight, part === 'pic', a, part === 'gear' ? Math.min(r.w, r.h) * 0.12 : 0)
-        ctx.drawImage(img, X + d.x, Y + d.y, d.w, d.h)
+        const slot = { x: X + r.x, y: Y + r.y, w: r.w, h: r.h }
+        const pic = (c: CanvasRenderingContext2D) => {
+          if (a.out) { c.drawImage(img, X + d.x, Y + d.y, d.w, d.h); return }
+          // in the card: cut to its slot, like the picture in the bitmap
+          c.save()
+          if (part === 'gear') chamfer(c, slot, Math.min(r.w, r.h) * 0.12)
+          else { c.beginPath(); c.rect(slot.x, slot.y, slot.w, slot.h) }
+          c.clip()
+          c.drawImage(img, X + d.x, Y + d.y, d.w, d.h)
+          c.restore()
+        }
+        const k = live[i] ? slotLookOf(l, part, i) : null
+        if (!k) { pic(ctx); return }
+        // its box: the slot (in the card) or the picture itself (out of it); the halo is rebuilt only when
+        // the picture, its place in the card or the look changes, not when the card moves
+        const box = a.out ? { x: X + d.x, y: Y + d.y, w: d.w, h: d.h } : slot
+        const ver = `${img.src.slice(-24)}|${Math.round(d.x - r.x)},${Math.round(d.y - r.y)},${Math.round(d.w)},${Math.round(d.h)},${Math.round(r.w)},${Math.round(r.h)},${a.out ? 1 : 0}`
+        drawWithLook(ctx, lookLayer(`${l.id}:${part}:${i}`, k, box), W, H, clock, ver, false, false, c => pic(c))
       })
     }
+    const lk = l.nameLook
+    if (lk && text) lay.bars.forEach((r, i) => styledName(ctx, l, lk, r, i, X, Y, clock, text))
   }
   ctx.restore()
 }

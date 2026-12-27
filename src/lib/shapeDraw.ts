@@ -115,9 +115,9 @@ function body(ctx: CanvasRenderingContext2D, l: ShapeLayer, w: number, h: number
     return
   }
   if (l.paint === 'image') {
-    // the picture covering the shape, centred and cropped (nothing until one is picked)
+    // the picture covering the shape, centred and cropped, or whole inside it ('contain'): nothing until one is picked
     if (pic?.naturalWidth) {
-      const k = Math.max(w / pic.naturalWidth, h / pic.naturalHeight)
+      const k = (l.imgFit === 'contain' ? Math.min : Math.max)(w / pic.naturalWidth, h / pic.naturalHeight)
       const iw = pic.naturalWidth * k, ih = pic.naturalHeight * k
       ctx.save()
       ctx.clip()
@@ -141,7 +141,7 @@ const cache = new Map<string, Cached>()
 
 /** What the bitmap depends on: the look and size, not the position. */
 const sigOf = (l: ShapeLayer, res: number, pic?: HTMLImageElement) =>
-  [l.form, l.w, l.h, l.paint, l.paint === 'image' ? `${pic?.src ?? ''}:${pic?.naturalWidth ?? 0}` : '', l.c1, l.c2, l.angle, l.radius, l.stroke, l.strokeC, l.strokeW, l.dash, l.glow, l.glowC, l.glowB, l.shadow, l.rotation, l.points, l.inner, l.skew, res].join('|')
+  [l.form, l.w, l.h, l.paint, l.paint === 'image' ? `${pic?.src ?? ''}:${pic?.naturalWidth ?? 0}:${l.imgFit ?? ''}` : '', l.c1, l.c2, l.angle, l.radius, l.stroke, l.strokeC, l.strokeW, l.dash, l.glow, l.glowC, l.glowB, l.shadow, l.rotation, l.points, l.inner, l.skew, res].join('|')
 
 function render(l: ShapeLayer, res: number, pic?: HTMLImageElement): Cached {
   const w = l.w, h = l.h
