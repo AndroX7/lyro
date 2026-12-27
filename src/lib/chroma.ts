@@ -48,7 +48,9 @@ void main() { uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p,
  * than the screen and paler than it is read as a mix of the key colour and a neutral colour (in CbCr a
  * mix sits on the line from the key to the grey centre), its share of the neutral colour being its
  * opacity, and the key colour is taken back out of it (no green fringe). Shadows and wrinkles in the
- * screen are darker, hot spots more saturated: neither is touched.
+ * screen are darker, hot spots more saturated: neither is touched. (3) Video keeps colour at half
+ * resolution, so a thin line's colour is smeared with the screen's while its brightness stays sharp:
+ * brighter than the screen with its colour even a little off, its share of white comes from the brightness.
  */
 const FRAG = `
 precision mediump float;
@@ -79,10 +81,15 @@ void main() {
   float strength = length(dir);
   if (fine > 0.5 && strength > 0.05) {
     float k = dot(cbcr(c.rgb) - CB.w, dir) / (strength * strength);
-    float lit = smoothstep(0.02, 0.08, dot(c.rgb, LUM) - dot(keyRgb, LUM));
-    float u = c.a * lit * clamp((1.0 - k - 0.15) / 0.7, 0.0, 1.0);
-    // its own colour: the key colour taken back out (premultiplied)
-    vec3 un = clamp(c.rgb - (1.0 - u) * keyRgb, 0.0, u);
+    float y = dot(c.rgb, LUM), yk = dot(keyRgb, LUM);
+    float uc = smoothstep(0.02, 0.08, y - yk) * clamp((1.0 - k - 0.15) / 0.7, 0.0, 1.0);
+    // video keeps colour at half resolution (H.264 4:2:0, worse once shrunk): a thin light line's colour
+    // is smeared with the screen's, its brightness is not. Brighter than the screen, and its colour even a
+    // little off the screen's: its share of white, from the brightness
+    float uy = clamp((y - yk - 0.06) / max(1.0 - yk - 0.06, 0.05), 0.0, 1.0) * (1.0 - smoothstep(0.9, 0.98, k));
+    float u = c.a * max(uc, uy);
+    // its own colour, neutral: the screen's brightness taken back out (premultiplied)
+    vec3 un = vec3(clamp(y - (1.0 - u) * yk, 0.0, u));
     float w = smoothstep(-0.04, 0.04, u - a);
     rgb = mix(rgb, un, w);
     a = mix(a, u, w);
@@ -242,11 +249,13 @@ function keyCpu(src: CanvasImageSource, w: number, h: number, k: ChromaKey): HTM
     let pr = (grey + (r - grey) * s) * a, pg = (grey + (g - grey) * s) * a, pb = (grey + (b - grey) * s) * a
     if (fine && str2 > 0.0025) {
       const kk = ((pcb - 0.501961) * dcb + (pcr - 0.501961) * dcr) / str2
-      const u = ca * smooth(0.02, 0.08, grey - keyLum) * Math.min(1, Math.max(0, (1 - kk - 0.15) / 0.7))
+      const uc = smooth(0.02, 0.08, grey - keyLum) * Math.min(1, Math.max(0, (1 - kk - 0.15) / 0.7))
+      const uy = Math.min(1, Math.max(0, (grey - keyLum - 0.06) / Math.max(1 - keyLum - 0.06, 0.05))) * (1 - smooth(0.9, 0.98, kk))
+      const u = ca * Math.max(uc, uy)
       const w = smooth(-0.04, 0.04, u - a)
       if (w > 0) {
-        const un = (v: number, kv: number) => Math.min(u, Math.max(0, v - (1 - u) * kv))
-        pr += (un(r, kr) - pr) * w; pg += (un(g, kg) - pg) * w; pb += (un(b, kb) - pb) * w
+        const un = Math.min(u, Math.max(0, grey - (1 - u) * keyLum))
+        pr += (un - pr) * w; pg += (un - pg) * w; pb += (un - pb) * w
         a += (u - a) * w
       }
     }

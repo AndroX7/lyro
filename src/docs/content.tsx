@@ -253,7 +253,7 @@ export const SECTIONS: Section[] = [
       ]} />
       <div className="fix-grid">
         <div className="fix reveal"><b>Green edges left?</b><span>Raise Similarity a little, then Spill reduction.</span></div>
-        <div className="fix reveal"><b>Thin lines or small text of a logo vanish?</b><span>Turn on Keep fine details (it is on unless you turned it off).</span></div>
+        <div className="fix reveal"><b>Thin lines or small text of a logo vanish?</b><span>Turn on Keep fine details (it is on unless you turned it off). A picture on a green / blue screen that you compress or resize on import is kept lossless (PNG or lossless WebP), so its details survive the key too. A video made smaller (Resize / Compress) keeps its thin light details through the key as well: they are found by their brightness, which video keeps sharp.</span></div>
         <div className="fix reveal"><b>Parts of the person vanish?</b><span>Lower Similarity. Clothes close to the screen colour need a lower value.</span></div>
         <div className="fix reveal"><b>Dull or uneven screen?</b><span>Use <b>Detect</b>, or pick the colour yourself with the swatch.</span></div>
       </div>

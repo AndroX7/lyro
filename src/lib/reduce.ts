@@ -209,12 +209,46 @@ export const reducedName = (name: string, blob: Blob) => (extFor[blob.type] ? na
 
 // ---- still images -------------------------------------------------------------------------------
 
+/**
+ * A picture on a coloured screen (green / blue, to be keyed out): most of its border is one strongly
+ * coloured colour. Lossy WebP / JPEG keep colour at half resolution, which bleeds the screen colour into
+ * thin light details (a logo's hairlines, small text), and the key then removes them with the screen.
+ */
+function onScreen(src: CanvasImageSource): boolean {
+  const n = 64
+  const { ctx } = canvas(n, n)
+  ctx.drawImage(src, 0, 0, n, n)
+  const d = ctx.getImageData(0, 0, n, n).data
+  const bins = new Map<number, number>()
+  let all = 0
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    if (x > 1 && x < n - 2 && y > 1 && y < n - 2) continue
+    all++
+    const i = (y * n + x) * 4, r = d[i], g = d[i + 1], b = d[i + 2]
+    if (d[i + 3] < 200 || Math.max(r, g, b) - Math.min(r, g, b) < 60) continue
+    const key = (r >> 5) << 6 | (g >> 5) << 3 | (b >> 5)
+    bins.set(key, (bins.get(key) ?? 0) + 1)
+  }
+  return Math.max(0, ...bins.values()) >= all * 0.5
+}
+
+/** the smaller of PNG and lossless WebP (Chrome writes WebP at quality 1 losslessly; elsewhere it is PNG) */
+async function lossless(cv: HTMLCanvasElement): Promise<Blob> {
+  const [png, webp] = await Promise.all([canvasToBlob(cv, 'image/png'), canvasToBlob(cv, 'image/webp', 1).catch(() => null)])
+  return webp?.type === 'image/webp' && webp.size < png.size ? webp : png
+}
+
 async function reduceImage(file: Blob, p: Probe, c: ReduceChoice): Promise<Blob> {
   const { img, url } = await loadImage(file)
   try {
     const [w, h] = outSize(p, c)
     const { c: cv, ctx } = canvas(w, h)
     ctx.drawImage(img, 0, 0, w, h)
+    if (onScreen(img)) {
+      // kept exact, so keying it keeps every detail; not bigger than the original when the size stays
+      const out = await lossless(cv)
+      return c.mode !== 'resize' && out.size >= file.size ? file : out
+    }
     if (c.mode === 'resize') return canvasToBlob(cv, p.type, 0.92)
     const q = WEBP_Q[c.strength]
     const webp = await canvasToBlob(cv, 'image/webp', q)
