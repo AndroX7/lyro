@@ -6,6 +6,8 @@
  * and exports draw the end state.
  */
 
+import type { BracketLayer } from '../types'
+
 /** seconds: the trip along the line, the arrival reveal, the loser dimming */
 export const TRAVEL = 1.15
 export const REVEAL = 0.35
@@ -35,10 +37,37 @@ export function sinceChange(key: string, value: string, instant: boolean, total 
   return (now - s.at) / 1000
 }
 
+/**
+ * A bracket's view switching (Both / Upper only / Lower only), noticed by each renderer like the results:
+ * the bracket as it was drawn last (`from`, with its own box) and how far the switch is (`p`, 0..1); null
+ * when there is none (a page that just loaded shows the view as it is; exports never animate it).
+ */
+const switches = new Map<string, { view: string; last: BracketLayer; from: BracketLayer | null; at: number; dur: number }>()
+export function viewSwitchOf(l: BracketLayer, instant: boolean): { from: BracketLayer; p: number } | null {
+  if (instant) return null
+  const s = switches.get(l.id)
+  if (!s) {
+    if (switches.size > 500) switches.clear()
+    switches.set(l.id, { view: l.view, last: l, from: null, at: -Infinity, dur: 0 })
+    return null
+  }
+  if (s.view !== l.view) {
+    s.view = l.view
+    if (l.switchFx !== 'none') { s.from = s.last; s.at = performance.now(); s.dur = l.switchDur }
+    else s.from = null
+  }
+  s.last = l
+  if (!s.from) return null
+  const p = (performance.now() - s.at) / 1000 / Math.max(0.05, s.dur)
+  if (p >= 1) { s.from = null; return null }
+  return { from: s.from, p }
+}
+
 /** true while any bracket is still animating (the editor and OBS keep redrawing until it settles) */
 export function bracketsAnimating() {
   const now = performance.now()
   for (const s of states.values()) if ((now - s.at) / 1000 < s.total) return true
+  for (const s of switches.values()) if (s.from && (now - s.at) / 1000 < s.dur) return true
   return false
 }
 

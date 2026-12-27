@@ -9,7 +9,7 @@ import { ElimFxSection } from './ElimFxPanel'
 import { GenFxSection } from './GenFxPanel'
 import { isFixed } from '../lib/genFx'
 import { TableInspector } from './TableInspector'
-import { ShapeInspector } from './ShapeInspector'
+import { ShapeInspector, Slider } from './ShapeInspector'
 import { ItemsInspector } from './ItemsInspector'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { realBoldWeight } from '../lib/fontList'
@@ -1330,8 +1330,16 @@ function BracketInspector({ l }: { l: BracketLayer }) {
           <div className="field">
             <div className="lbl">Show</div>
             <div className="seg">
-              {(['all', 'upper', 'lower'] as const).map(v => <button key={v} className={l.view === v ? 'on' : ''} onClick={() => updateBracket(l.id, { view: v })}>{v === 'all' ? 'Both brackets' : v === 'upper' ? 'Upper only' : 'Lower only'}</button>)}
+              {(['all', 'upper', 'lower'] as const).map(v => <button key={v} className={l.view === v ? 'on' : ''} onClick={() => l.view !== v && updateBracket(l.id, { view: v })}>{v === 'all' ? 'Both brackets' : v === 'upper' ? 'Upper only' : 'Lower only'}</button>)}
             </div>
+            <p className="help sub">Each one keeps its own size: resize it, switch, and it comes back as you left it.</p>
+            <div className="lbl bk-switch-lbl">Switch animation</div>
+            <div className="seg sm" role="radiogroup" aria-label="Switch animation">
+              {(['none', 'fade', 'slide', 'zoom', 'flip'] as const).map(v => <button key={v} role="radio" aria-checked={l.switchFx === v} className={l.switchFx === v ? 'on' : ''}
+                title={v === 'none' ? 'Switch at once' : v === 'fade' ? 'One fades out as the other fades in' : v === 'slide' ? 'Slides up to the lower bracket, down back to the upper one' : v === 'zoom' ? 'A gentle zoom through' : 'Flips over like a card'}
+                onClick={() => updateBracket(l.id, { switchFx: v })}>{v[0].toUpperCase() + v.slice(1)}</button>)}
+            </div>
+            {l.switchFx !== 'none' && <Slider label="Switch time" value={l.switchDur} min={0.15} max={2} step={0.05} unit="s" onChange={v => updateBracket(l.id, { switchDur: v }, false)} />}
             <button className="btn bk-split-btn" onClick={() => splitBracket(l.id)} title="The upper and the lower bracket as two elements: move and resize each on its own, the results stay in sync">
               <Icon.copy />Split upper &amp; lower into two elements
             </button>

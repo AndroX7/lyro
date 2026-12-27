@@ -1230,3 +1230,4 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 .ads-tools .btn.on{background:color-mix(in srgb,var(--accent) 22%,transparent);border-color:var(--accent);color:var(--text)}
 .ads-create .lbl+.seg{margin:4px 0 6px}
 .ads-create .seg+.lbl,.ads-create .help+.lbl{margin-top:10px}
+.bk-switch-lbl{margin-top:10px}

@@ -380,7 +380,7 @@ export const SECTIONS: Section[] = [
         <div className="fix reveal"><b>Your text and colours</b><span>Team name font, label font, the winner's name colour, card, lines and accent under <i>Look</i>.</span></div>
       </div>
       <div className="method-grid">
-        {[['Single elimination', 'Lose once and you are out. Optional match for 3rd place.'], ['Double elimination', 'A first loss drops you to the lower bracket, a second one knocks you out. The grand final can be reset if the lower-bracket player wins it.'], ['Show', 'Both brackets, the upper only or the lower only (double elimination).']].map(([t, d], i) => (
+        {[['Single elimination', 'Lose once and you are out. Optional match for 3rd place.'], ['Double elimination', 'A first loss drops you to the lower bracket, a second one knocks you out. The grand final can be reset if the lower-bracket player wins it.'], ['Show', 'Both brackets, the upper only or the lower only (double elimination). Each keeps its own size: resize one, switch, and it comes back as you left it. Switch animation: None, Fade, Slide (up to the lower bracket, down back to the upper), Zoom or Flip, with its time; it plays in OBS too.']].map(([t, d], i) => (
           <Tilt key={i} className="reveal"><div className="method"><b>{t}</b><span>{d}</span></div></Tilt>
         ))}
       </div>

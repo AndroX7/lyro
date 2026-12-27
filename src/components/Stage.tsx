@@ -350,8 +350,8 @@ function useAdsAnim(redraw: () => void) {
 
 /** A bracket result changing animates (the winner travels to the next match): redraw until it settles. */
 function useBracketAnim(redraw: () => void) {
-  // bracket results and table rows: both animate when they change
-  const results = useStore(s => s.doc.layers.map(l => (l.kind === 'bracket' ? l.id + JSON.stringify(l.results) + l.players.length : l.kind === 'table' ? l.id + JSON.stringify(l.rows) : '')).join('|'))
+  // bracket results (and the view switching) and table rows: both animate when they change
+  const results = useStore(s => s.doc.layers.map(l => (l.kind === 'bracket' ? l.id + l.view + JSON.stringify(l.results) + l.players.length : l.kind === 'table' ? l.id + JSON.stringify(l.rows) : '')).join('|'))
   useEffect(() => {
     let raf = 0, frames = 0
     const loop = () => {

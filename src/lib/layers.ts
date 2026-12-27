@@ -3,7 +3,7 @@ import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import { ALIGNS } from './textAlign'
 import type { ElimFx, ElimKeyMode, GenFx } from '../types'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, ItemsLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, SlotLook, ItemsAura, TableTextRole, TextLook, RowIntro } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketSwitchFx, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, ItemsLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, SlotLook, ItemsAura, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { arrange, chainOf, unitsIn } from './groups'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
@@ -37,11 +37,25 @@ const FRAME_DEFAULTS: Omit<FrameLayer, 'id' | 'name' | 'dot'> = {
   visible: true, locked: false, group: null, anim: null,
 }
 
+/** a bracket's kept view sizes, the broken ones dropped */
+function viewSizes(raw: unknown): BracketLayer['viewSize'] {
+  const out: BracketLayer['viewSize'] = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const v of ['all', 'upper', 'lower'] as const) {
+    const z = (raw as Record<string, unknown>)[v] as Record<string, unknown> | undefined
+    const n = (x: unknown, lo: number, hi: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : null)
+    const w = n(z?.w, 1, 100000), sx = n(z?.sx, 1, 6), sy = n(z?.sy, 1, 6), lw = n(z?.lw, 1, 1e6)
+    if (w != null && sx != null && sy != null && lw != null) out[v] = { w, sx, sy, lw }
+  }
+  return out
+}
+
 const BRACKET_DEFAULTS: Omit<BracketLayer, 'id' | 'name' | 'dot'> = {
   kind: 'bracket', x: null, y: null, w: 1200, h: 600, lockAspect: true, visible: true, locked: false, group: null, anim: null,
   title: '', format: 'single', view: 'all', players: [], results: {}, third: false, reset: true, style: DEFAULT_STYLE,
   design: 'classic', orient: 'horizontal', logos: {}, info: {}, bestOf: 0, sx: 1, sy: 1, loop: false, loopHold: 2.5,
   tag: '', dates: '', note: '', eventLogo: '', split: '', fitNames: false, textScale: 1, cardW: 1, cardH: 1, travel: 'pill', travelImage: '', travelSize: 1, travelSpeed: 1, nameLook: null,
+  viewSize: {}, switchFx: 'slide', switchDur: 0.6,
 }
 
 export const CHAT_DEFAULTS: Omit<ChatLayer, 'id' | 'name' | 'dot'> = {
@@ -474,6 +488,9 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       travelImage: typeof r.travelImage === 'string' ? r.travelImage : '', travelSize: num(r.travelSize, d.travelSize, 0.3, 4),
       travelSpeed: num(r.travelSpeed, d.travelSpeed, 0.25, 4),
       nameLook: r.nameLook && typeof r.nameLook === 'object' ? normalizeLook(r.nameLook as Record<string, unknown>) : null,
+      viewSize: viewSizes(r.viewSize),
+      switchFx: oneOf<BracketSwitchFx>(r.switchFx, ['none', 'fade', 'slide', 'zoom', 'flip'], d.switchFx),
+      switchDur: num(r.switchDur, d.switchDur, 0.15, 3),
     }
   }
   if (r.kind === 'table') {
@@ -644,7 +661,10 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
       track: Math.round(l.track * k * 10) / 10, strokeW: Math.round(l.strokeW * k * 10) / 10, glowB: Math.round(l.glowB * k),
     }
   }
-  if (l.kind === 'bracket') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)) }
+  if (l.kind === 'bracket') {
+    const viewSize = Object.fromEntries(Object.entries(l.viewSize).map(([v, z]) => [v, { ...z, w: Math.max(1, Math.round(z.w * k)) }]))
+    return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), viewSize }
+  }
   if (l.kind === 'table') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)), ...(l.unit != null ? { unit: l.unit * k } : {}) }
   if (l.kind === 'chat') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(40, Math.round(l.h * k)), size: Math.max(8, Math.round(l.size * k)), radius: Math.round(l.radius * k) }
   if (l.kind === 'items') return { ...l, ...pos, w: Math.max(20, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)), ...(l.nameLook ? { nameLook: { ...l.nameLook, size: Math.max(4, Math.round(l.nameLook.size * k)), strokeW: Math.round(l.nameLook.strokeW * k * 10) / 10, glowB: Math.round(l.nameLook.glowB * k) } } : {}) }

@@ -2,7 +2,7 @@ import type { Asset, BracketLayer, TextLayer, TextLook } from '../types'
 import { bracketSize, championOf, formatMatchDate, logoOf, matchBo, matchInfo, resolve, roundTitle, type Match, type Who } from './bracket'
 import { layerX, layerY } from './geometry'
 import { assetFrame } from './media'
-import { DIM, REVEAL, TRAVEL, animTotal, clamp01, easeInOut, pathUpTo, pointAlong, sinceChange } from './bracketAnim'
+import { DIM, REVEAL, TRAVEL, animTotal, clamp01, easeInOut, pathUpTo, pointAlong, sinceChange, viewSwitchOf } from './bracketAnim'
 
 /* ---------- replay loop ---------- */
 
@@ -737,7 +737,44 @@ export type NameRenderer = (ctx: CanvasRenderingContext2D, l: TextLayer, clock: 
 export const bracketNameFx = (l: BracketLayer) => (l.visible && l.nameLook && l.nameLook.fx !== 'none' ? l.nameLook.fxSpeed : 0)
 
 /** Draw a bracket layer at its place on the overlay. */
+const VIEW_ORDER = { all: 0, upper: 1, lower: 2 } as const
+
+/**
+ * A bracket layer, its view switching (Both / Upper only / Lower only) animated: the one left goes as the
+ * new one comes (fading, sliding the way the lower bracket lies, zooming or flipping over), each in its own box.
+ */
 export function drawBracketLayer(ctx: CanvasRenderingContext2D, l: BracketLayer, W: number, H: number, assets: Record<string, Asset> = {}, instant = false, clock = 0, text?: NameRenderer) {
+  const sw = viewSwitchOf(l, instant)
+  if (!sw) return drawBracketBody(ctx, l, W, H, assets, instant, clock, text)
+  const e = easeInOut(sw.p), fx = l.switchFx
+  const part = (b: BracketLayer, coming: boolean) => {
+    // 0 → 1: how much of it shows
+    let q = coming ? e : 1 - e
+    const cx = layerX(b, W) + b.w / 2, cy = layerY(b, H) + b.h / 2
+    ctx.save()
+    if (fx === 'slide') {
+      // to the lower bracket: up and away, the lower one rising from under it (the other way back)
+      const d = Math.min(H * 0.12, b.h * 0.3) * (VIEW_ORDER[l.view] > VIEW_ORDER[sw.from.view] ? 1 : -1)
+      ctx.translate(0, coming ? d * (1 - e) : -d * e)
+    } else if (fx === 'zoom') {
+      const k = coming ? 1.06 - 0.06 * e : 1 - 0.06 * e
+      ctx.translate(cx, cy); ctx.scale(k, k); ctx.translate(-cx, -cy)
+    } else if (fx === 'flip') {
+      // folds shut over the first half, the other one opens over the second
+      const t = coming ? Math.max(0, e * 2 - 1) : Math.max(0, 1 - e * 2)
+      if (t < 0.002) { ctx.restore(); return }
+      ctx.translate(cx, cy); ctx.scale(1, t); ctx.translate(-cx, -cy)
+      q = 0.35 + 0.65 * t
+    }
+    ctx.globalAlpha *= q
+    drawBracketBody(ctx, b, W, H, assets, instant, clock, text)
+    ctx.restore()
+  }
+  part(sw.from, false)
+  part(l, true)
+}
+
+function drawBracketBody(ctx: CanvasRenderingContext2D, l: BracketLayer, W: number, H: number, assets: Record<string, Asset> = {}, instant = false, clock = 0, text?: NameRenderer) {
   const lay = layoutOf(l)
   const X = layerX(l, W), Y = layerY(l, H)
   const k = Math.min(l.w / lay.w, l.h / lay.h)

@@ -114,6 +114,25 @@ function keptScale(prev: BracketLayer, next: BracketLayer): BracketLayer {
 }
 
 /**
+ * The view switched on one element: the one left keeps its size (width and stretch) for when it comes back,
+ * and the one coming back gets its own again, exactly (its cards changed meanwhile: at the same scale, so
+ * its text keeps its size). A view shown for the first time starts as wide as the bracket is now (as before).
+ * Its place stays.
+ */
+function switchedView(prev: BracketLayer, next: BracketLayer): BracketLayer {
+  const viewSize = { ...prev.viewSize, [prev.view]: { w: prev.w, sx: prev.sx, sy: prev.sy, lw: layoutOf(prev).w } }
+  const kept = prev.viewSize[next.view]
+  if (!kept) {
+    // as wide as it is now; shrunk to fit only if it would leave the canvas
+    const out = sized({ ...next, viewSize }), H = useStore.getState().doc.height
+    return out.h > H * 0.98 && prev.h <= H * 0.98 ? fitted(out, out.w, H * 0.95) : out
+  }
+  const at = { ...next, viewSize, sx: kept.sx, sy: kept.sy }
+  const lw = layoutOf(at).w
+  return sized({ ...at, w: Math.abs(lw - kept.lw) < 0.5 ? kept.w : Math.max(200, Math.round(kept.w * lw / kept.lw)) })
+}
+
+/**
  * Change a bracket's settings. Anything that changes which matches exist or who meets whom (the
  * format, the players' number or order, the extra matches) clears the results; renaming, the title,
  * the view and the style keep them.
@@ -130,7 +149,10 @@ export function updateBracket(id: string, patch: Partial<BracketLayer>, commit =
   const unsplit = !!next.split && next.format !== 'double'
   if (unsplit) next = { ...next, split: '', view: 'all', name: next.name.replace(/ · (upper|lower)$/, '') }
   const widens = WIDENS.some(k => k in patch)
-  if (widens) next = keptScale(l, next)
+  // another view (Both / Upper only / Lower only) on one element: each keeps its own size
+  const switched = 'view' in patch && next.view !== l.view && !next.split
+  if (switched) next = switchedView(l, next)
+  else if (widens) next = keptScale(l, next)
   else {
     next = sized(next)
     // grown past the canvas (a banner, a note, more players): shrunk back to fit, once, as it crosses the edge
