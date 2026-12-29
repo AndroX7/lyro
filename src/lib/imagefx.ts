@@ -96,14 +96,28 @@ export const docHasImageFx = (doc: Doc) => doc.layers.some(hasImageFx)
 export const imageFxLength = (doc: Doc) => doc.layers.reduce((m, l) => (hasImageFx(l) ? Math.max(m, l.ifxSpeed) : m), 0)
 
 const activeFx = (l: LookLayer) => (hasImageFx(l) ? imageFxInfo(l.ifx) : null)
+
+/**
+ * A look on something that is not a picture filling its box (a bracket's lit winner's path: thin lines
+ * across a big box). `unit`: the size the effect is scaled to (flames, drips, glints…), instead of the
+ * box's smaller side; `cells` / `probe`: where its edges are is read finer, from a thicker copy of it
+ * (`cell`: one probe cell, in canvas px), or thin lines would vanish in the tiny probe.
+ */
+export interface LookOpts {
+  unit?: number
+  cells?: number
+  probe?: (c: CanvasRenderingContext2D, cell: number) => void
+}
+/** the size an effect is scaled to */
+const unitOf = (l: LookLayer, o?: LookOpts) => o?.unit ?? Math.min(l.w, l.h)
 /** the effect's aura blur, in px */
-const auraBlur = (l: LookLayer) => Math.max(6, Math.min(160, Math.min(l.w, l.h) * 0.14))
+const auraBlur = (l: LookLayer, o?: LookOpts) => Math.max(6, Math.min(160, unitOf(l, o) * 0.14))
 const fxColor = (l: LookLayer, info: ImageFxInfo) => l.ifxC || info.color || '#ffffff'
 
 /** room around the box inside the halo bitmap (glow, outline, aura) */
-const haloPad = (l: LookLayer) => {
+const haloPad = (l: LookLayer, o?: LookOpts) => {
   const info = activeFx(l)
-  return Math.ceil((glowOn(l) ? l.glowB * 2 : 0) + (strokeOn(l) ? l.strokeW : 0) + (info?.aura ? auraBlur(l) * 1.6 : 0)) + 2
+  return Math.ceil((glowOn(l) ? l.glowB * 2 : 0) + (strokeOn(l) ? l.strokeW : 0) + (info?.aura ? auraBlur(l, o) * 1.6 : 0)) + 2
 }
 
 /** how far everything drawn for the layer (halo, particles, motion) reaches outside its box */
@@ -208,10 +222,10 @@ let probe: HTMLCanvasElement | null = null
  * Where the picture's edges are: the picture is painted again, tiny (48 cells across), straight into
  * a CPU canvas and read there. Reading the halo bitmap instead would pull it back from the GPU.
  */
-function spotsOf(paint: (c: CanvasRenderingContext2D) => void, X: number, Y: number, h: Halo): Spots {
+function spotsOf(paint: (c: CanvasRenderingContext2D) => void, X: number, Y: number, h: Halo, o?: LookOpts): Spots {
   const spots: Spots = { top: [], bottom: [], edge: [], inside: [] }
   try {
-    const step = Math.max(h.cw, h.ch) / 48
+    const step = Math.max(h.cw, h.ch) / (o?.cells ?? 48)
     const w = Math.max(1, Math.ceil(h.cw / step)), hh = Math.max(1, Math.ceil(h.ch / step))
     probe ??= newCanvas()
     fit(probe, w, hh)
@@ -220,7 +234,8 @@ function spotsOf(paint: (c: CanvasRenderingContext2D) => void, X: number, Y: num
     x.clearRect(0, 0, w, hh)
     const k = h.s / step
     x.setTransform(k, 0, 0, k, (h.pad - X) * k, (h.pad - Y) * k)
-    paint(x)
+    if (o?.probe) o.probe(x, step / h.s)
+    else paint(x)
     x.setTransform(1, 0, 0, 1, 0, 0)
     const d = x.getImageData(0, 0, w, hh).data
     const a = (i: number, j: number) => (i < 0 || j < 0 || i >= w || j >= hh ? 0 : d[(j * w + i) * 4 + 3])
@@ -252,7 +267,7 @@ function shadowOf(target: HTMLCanvasElement, src: HTMLCanvasElement, color: stri
 }
 
 /** the static look an effect lays over the picture, built once per look */
-function buildOver(h: Halo, l: LookLayer, info: ImageFxInfo, seed: number): HTMLCanvasElement | null {
+function buildOver(h: Halo, l: LookLayer, info: ImageFxInfo, seed: number, o?: LookOpts): HTMLCanvasElement | null {
   const { cw, ch } = h
   const color = fxColor(l, info)
   const begin = () => {
@@ -284,7 +299,7 @@ function buildOver(h: Halo, l: LookLayer, info: ImageFxInfo, seed: number): HTML
     x.globalCompositeOperation = 'source-over'
     return h.over!
   }
-  const u = Math.min(l.w, l.h) * h.s
+  const u = unitOf(l, o) * h.s
   switch (info.fx) {
     case 'burning': return soak('rgba(0,0,0,0)', mix(color, '#ffd23f', 0.55), 0.25, 0.85)
     case 'blood': return soak('rgba(0,0,0,0)', color, 0.3, 0.85)
@@ -355,13 +370,13 @@ function buildOver(h: Halo, l: LookLayer, info: ImageFxInfo, seed: number): HTML
   }
 }
 
-function haloOf(l: LookLayer, X: number, Y: number, ver: string, moving: boolean, exact: boolean, clock: number, paint: (c: CanvasRenderingContext2D) => void): Halo {
+function haloOf(l: LookLayer, X: number, Y: number, ver: string, moving: boolean, exact: boolean, clock: number, paint: (c: CanvasRenderingContext2D) => void, o?: LookOpts): Halo {
   const part = lookKey(l)
   let h = halos.get(l.id)
   // still pictures keep their halo while only the position changes (dragging); a video's glow is
   // blurry enough to follow it at 15 fps, which halves the rebuilds (blurs) in the editor and OBS
   if (h && h.part === part && h.ver === ver && (!moving || (!exact && clock >= h.at && clock - h.at < 1 / MEDIA_FPS))) return h
-  const pad = haloPad(l)
+  const pad = haloPad(l, o)
   const bw = l.w + pad * 2, bh = l.h + pad * 2
   const s = Math.min(1, (moving ? CAP_MEDIA : CAP_STILL) / Math.max(bw, bh))
   const cw = Math.max(1, Math.ceil(bw * s)), ch = Math.max(1, Math.ceil(bh * s))
@@ -406,13 +421,13 @@ function haloOf(l: LookLayer, X: number, Y: number, ver: string, moving: boolean
   if (glowOn(l)) shadowOf(h.glow ??= newCanvas(), h.line ?? h.sil, l.glowC, l.glowB * s)
   else h.glow = null
 
-  if (info?.aura) shadowOf(h.aura ??= newCanvas(), h.sil, fxColor(l, info), auraBlur(l) * s, moving ? 2 : 3)
+  if (info?.aura) shadowOf(h.aura ??= newCanvas(), h.sil, fxColor(l, info), auraBlur(l, o) * s, moving ? 2 : 3)
   else h.aura = null
-  h.over = info ? buildOver(h, l, info, seed) : null
+  h.over = info ? buildOver(h, l, info, seed, o) : null
 
   // moving media keep the edges read for this look (re-reading every frame is not worth it)
   if (info?.spots) {
-    if (!moving || h.spotsPart !== part) { h.spots = spotsOf(paint, X, Y, h); h.spotsPart = part }
+    if (!moving || h.spotsPart !== part) { h.spots = spotsOf(paint, X, Y, h, o); h.spotsPart = part }
   } else { h.spots = NO_SPOTS; h.spotsPart = '' }
   return h
 }
@@ -423,13 +438,13 @@ function haloOf(l: LookLayer, X: number, Y: number, ver: string, moving: boolean
  * Draw a picture / frame with its glow, outline and effect. `paint` draws the picture itself at its
  * place (`solid`: at full opacity, for the cached copies); `ver` changes when the picture behind the
  * layer changes; `moving` is set for video / GIF (the halo follows the picture), `exact` for exports
- * (it follows every frame).
+ * (it follows every frame). `o`: for shapes that are not a picture (see LookOpts).
  */
 export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: number, H: number, clock: number,
-  ver: string, moving: boolean, exact: boolean, paint: (c: CanvasRenderingContext2D, solid: boolean) => void) {
+  ver: string, moving: boolean, exact: boolean, paint: (c: CanvasRenderingContext2D, solid: boolean) => void, o?: LookOpts) {
   if (!hasLook(l) || l.opacity <= 0) { paint(ctx, false); return }
   const X = layerX(l, W), Y = layerY(l, H)
-  const h = haloOf(l, X, Y, ver, moving, exact, clock, c => paint(c, true))
+  const h = haloOf(l, X, Y, ver, moving, exact, clock, c => paint(c, true), o)
   const info = activeFx(l)
   const fx: ImageFx = info?.fx ?? 'none'
   const color = info ? fxColor(l, info) : '#ffffff'
@@ -437,7 +452,7 @@ export function drawWithLook(ctx: CanvasRenderingContext2D, l: LookLayer, W: num
   const speed = Math.max(0.1, l.ifxSpeed)
   const pos = clock / speed + seed / 1000 // pictures with the same effect do not beat in lockstep
   const cycle = Math.floor(pos), p = pos - cycle
-  const u = Math.min(l.w, l.h)
+  const u = unitOf(l, o)
   const op = l.opacity
   // the effect's own opacity and density (older saves / live scenes may not have them)
   const eo = op * clamp(l.ifxOp ?? 1, 0, 1)

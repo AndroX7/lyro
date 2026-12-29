@@ -55,7 +55,7 @@ const BRACKET_DEFAULTS: Omit<BracketLayer, 'id' | 'name' | 'dot'> = {
   title: '', format: 'single', view: 'all', players: [], results: {}, third: false, reset: true, style: DEFAULT_STYLE,
   design: 'classic', orient: 'horizontal', logos: {}, info: {}, bestOf: 0, sx: 1, sy: 1, loop: false, loopHold: 2.5,
   tag: '', dates: '', note: '', eventLogo: '', split: '', fitNames: false, textScale: 1, cardW: 1, cardH: 1, travel: 'pill', travelImage: '', travelSize: 1, travelSpeed: 1, nameLook: null,
-  viewSize: {}, switchFx: 'slide', switchDur: 0.6,
+  viewSize: {}, switchFx: 'slide', switchDur: 0.6, upperLabel: 'UPPER BRACKET', lowerLabel: 'LOWER BRACKET', pathC: '', pathGlow: 1, pathLook: null,
 }
 
 export const CHAT_DEFAULTS: Omit<ChatLayer, 'id' | 'name' | 'dot'> = {
@@ -290,20 +290,23 @@ function normalizeLooks(raw: Record<string, unknown>): Partial<Record<TableTextR
 }
 
 /** one styled text's look (a table part's, a bracket's team names) */
+/** a picture's look (glow, outline, effect) without the picture: a Player's Item slot's, a bracket's winner's path */
+function slotLook(k: Record<string, unknown>): SlotLook {
+  const d = LOOK_DEFAULTS
+  return {
+    glow: bool(k.glow, d.glow), glowC: color(k.glowC, d.glowC), glowB: num(k.glowB, d.glowB, 0, 200),
+    stroke: bool(k.stroke, d.stroke), strokeC: color(k.strokeC, d.strokeC), strokeW: num(k.strokeW, d.strokeW, 0, 100),
+    ifx: oneOf<ImageFx>(k.ifx, IMAGE_FX_IDS, d.ifx), ifxSpeed: num(k.ifxSpeed, d.ifxSpeed, 0.3, 20), ifxC: color(k.ifxC, d.ifxC),
+    ifxOp: num(k.ifxOp, d.ifxOp, 0, 1), ifxDen: num(k.ifxDen, d.ifxDen, 0.25, 2),
+  }
+}
+
 /** a Player's Item's per-slot picture looks (only slots that have one) */
 function slotLooks(key: 'picLook' | 'gearLook', v: unknown): { picLook?: (SlotLook | null)[]; gearLook?: (SlotLook | null)[] } {
   if (!Array.isArray(v)) return {}
-  const d = LOOK_DEFAULTS
   const list = Array.from({ length: MAX_ITEM_SLOTS }, (_, i): SlotLook | null => {
     const r = v[i]
-    if (!r || typeof r !== 'object') return null
-    const k = r as Record<string, unknown>
-    return {
-      glow: bool(k.glow, d.glow), glowC: color(k.glowC, d.glowC), glowB: num(k.glowB, d.glowB, 0, 200),
-      stroke: bool(k.stroke, d.stroke), strokeC: color(k.strokeC, d.strokeC), strokeW: num(k.strokeW, d.strokeW, 0, 100),
-      ifx: oneOf<ImageFx>(k.ifx, IMAGE_FX_IDS, d.ifx), ifxSpeed: num(k.ifxSpeed, d.ifxSpeed, 0.3, 20), ifxC: color(k.ifxC, d.ifxC),
-      ifxOp: num(k.ifxOp, d.ifxOp, 0, 1), ifxDen: num(k.ifxDen, d.ifxDen, 0.25, 2),
-    }
+    return r && typeof r === 'object' ? slotLook(r as Record<string, unknown>) : null
   })
   return list.some(Boolean) ? { [key]: list } : {}
 }
@@ -492,6 +495,9 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       viewSize: viewSizes(r.viewSize),
       switchFx: oneOf<BracketSwitchFx>(r.switchFx, ['none', 'fade', 'slide', 'zoom', 'flip'], d.switchFx),
       switchDur: num(r.switchDur, d.switchDur, 0.15, 3),
+      upperLabel: str(r.upperLabel, d.upperLabel).slice(0, 60), lowerLabel: str(r.lowerLabel, d.lowerLabel).slice(0, 60),
+      pathC: r.pathC === '' ? '' : color(r.pathC, d.pathC), pathGlow: num(r.pathGlow, d.pathGlow, 0, 3),
+      pathLook: r.pathLook && typeof r.pathLook === 'object' ? slotLook(r.pathLook as Record<string, unknown>) : null,
     }
   }
   if (r.kind === 'table') {

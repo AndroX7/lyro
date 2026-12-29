@@ -369,6 +369,14 @@ export interface BracketLayer extends LayerBase {
   /** switching the view animates: how, and how long (seconds) */
   switchFx: BracketSwitchFx
   switchDur: number
+  /** double elimination: the titles over the upper and the lower bracket ('' = none, and no room kept for it) */
+  upperLabel: string
+  lowerLabel: string
+  /** the winner's lit path: its colour ('' = the design's own), and how strong its soft glow is (0 = none, 1 = as designed) */
+  pathC: string
+  pathGlow: number
+  /** the winner's lit path: glow, outline and looping effect, like a picture's (null = none) */
+  pathLook: SlotLook | null
 }
 
 /** how a new comment arrives */

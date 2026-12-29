@@ -1,4 +1,5 @@
-import type { Asset, BracketLayer, TextLayer, TextLook } from '../types'
+import type { Asset, BracketLayer, ImageFx, ImageLayer, SlotLook, TextLayer, TextLook } from '../types'
+import { drawWithLook } from './imagefx'
 import { bracketSize, championOf, formatMatchDate, logoOf, matchBo, matchInfo, resolve, roundTitle, type Match, type Who } from './bracket'
 import { layerX, layerY } from './geometry'
 import { assetFrame } from './media'
@@ -275,7 +276,7 @@ export function layoutOf(l: BracketLayer): BracketLayout {
  */
 let lastBase: { key: unknown[]; lay: BracketLayout; slopes: () => { wm: number; wc: number; hm: number; hc: number } } | null = null
 function baseOf(l: BracketLayer) {
-  const key = [l.players, l.results, l.info, l.logos, l.format, l.view, l.third, l.reset, l.design, l.orient, l.title, l.bestOf, l.tag, l.dates, l.note, l.eventLogo, l.split, l.fitNames, l.nameLook, l.textScale, l.cardW, l.cardH, l.fitNames ? fontEpoch : 0]
+  const key = [l.players, l.results, l.info, l.logos, l.format, l.view, l.third, l.reset, l.design, l.orient, l.title, l.bestOf, l.tag, l.dates, l.note, l.eventLogo, l.split, l.fitNames, l.nameLook, l.textScale, l.cardW, l.cardH, l.upperLabel, l.lowerLabel, l.fitNames ? fontEpoch : 0]
   if (lastBase && lastBase.key.every((v, i) => v === key[i])) return lastBase
   const lay = build(l, 0, 0)
   let sl: { wm: number; wc: number; hm: number; hc: number } | null = null
@@ -324,8 +325,11 @@ function build(l: BracketLayer, dm: number, dc: number): BracketLayout {
   const banner = piece !== 'lower' && l.design === 'broadcast' && !!(l.title.trim() || (l.tag ?? '').trim() || (l.dates ?? '').trim() || l.eventLogo)
   if (banner) top += BANNER
   else if (piece !== 'lower' && l.title.trim()) { labels.push({ x: PAD, y: top + 26, text: l.title.trim(), kind: 'title' }); top += TITLE }
+  // the halves' titles ('' = none, and no room kept for them)
+  const upperLabel = (l.upperLabel ?? 'UPPER BRACKET').trim(), lowerLabel = (l.lowerLabel ?? 'LOWER BRACKET').trim()
+  const sections = double && ((showUpper && !!upperLabel) || (showLower && !!lowerLabel))
   // horizontal: the title pushes everything down = the cross axis; vertical: the main axis
-  const mainStart = (vertical ? top : PAD) + (vertical ? (double ? SECTION : 0) + 24 : 0)
+  const mainStart = (vertical ? top : PAD) + (vertical ? (sections ? SECTION : 0) + 24 : 0)
   let crossTop = vertical ? PAD : top
   /** round titles: above a column (horizontal) or before a row (vertical) */
   const HEAD = vertical ? 0 : 34
@@ -350,7 +354,7 @@ function build(l: BracketLayer, dm: number, dc: number): BracketLayout {
   // ---- upper bracket (or the single-elimination one)
   let upperEnd = crossTop, upperCols = 0
   if (showUpper) {
-    if (double) { sectionLabel(crossTop, 'UPPER BRACKET'); if (!vertical) crossTop += SECTION }
+    if (double && upperLabel) { sectionLabel(crossTop, upperLabel); if (!vertical) crossTop += SECTION }
     const c0 = crossTop + HEAD
     let col = 0
     for (let r = 1; r <= k; r++) {
@@ -381,8 +385,10 @@ function build(l: BracketLayer, dm: number, dc: number): BracketLayout {
   let lowerCols = 0
   if (showLower) {
     let t = showUpper ? upperEnd + 40 : crossTop
-    sectionLabel(t, 'LOWER BRACKET')
-    if (!vertical) t += SECTION
+    if (lowerLabel) {
+      sectionLabel(t, lowerLabel)
+      if (!vertical) t += SECTION
+    }
     const c0 = t + HEAD
     const R = 2 * k - 2
     let col = 0
@@ -733,8 +739,13 @@ const boxLook = new WeakMap<TextLayer, TextLook>()
 /** draws a text box (the overlay's own text renderer) */
 export type NameRenderer = (ctx: CanvasRenderingContext2D, l: TextLayer, clock: number) => void
 
-/** A bracket's names' looping effect: its cycle in seconds (0 = none). */
-export const bracketNameFx = (l: BracketLayer) => (l.visible && l.nameLook && l.nameLook.fx !== 'none' ? l.nameLook.fxSpeed : 0)
+/** A bracket's looping effects (its names', its winner's path's): the longest cycle in seconds (0 = none). */
+export const bracketNameFx = (l: BracketLayer) => {
+  if (!l.visible) return 0
+  const pk = pathLookOf(l)
+  const path = pk && pk.ifx !== 'none' && pathFxOk(pk.ifx) ? pk.ifxSpeed : 0
+  return Math.max(l.nameLook && l.nameLook.fx !== 'none' ? l.nameLook.fxSpeed : 0, path)
+}
 
 /** Draw a bracket layer at its place on the overlay. */
 const VIEW_ORDER = { all: 0, upper: 1, lower: 2 } as const
@@ -795,7 +806,7 @@ function drawBracketBody(ctx: CanvasRenderingContext2D, l: BracketLayer, W: numb
   const trip = tripOf(l)
   // seconds since each match got its winner (Infinity = settled, negative = not yet, in a replay); drives every animation below
   const ages = l.loop ? loopAges(l, lay, clock) : new Map(lay.cards.map(c => [c.m.id, sinceChange(`${l.id}:${c.m.id}`, String(c.m.winner ?? ''), instant, animTotal(trip))]))
-  const glowC = esports ? st.win : st.accent
+  const glowC = l.pathC || (esports ? st.win : st.accent)
   const neutral = esports ? rgba(st.line, 0.45) : st.line
   // broadcast and neon: square corners, like the graphics they come from
   const radius = esports ? 3 : design === 'classic' ? 8 : 0
@@ -810,6 +821,8 @@ function drawBracketBody(ctx: CanvasRenderingContext2D, l: BracketLayer, W: numb
   // the winner travelling as a picture (dragging sparks behind it), else as a pill with its name
   const travelImg = l.travel === 'image' && l.travelImage ? assets[l.travelImage] : undefined
   const tokens: { link: Link; pts: Pt[]; u: number; age: number }[] = []
+  // the lit paths, drawn after the plain lines (with the path's look on them, when it has one)
+  const lits: Pt[][] = []
   for (const link of lay.links) {
     const m = link.from.m
     const age = ages.get(m.id) ?? Infinity
@@ -818,15 +831,11 @@ function drawBracketBody(ctx: CanvasRenderingContext2D, l: BracketLayer, W: numb
     const pts = linkPath(lay, link, wr)
     const u = !decided ? 0 : age < trip ? easeInOut(age / trip) : 1
     // the plain line (all of it until the winner has travelled it)
-    const lw = st.lineW ?? 2, pw = st.pathW ?? 2.6
+    const lw = st.lineW ?? 2
     if (u < 1) stroke(ctx, pts, neutral, lw, radius)
     if (decided) {
       // the winner's way, lit, growing behind the travelling token
-      // its glow: wide, faint strokes under it (no per-frame blur)
-      const lit = pathUpTo(pts, u)
-      stroke(ctx, lit, rgba(glowC, 0.12), pw + 7.4, radius)
-      stroke(ctx, lit, rgba(glowC, 0.22), pw + 3.4, radius)
-      stroke(ctx, lit, glowC, pw, radius)
+      lits.push(pathUpTo(pts, u))
       // (a picture's last sparks still fly a moment after it has arrived)
       if (u < 1 || (travelImg && age < trip + SPARK_LIFE)) tokens.push({ link, pts, u, age })
       // the loser's way: a stub out of its row that dims away as the result comes in (none left after)
@@ -838,6 +847,8 @@ function drawBracketBody(ctx: CanvasRenderingContext2D, l: BracketLayer, W: numb
       }
     }
   }
+
+  if (lits.length) drawLitPaths(ctx, l, lay, lits, glowC, radius, X0, Y0, k, W, H, clock, instant)
 
   for (const lb of lay.labels) {
     if (lb.kind === 'title') { ctx.font = f(30, 800); ctx.fillStyle = st.text }
@@ -880,6 +891,79 @@ function drawBracketBody(ctx: CanvasRenderingContext2D, l: BracketLayer, W: numb
 }
 
 type Pt = [number, number]
+
+/** effects that move or circle the whole picture: they make no sense on a path spread over the bracket */
+const NOT_ON_PATH: ReadonlySet<ImageFx> = new Set(['heartbeat', 'float', 'shake', 'swing', 'spin', 'bounce', 'holy', 'ripple'])
+export const pathFxOk = (fx: ImageFx) => !NOT_ON_PATH.has(fx)
+
+/** the path's look, when it shows anything */
+const pathLookOf = (l: BracketLayer) => {
+  const k = l.pathLook
+  return k && ((k.glow && k.glowB > 0) || (k.stroke && k.strokeW > 0) || (k.ifx !== 'none' && pathFxOk(k.ifx))) ? k : null
+}
+
+/**
+ * The winners' lit paths: a soft glow (wide, faint strokes under it, no per-frame blur) and the line,
+ * in the path's colour. With a look (glow, outline, effect like a picture's), the paths are drawn as one
+ * picture over the bracket's box, through the pictures' look renderer.
+ */
+function drawLitPaths(ctx: CanvasRenderingContext2D, l: BracketLayer, lay: BracketLayout, lits: Pt[][], color: string, radius: number,
+  X0: number, Y0: number, k: number, W: number, H: number, clock: number, instant: boolean) {
+  const pw = l.style.pathW ?? 2.6, g = l.pathGlow ?? 1
+  const paint = (c: CanvasRenderingContext2D, wide = 0) => {
+    for (const lit of lits) {
+      if (g > 0 && !wide) {
+        stroke(c, lit, rgba(color, Math.min(1, 0.12 * g)), pw + 7.4 * g, radius)
+        stroke(c, lit, rgba(color, Math.min(1, 0.22 * g)), pw + 3.4 * g, radius)
+      }
+      stroke(c, lit, color, Math.max(pw, wide), radius)
+    }
+  }
+  const look = pathLookOf(l)
+  if (!look) { paint(ctx); return }
+  // out of the bracket's design units, onto the canvas (the look renderer works there)
+  ctx.restore()
+  const inDesign = (c: CanvasRenderingContext2D, wide = 0) => {
+    c.save()
+    c.translate(X0, Y0)
+    c.scale(k, k)
+    c.lineJoin = 'round'
+    c.lineCap = 'round'
+    paint(c, wide)
+    c.restore()
+  }
+  const box = { x: X0, y: Y0, w: Math.max(1, lay.w * k), h: Math.max(1, lay.h * k) }
+  const ver = `${lay.w}x${lay.h}|${k.toFixed(4)}|${pw}|${g}|${color}|${lits.map(p => p.map(q => `${Math.round(q[0])},${Math.round(q[1])}`).join(' ')).join(';')}`
+  drawWithLook(ctx, pathLayer(l.id, look, box), W, H, clock, ver, false, instant, c => inDesign(c), {
+    // effects sized to a card, not to the whole bracket; edges read from thicker lines, finely
+    unit: lay.mx.ch * k * 1.2,
+    cells: 160,
+    probe: (c, cell) => inDesign(c, cell * 1.6 / k),
+  })
+  ctx.save()
+  ctx.translate(X0, Y0)
+  ctx.scale(k, k)
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+}
+
+/** the picture-like layer the lit paths are drawn as (kept while its box and look stay, so its cached look is reused) */
+const pathLayers = new Map<string, ImageLayer>()
+function pathLayer(id: string, k: SlotLook, box: { x: number; y: number; w: number; h: number }): ImageLayer {
+  const key = `${id}~path`
+  const prev = pathLayers.get(key)
+  if (prev && prev.x === box.x && prev.y === box.y && prev.w === box.w && prev.h === box.h && pathLookUsed.get(prev) === k) return prev
+  const l: ImageLayer = {
+    id: key, kind: 'image', name: '', x: box.x, y: box.y, w: box.w, h: box.h, visible: true, locked: false, dot: '#fff', group: null, anim: null,
+    assetId: '', opacity: 1, lockAspect: true, key: null, ...k, ifx: pathFxOk(k.ifx) ? k.ifx : 'none', rotation: 0,
+  }
+  if (pathLayers.size > 200) pathLayers.clear()
+  pathLayers.set(key, l)
+  pathLookUsed.set(l, k)
+  return l
+}
+const pathLookUsed = new WeakMap<ImageLayer, SlotLook>()
 
 /** the middle of a team row (0 = top) of a block */
 const rowMid = (lay: BracketLayout, c: Card, row: 0 | 1) => c.y + lay.mx.head + row * (lay.mx.rowH + lay.mx.rowGap) + lay.mx.rowH / 2

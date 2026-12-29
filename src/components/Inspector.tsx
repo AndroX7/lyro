@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react'
 import { InPopup } from './inPopup'
-import { useStore, selectedGroup, selectedLayer } from '../store'
+import { useStore, selectedGroup, selectedLayer, useAllSlides } from '../store'
 import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, SlotLook, TextLayer, Marquee } from '../types'
 import { Icon } from './icons'
 import { ChatInspector } from './ChatInspector'
@@ -34,8 +34,9 @@ import { IMAGE_FX, imageFxInfo, imageFxNeedsGlow } from '../lib/imagefx'
 import type { Background } from '../lib/background'
 import { AFTERS, ANIM_TYPES, EASINGS, defaultAnim, groupHasAnimation, groupPeriod } from '../lib/anim'
 import { DEFAULT_STYLE, bracketSize, championOf, matchCount, matchInfo, resolve, roundTitle, type Match } from '../lib/bracket'
-import { clearResults, joinBracket, parsePlayers, pickEventLogo, pickTeamLogo, pickTravelImage, splitBracket, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
-import { bracketHeightFor, bracketLoopLength, defaultNameLook } from '../lib/bracketDraw'
+import { clearResults, joinBracket, parsePlayers, pickEventLogo, pickTeamLogo, pickTravelImage, sendHalfToSlide, splitBracket, pickWinner, removeTeamLogo, renamedLogos, setBracketLayout, setMatchInfo, setMatchResult, shufflePlayers, updateBracket } from '../lib/bracketActions'
+import { bracketHeightFor, bracketLoopLength, defaultNameLook, pathFxOk } from '../lib/bracketDraw'
+import { SLOT_LOOK } from '../lib/layers'
 import { TRAVEL } from '../lib/bracketAnim'
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
@@ -660,10 +661,16 @@ function ImageLookSection({ l }: { l: ImageLayer | FrameLayer }) {
 }
 
 /** A picture's glow, outline and looping effect: a picture layer's, a frame's, a Player's Item slot's. */
-export function ImageLookEditor({ look: l, onChange }: { look: SlotLook; onChange: (p: Partial<SlotLook>, now?: boolean) => void }) {
+export function ImageLookEditor({ look: l, onChange, only, note = 'Follows the picture\'s own shape: a transparent PNG glows around its outline, not its box.' }: {
+  look: SlotLook; onChange: (p: Partial<SlotLook>, now?: boolean) => void
+  /** the effects offered (all when not given) */
+  only?: (fx: ImageFx) => boolean
+  note?: string
+}) {
   const set = (p: Partial<SlotLook>) => onChange(p), setNow = (p: Partial<SlotLook>) => onChange(p, true)
   const info = imageFxInfo(l.ifx ?? 'none')
-  const groups = [...new Set(IMAGE_FX.map(x => x.group).filter(Boolean))]
+  const offered = only ? IMAGE_FX.filter(x => only(x.fx)) : IMAGE_FX
+  const groups = [...new Set(offered.map(x => x.group).filter(Boolean))]
   const pick = (ifx: ImageFx) => {
     const next = imageFxInfo(ifx)
     setNow({ ifx, ...(next.color ? { ifxC: next.color } : {}), ...(imageFxNeedsGlow(ifx) && !l.glow ? { glow: true, glowB: l.glowB || 24 } : {}) })
@@ -684,7 +691,7 @@ export function ImageLookEditor({ look: l, onChange }: { look: SlotLook; onChang
           <option value="none">None</option>
           {groups.map(g => (
             <optgroup key={g} label={g}>
-              {IMAGE_FX.filter(x => x.group === g).map(x => <option key={x.fx} value={x.fx}>{x.label}</option>)}
+              {offered.filter(x => x.group === g).map(x => <option key={x.fx} value={x.fx}>{x.label}</option>)}
             </optgroup>
           ))}
         </select>
@@ -700,8 +707,36 @@ export function ImageLookEditor({ look: l, onChange }: { look: SlotLook; onChang
             value={Math.round((l.ifxDen ?? 1) * 100)} onChange={v => set({ ifxDen: v / 100 })} />}
         </>}
       </div>
-      <p className="help sub">Follows the picture's own shape: a transparent PNG glows around its outline, not its box.</p>
+      {note && <p className="help sub">{note}</p>}
     </>
+  )
+}
+
+/** The lit path a winner takes to the next match: its colour, thickness, soft glow, and a look like a picture's. */
+function WinnerPathSection({ l }: { l: BracketLayer }) {
+  const auto = l.design === 'esports' ? l.style.win : l.style.accent
+  const look = l.pathLook
+  const on = !!look
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Winner's path</span>{look && look.ifx !== 'none' && pathFxOk(look.ifx) && <span className="pill auto">Loops</span>}</div>
+      <div className="field grid2">
+        <div>
+          <div className="lbl" title="The lit path's colour (and the travelling name pill's)">Colour {l.pathC && <button className="linkbtn" onClick={() => updateBracket(l.id, { pathC: '' })} title="Back to the design's own colour">Auto</button>}</div>
+          <Swatch label="Winner's path colour" value={l.pathC || auto} onChange={v => updateBracket(l.id, { pathC: v }, false)} />
+        </div>
+        <div><div className="lbl" title="Thickness of the lit path a winner takes to the next match">Thickness</div><NumIn k="W" label="Winner's path thickness" min={0.5} max={20} value={l.style.pathW} onChange={v => v != null && updateBracket(l.id, { style: { ...l.style, pathW: clamp(v, 0.5, 20) } }, false)} /></div>
+      </div>
+      <FxSlider label="Soft glow" hint="The faint glow drawn along the lit path (0 = none, 100% = as designed)" min={0} max={300} value={Math.round((l.pathGlow ?? 1) * 100)} onChange={v => updateBracket(l.id, { pathGlow: v / 100 }, false)} />
+      <div className="field">
+        <div className="lbl fx"><span title="Glow, outline and looping effects on the lit path, like a picture's">Glow, outline &amp; effects</span>
+          <Toggle label="Winner's path effects" on={on} onClick={() => updateBracket(l.id, { pathLook: on ? null : { ...SLOT_LOOK, glow: true, glowC: l.pathC || auto, glowB: 14 } })} />
+        </div>
+        {!on && <p className="help sub">The same glow, outline and effects as pictures (fire, electric, frost, glitter…), on the path a winner lights up.</p>}
+      </div>
+      {look && <ImageLookEditor look={look} only={pathFxOk} note="On the lit paths only: the plain lines stay as they are."
+        onChange={(p, now) => l.pathLook && updateBracket(l.id, { pathLook: { ...l.pathLook, ...p } }, !!now)} />}
+    </div>
   )
 }
 
@@ -1176,10 +1211,22 @@ const CARD_ANGLES: [number, string, string][] = [[0, '→', 'Left to right'], [9
 
 const STYLE_SWATCHES: [keyof Omit<BracketStyle, 'font' | 'nameFont' | 'win' | 'lose' | 'cardFill' | 'card2' | 'cardAngle' | 'outlineW' | 'outlineC' | 'winOutlineC' | 'lineW' | 'pathW'>, string][] = [['card', 'Card'], ['text', 'Names'], ['muted', 'Seeds & titles'], ['accent', 'Accent'], ['line', 'Lines']]
 
-/** a split bracket's half: which one this is, its partner, and joining them back */
+/** a split bracket's half: which one this is, where its other half is (this slide or another), sending it to another slide, joining them back */
 function SplitInfo({ l }: { l: BracketLayer }) {
-  const partner = useStore(s => s.doc.layers.find(x => x.kind === 'bracket' && x.split === l.split && x.id !== l.id)?.id)
+  const slides = useAllSlides()
+  const slideId = useStore(s => s.slideId)
   const upper = l.view !== 'lower'
+  const here = slides.find(x => x.id === slideId)
+  const partner = slides.flatMap(x => x.doc.layers.filter(y => y.kind === 'bracket' && y.split === l.split && y.id !== l.id).map(y => ({ slide: x, id: y.id })))[0]
+  const away = partner && partner.slide.id !== slideId ? partner.slide : null
+  const targets = slides.filter(x => x.role === 'slide' && x.id !== slideId)
+  const other = upper ? 'lower' : 'upper'
+  const goTo = () => {
+    if (!partner) return
+    const s = useStore.getState()
+    if (away) s.switchSlide(away.id)
+    useStore.getState().select(partner.id)
+  }
   return (
     <div className="field bk-split">
       <div className="lbl">Split bracket <span className="dim">results stay in sync</span></div>
@@ -1187,13 +1234,24 @@ function SplitInfo({ l }: { l: BracketLayer }) {
         <span className={'bk-split-ico' + (upper ? ' up' : '')} aria-hidden="true"><i /><i /></span>
         <div>
           <b>{upper ? 'Upper bracket' : 'Lower bracket'}</b>
-          <span>{partner ? (upper ? 'With the grand final. The lower bracket is its own element.' : 'The upper bracket and the grand final are their own element.') : 'Its other half was deleted.'}</span>
+          <span>{!partner ? 'Its other half was deleted.'
+            : away ? `The ${other} bracket is on the slide "${away.doc.name}".`
+            : upper ? 'With the grand final. The lower bracket is its own element.' : 'The upper bracket and the grand final are their own element.'}</span>
         </div>
       </div>
       <div className="mini-btns">
-        {partner && <button className="btn" onClick={() => useStore.getState().select(partner)}>Select the {upper ? 'lower' : 'upper'} bracket</button>}
-        <button className="btn" onClick={() => joinBracket(l.id)} title="One element showing the whole bracket again (the other half is removed)">Join back</button>
+        {partner && <button className="btn" onClick={goTo}>{away ? `Go to the ${other} bracket` : `Select the ${other} bracket`}</button>}
+        <button className="btn" onClick={() => joinBracket(l.id)} title="One element showing the whole bracket again (the other half is removed, on whichever slide it is)">Join back</button>
       </div>
+      <div className="lbl bk-switch-lbl">Send this half to a slide <span className="dim">it stays in sync</span></div>
+      <select className="sel-in" value="" aria-label="Send this half to another slide" onChange={e => {
+        const v = e.target.value
+        if (v) void sendHalfToSlide(l.id, v === '__new' ? null : v)
+      }}>
+        <option value="">{here ? `On "${here.doc.name}"…` : 'Choose a slide…'}</option>
+        {targets.map(x => <option key={x.id} value={x.id}>{x.doc.name}</option>)}
+        <option value="__new">New slide</option>
+      </select>
     </div>
   )
 }
@@ -1349,6 +1407,20 @@ function BracketInspector({ l }: { l: BracketLayer }) {
             </button>
           </div>
         ))}
+        {double && <div className="field grid2">
+          <div>
+            <div className="lbl" title="The title over the upper bracket. Empty = none.">Upper title</div>
+            <input className="in" value={l.upperLabel} placeholder="None" maxLength={60} aria-label="Upper bracket title"
+              onChange={e => updateBracket(l.id, { upperLabel: e.target.value }, false)} onBlur={() => commit()} />
+          </div>
+          <div>
+            <div className="lbl" title="The title over the lower bracket. Empty = none.">Lower title</div>
+            <input className="in" value={l.lowerLabel} placeholder="None" maxLength={60} aria-label="Lower bracket title"
+              onChange={e => updateBracket(l.id, { lowerLabel: e.target.value }, false)} onBlur={() => commit()} />
+          </div>
+        </div>}
+        {double && <p className="help sub bk-sections-help">Empty a title to remove it, and the room it takes.{(l.upperLabel !== 'UPPER BRACKET' || l.lowerLabel !== 'LOWER BRACKET') &&
+          <> <button className="linkbtn" onClick={() => updateBracket(l.id, { upperLabel: 'UPPER BRACKET', lowerLabel: 'LOWER BRACKET' })}>Reset</button></>}</p>}
         <div className="lbl fx">
           {l.format === 'single'
             ? <><span>Match for 3rd place</span><Toggle label="Match for 3rd place" on={l.third} onClick={() => reshape({ third: !l.third })} /></>
@@ -1534,9 +1606,9 @@ function BracketInspector({ l }: { l: BracketLayer }) {
         <div className="sec-h"><span className="eyebrow">Lines</span></div>
         <div className="field grid2">
           <div><div className="lbl" title="Thickness of the bracket lines">Line thickness</div><NumIn k="W" label="Line thickness" min={0.5} max={16} value={l.style.lineW} onChange={v => v != null && setStyle({ lineW: clamp(v, 0.5, 16) })} /></div>
-          <div><div className="lbl" title="Thickness of the lit path a winner takes to the next match">Winner's path thickness</div><NumIn k="W" label="Winner's path thickness" min={0.5} max={20} value={l.style.pathW} onChange={v => v != null && setStyle({ pathW: clamp(v, 0.5, 20) })} /></div>
         </div>
       </div>
+      <WinnerPathSection l={l} />
       </> },
       { id: 'motion', label: 'Motion', dot: moving(l, l.loop), render: () => <>
       <TravelSection l={l} />

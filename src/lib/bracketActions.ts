@@ -1,8 +1,9 @@
 import { useStore } from '../store'
-import type { BracketDesign, BracketLayer, BracketOrient, BracketResult, MatchInfo } from '../types'
+import type { BracketDesign, BracketLayer, BracketOrient, BracketResult, Doc, MatchInfo, ParkedSlide } from '../types'
 import { BROADCAST_STYLE, DEFAULT_STYLE, ESPORTS_STYLE, EMPTY_INFO, MAX_PLAYERS, NEON_STYLE, resolve, setResult } from './bracket'
 import { bracketHeightFor, layoutOf, onNameFontLoaded } from './bracketDraw'
-import { newBracketLayer, uid } from './layers'
+import { newBracketLayer, tidyGroups, uid } from './layers'
+import { addBlankSlide } from './slides'
 import { layerX as layerXOf, layerY as layerYOf } from './geometry'
 import { PLAIN_IMAGE_TYPES, pickFile, toPng } from './files'
 import { VIDEO_TYPES, sniffType } from './background'
@@ -84,7 +85,92 @@ const current = (id: string) => useStore.getState().doc.layers.find((l): l is Br
  */
 
 /** what the two halves of a split bracket share */
-const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'fitNames', 'nameLook', 'textScale', 'cardW', 'cardH', 'travel', 'travelImage', 'travelSize', 'travelSpeed'] as const
+const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'fitNames', 'nameLook', 'textScale', 'cardW', 'cardH', 'travel', 'travelImage', 'travelSize', 'travelSpeed', 'upperLabel', 'lowerLabel', 'pathC', 'pathGlow', 'pathLook'] as const
+
+/* ---------- split halves on other slides ----------
+ * One half of a split bracket can be sent to another slide (e.g. the lower bracket on a slide of its own). Only
+ * the slide being edited can change, so it is the one that is right: whenever its doc changes, a split half
+ * whose shared data differs from its other half on another slide brings that one up to date (results entered,
+ * the look changed, an undo…). Those slides take it as they are (no undo step of their own).
+ */
+
+/** the halves of split bracket `key` on the slides not being edited, and their slides */
+export function splitElsewhere(key: string): { slide: ParkedSlide; layer: BracketLayer }[] {
+  const s = useStore.getState()
+  if (!key) return []
+  const out: { slide: ParkedSlide; layer: BracketLayer }[] = []
+  for (const slide of s.slides) {
+    if (slide.id === s.slideId) continue
+    for (const x of slide.doc.layers) if (x.kind === 'bracket' && x.split === key) out.push({ slide, layer: x })
+  }
+  return out
+}
+
+/** change a slide that is not being edited: its doc, taken as is (its history starts from there) */
+function patchParked(slideId: string, fn: (doc: Doc) => Doc) {
+  useStore.setState(s => ({
+    slides: s.slides.map(x => {
+      if (x.id !== slideId || x.id === s.slideId) return x
+      const doc = fn(x.doc)
+      return doc === x.doc ? x : { ...x, doc, committedDoc: doc, lastSnap: JSON.stringify(doc) }
+    }),
+  }))
+}
+
+/** bring the halves on other slides up to date with the split halves of the slide being edited */
+function syncElsewhere(doc: Doc) {
+  for (const l of doc.layers) {
+    if (l.kind !== 'bracket' || !l.split) continue
+    for (const { slide, layer } of splitElsewhere(l.split)) {
+      if (SHARED.every(k => layer[k] === l[k])) continue
+      const widens = WIDENS.some(k => layer[k] !== l[k])
+      patchParked(slide.id, d => ({ ...d, layers: d.layers.map(x => (x.id === layer.id && x.kind === 'bracket' ? synced(x, l, widens) : x)) }))
+    }
+  }
+}
+
+useStore.subscribe((s, p) => {
+  // (switching slides: the one opened is in sync already)
+  if (s.doc !== p.doc && s.slideId === p.slideId) syncElsewhere(s.doc)
+})
+
+/** remove the halves of split bracket `key` from the other slides */
+function removeElsewhere(key: string) {
+  for (const { slide, layer } of splitElsewhere(key)) patchParked(slide.id, d => ({ ...d, layers: d.layers.filter(x => x.id !== layer.id) }))
+}
+
+/**
+ * Send one half of a split bracket to another slide (`slideId`, or a new slide when null), where it is
+ * moved and sized on its own and still stays in sync with its other half. That slide is opened, the half
+ * selected. Its place on the canvas stays (fitted when that slide is smaller). The move is not an undo
+ * step on either slide (undoing it would lose the half, or show it twice).
+ */
+export async function sendHalfToSlide(id: string, slideId: string | null) {
+  const s = useStore.getState()
+  const l = current(id)
+  if (!l || !l.split) return
+  const from = s.slideId
+  let target = slideId
+  if (!target) {
+    const slide = await addBlankSlide('slide', { w: s.doc.width, h: s.doc.height }, s.slides.find(x => x.id === from)?.output ?? '')
+    if (!slide) return
+    target = slide.id
+  }
+  const slide = useStore.getState().slides.find(x => x.id === target)
+  if (!slide || slide.role !== 'slide' || target === from) return
+  // open the target: the slide it was on is put aside, and loses it there
+  useStore.getState().switchSlide(target)
+  patchParked(from, d => tidyGroups({ ...d, layers: d.layers.filter(x => x.id !== id) }))
+  const t = useStore.getState()
+  const { width: W, height: H } = t.doc
+  let moved: BracketLayer = { ...l, group: null }
+  if (moved.w > W * 0.98 || moved.h > H * 0.98) moved = fitted(moved, Math.min(moved.w, W * 0.95), H * 0.95)
+  if (moved.x != null) moved.x = Math.max(0, Math.min(moved.x, W - moved.w))
+  if (moved.y != null) moved.y = Math.max(0, Math.min(moved.y, H - moved.h))
+  const doc = { ...t.doc, layers: [moved, ...t.doc.layers] }
+  useStore.setState({ doc, committedDoc: doc, lastSnap: JSON.stringify(doc), sel: [moved.id], editing: null, tool: 'select' })
+  toast(`The ${l.view === 'lower' ? 'lower' : 'upper'} bracket is now on "${doc.name}". Results, players and the look stay in sync with the other half.`)
+}
 
 /** the other half (halves) of a split bracket */
 export const splitPartners = (l: BracketLayer) =>
@@ -162,6 +248,7 @@ export function updateBracket(id: string, patch: Partial<BracketLayer>, commit =
   s.setLayer(id, next)
   // only a change to the shared data reaches the other half: moving, sizing or stretching this one never does
   if (next.split && SHARED.some(k => k in patch)) for (const p of partners) s.setLayer(p.id, synced(p, next, widens))
+  if (unsplit) removeElsewhere(l.split)
   if (unsplit && partners.length) {
     // (removing commits: the whole change is one undo step)
     s.removeLayers(partners.map(p => p.id))
@@ -268,6 +355,7 @@ export function joinBracket(id: string) {
   if (!l || !l.split) return
   const partners = splitPartners(l)
   const { height: H } = s.doc
+  removeElsewhere(l.split)
   s.setLayer(id, fitted({ ...l, split: '', view: 'all', name: l.name.replace(/ · (upper|lower)$/, '') }, l.w, H * 0.95))
   if (partners.length) s.removeLayers(partners.map(p => p.id))
   else s.commit()
