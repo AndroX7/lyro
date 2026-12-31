@@ -19,7 +19,7 @@ const SLOT_UNIFORMS = `
 uniform vec4 u_p[${FW_SLOTS}];  // burst x, y (px), radius (px), seconds since the burst (< 0 before)
 uniform vec4 u_q[${FW_SLOTS}];  // launch x (px), rise (s), hang (s), seed
 uniform vec4 u_c1[${FW_SLOTS}]; // colour, kind + 8 * stars (< 0: slot unused)
-uniform vec4 u_c2[${FW_SLOTS}]; // second colour, flags (1 crackle, 2 two-colour centre, 4 two-tone)
+uniform vec4 u_c2[${FW_SLOTS}]; // second colour, flags (1 crackle, 2 two-colour centre, 4 two-tone, 8 a layer of the grand firework: no rocket of its own)
 `
 
 const HASH = `
@@ -79,6 +79,8 @@ void main() {
   float R = p.z, a = p.w;
   float tl = a + q.y + q.z;
   vec4 h = hash41(idx * 7.13 + q.w * 1000.0 + 1.0);
+  // a layer of the grand firework rides on its main shell: only its stars
+  if (mod(c2.w, 16.0) >= 8.0 && idx < TRAIL + 1.0 + CHARGE) { hide(); return; }
   float base = (6.0 + 4.5 * clamp(R / (0.17 * u_res.y), 0.4, 2.0)) * u_unit;
 
   vec2 pos, vel;
@@ -257,7 +259,9 @@ void main() {
   int slot = int(a_v.x + 0.5);
   vec4 p = u_p[slot];
   float hang = u_q[slot].z;
-  if (u_c1[slot].w < 0.0 || p.w < -hang || p.w > 0.9) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); v_a = -9.0; return; }
+  // (a layer of the grand firework has no anticipation of its own)
+  float lo = mod(u_c2[slot].w, 16.0) >= 8.0 ? 0.0 : -hang;
+  if (u_c1[slot].w < 0.0 || p.w < lo || p.w > 0.9) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); v_a = -9.0; return; }
   v_h = hang;
   // wide enough for the lens streak, tall enough for the ring
   vec2 ext = vec2(2.3, 1.3) * p.z;

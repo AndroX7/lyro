@@ -16,6 +16,10 @@ import { memberIds, unitsIn } from '../lib/groups'
 import { ElimFxSection } from './ElimFxPanel'
 import { previewElimFx } from '../lib/elimFx'
 import { adBreakOf } from '../lib/ads'
+import { weatherOn } from '../lib/weather'
+import { finaleAt } from '../lib/fireworks'
+import { fireworksDone, runElapsed, runLive } from '../lib/weatherRun'
+import { effectsPicked, startEffects, stopEffects, useRunTick } from '../lib/weatherRunActions'
 import { removeAdBreak, setAdBreak } from '../lib/gameSet'
 import { adsOf, switchAd } from '../lib/adContent'
 import { DEFAULT_COUNT, HOOK_MAX, addPlayerName, countOf, counterIcon, counterName, counterText, eliminateNow, generators, isHook, resetCounter, setPlayerName, stepCounter, toRoman } from '../lib/generator'
@@ -166,14 +170,15 @@ function ReplaceList() {
   const hasBg = useStore(s => !!s.bg)
   const cards = all.filter((l): l is ItemsLayer => l.kind === 'items')
   const frameList = pictures.map(l => <ImageField key={l.id} l={l} selected={sel.includes(l.id)} />)
-  const ads = <><AdBreakCard key="ads" />{cards.map(l => <ItemsCard key={l.id} l={l} selected={sel.includes(l.id)} />)}</>
+  const ads = <><EffectsCard key="fx" /><AdBreakCard key="ads" />{cards.map(l => <ItemsCard key={l.id} l={l} selected={sel.includes(l.id)} />)}</>
   if (!layers.length) {
     if (pictures.length || gens.length) return <>{ads}{genList}{frameList}</>
-    return (
+    return <>
+      <EffectsCard />
       <div className="empty-note"><b>No text yet</b>
         {all.length ? 'Only image layers so far. Add text to get live fields here.' : hasBg ? <>Press <kbd>T</kbd> and drag a box on the image, or use <b className="inline">+ Add</b> above the canvas.</> : 'Import an overlay image to begin.'}
       </div>
-    )
+    </>
   }
   return <>{ads}{genList}{layers.map(l => <ReplaceField key={l.id} l={l} selected={sel.includes(l.id)} />)}{frameList}</>
 }
@@ -227,6 +232,55 @@ function EliminatedList() {
     </div>
   )
 }
+
+/**
+ * Season & effects, for the operator: Start plays the season and effects picked (the first time it opens the
+ * popup to pick them and set the fireworks show's length), Stop hides them; Settings… opens the popup again.
+ */
+function EffectsCard() {
+  const w = useStore(s => s.doc.weather ?? null)
+  const hasBg = useStore(s => !!s.bg)
+  useRunTick(w)
+  if (!hasBg) return null
+  const picked = effectsPicked(w)
+  const ready = !!w && w.run.onStart && weatherOn(w)
+  const live = !!w && ready && runLive(w)
+  const open = () => useStore.setState({ fxOpen: true })
+  // the fireworks show's countdown
+  let fw = ''
+  if (live && w.fireworks.on && w.run.fwDur > 0) {
+    const t = runElapsed(w.run), left = w.run.fwDur - t
+    fw = fireworksDone(w) ? 'Fireworks done' : w.fireworks.big && t >= finaleAt(w.run.fwDur) ? 'Finale!' : left > 0 ? `Fireworks ${clock(left)} left` : 'Fireworks ending'
+  }
+  const meta = !w || !weatherOn(w) ? 'Not set up' : !w.run.onStart ? 'Always on' : live ? (fw || 'Running') : 'Ready'
+  return (
+    <div className={'rfield fxfield' + (live ? ' on' : '')}>
+      <div className="rfield-top">
+        <span className="rname">Season & effects</span>
+        <span className={'rmeta' + (live ? ' fx-live' : '')}>{live && <i className="fx-dot" aria-hidden="true" />}{meta}</span>
+      </div>
+      {picked.length > 0 && <div className="fx-picked">{picked.map(p => <span key={p.name} className="fx-chip"><i aria-hidden="true">{p.icon}</i>{p.name}</span>)}</div>}
+      {live ? (
+        <div className="fx-btns">
+          <button className="btn wide" onClick={stopEffects} title="Hide the season and effects">■ Stop</button>
+          <button className="btn" onClick={startEffects} title="Start again from the beginning">↻</button>
+        </div>
+      ) : (
+        <button className="btn wide primary" onClick={() => (ready ? startEffects() : open())}
+          title={ready ? 'Play the season and effects as set' : 'Pick the season and effects first (once)'}>
+          ▶ Start season / effect
+        </button>
+      )}
+      <div className="mini-btns">
+        <button className="btn" onClick={open}><Icon.file />Settings…</button>
+        {ready && w.fireworks.on && <span className="fx-len">Fireworks: {w.run.fwDur ? clock(w.run.fwDur) : 'until stopped'}{w.fireworks.big ? ' · big finale' : ''}</span>}
+      </div>
+    </div>
+  )
+}
+
+/** m:ss */
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 /** The ad break's switch, for the operator: Show / Hide, which ad is in the blocks, and the Ads popup. */
 function AdBreakCard() {

@@ -1,6 +1,5 @@
 import type { FireworkSound, Fireworks } from '../types'
-import { WEATHER_LOOP } from './weather'
-import { KIND_LIFE, type Shell, burstAt, shellsOf } from './fireworks'
+import { KIND_LIFE, type Shell, burstAt, launchesIn, shellsOf } from './fireworks'
 import { type SynthBank, synthBank } from './fireworksSynth'
 
 /**
@@ -100,6 +99,7 @@ let lastKey = ''
 let ahead = -Infinity
 /** when a renderer last drew a show with sound (performance.now) */
 let lastLive = -Infinity
+const launches: number[] = []
 
 function stopAll() {
   for (const p of playing) { try { p.src.stop() } catch { /* not started */ } }
@@ -172,28 +172,30 @@ const levelsOf = (f: Fireworks, vol: number): Levels => ({
   boom: f.mix.boom.on ? vol * f.mix.boom.vol : 0, crackle: f.mix.crackle.on ? vol * f.mix.crackle.vol : 0,
 })
 
-function shellSounds(ctx: AudioContext, s: Shell, base: number, from: number, to: number, now: number, pAt: number, lv: Levels, b: Bank) {
+/** one launch of shell `s` (at `launch` on the renderer clock): its sounds that fall in (from, to] */
+function shellSounds(ctx: AudioContext, s: Shell, launch: number, from: number, to: number, now: number, pAt: number, lv: Levels, b: Bank) {
   const pan = (s.bx * 2 - 1) * 0.75
-  const L = Math.floor(base / WEATHER_LOOP)
   const ev = (kind: string, c: number, fn: (at: number, key: string) => void) => {
     if (c <= from || c > to) return
-    const key = `${L}:${s.i}:${kind}`
+    const key = `${Math.round(launch * 1000)}:${s.i}:${kind}`
     if (done.has(key)) return
     done.set(key, c)
     fn(audioTimeOf(ctx, c, now, pAt), key)
   }
-  const launch = base + s.t0, burst = launch + burstAt(s)
-  if (s.rise > 0) {
-    if (lv.launch > 0) ev('thump', launch, (at, k) => play(ctx, b.thump, at, k, lv.launch * (0.28 + 0.2 * s.big), (s.x0 * 2 - 1) * 0.75, 0.9 + 0.2 * s.seed))
+  const burst = launch + burstAt(s)
+  const main = s.grand && !s.ghost
+  if (s.rise > 0 && !s.ghost) {
+    if (lv.launch > 0) ev('thump', launch, (at, k) => play(ctx, b.thump, at, k, lv.launch * (0.28 + 0.2 * s.big) * (main ? 1.4 : 1), (s.x0 * 2 - 1) * 0.75, main ? 0.78 : 0.9 + 0.2 * s.seed))
     if (lv.whistle > 0) ev('rise', launch + 0.03, (at, k) => s.whistle
-      ? play(ctx, b.whistle, at, k, lv.whistle * 0.16, (s.x0 * 2 - 1) * 0.6, 0.92 + 0.16 * s.seed, s.rise - 0.03)
+      ? play(ctx, b.whistle, at, k, lv.whistle * 0.16 * (main ? 1.3 : 1), (s.x0 * 2 - 1) * 0.6, main ? 0.86 : 0.92 + 0.16 * s.seed, s.rise - 0.03)
       : play(ctx, b.whoosh, at, k, lv.whistle * 0.2, (s.x0 * 2 - 1) * 0.6, 0.9 + 0.2 * s.seed, s.rise - 0.03))
   }
   if (lv.boom > 0) {
     // the fuse fizzing up to the burst: the breath before the boom
-    ev('fuse', burst - s.hang, (at, k) => play(ctx, b.fuse, at, k, lv.boom * 0.1, pan, 0.6 / Math.max(0.12, s.hang - 0.025), s.hang - 0.025))
-    // bigger shells boom louder and deeper
-    ev('boom', burst, (at, k) => play(ctx, b.boom[Math.floor(s.seed * 3) % 3], at, k, lv.boom * (0.45 + 0.55 * s.big), pan, 1.15 - 0.38 * s.big + 0.06 * (s.seed - 0.5)))
+    if (!s.ghost) ev('fuse', burst - s.hang, (at, k) => play(ctx, b.fuse, at, k, lv.boom * (main ? 0.16 : 0.1), pan, 0.6 / Math.max(0.12, s.hang - 0.025), s.hang - 0.025))
+    // bigger shells boom louder and deeper; the grand firework's layers stack (its own boom is deeper still, doubled)
+    ev('boom', burst, (at, k) => play(ctx, b.boom[Math.floor(s.seed * 3) % 3], at, k, lv.boom * (0.45 + 0.55 * s.big) * (main ? 1.35 : s.ghost && s.big > 0.5 ? 0.35 : 1), pan, main ? 0.74 : 1.15 - 0.38 * s.big + 0.06 * (s.seed - 0.5)))
+    if (main) ev('boom2', burst + 0.035, (at, k) => play(ctx, b.boom[(Math.floor(s.seed * 3) + 1) % 3], at, k, lv.boom * 0.8, -pan, 0.62))
   }
   if (s.crackle && lv.crackle > 0) {
     // over the stars' pops (see the shader: between 40% and 100% of their life)
@@ -228,16 +230,14 @@ export function fireworksSoundTick(f: Fireworks | null, clock: number) {
   const vol = f.volume * f.volume * (0.5 + 0.5 * f.intensity)
   const shells = shellsOf(f)
   const lv = levelsOf(f, vol)
-  const key = [f.rate, f.pattern, f.size, f.variety, f.height, f.zone, f.kinds.join(','), f.crackle, f.rockets, f.volume, f.intensity, lv.launch, lv.whistle, lv.boom, lv.crackle].join('|')
+  const key = [f.rate, f.pattern, f.size, f.variety, f.height, f.zone, f.kinds.join(','), f.crackle, f.rockets, f.volume, f.intensity, f.big, f.show?.start, f.show?.dur, lv.launch, lv.whistle, lv.boom, lv.crackle].join('|')
   if (key !== lastKey) { lastKey = key; dropPending(ctx.currentTime); ahead = Math.min(ahead, clock) }
   // the clock jumped (a slide switched, the page slept): start from now, nothing from the past
   if (!(ahead > clock - 1) || ahead > clock + LOOKAHEAD + 1) ahead = clock
   const from = ahead, to = clock + LOOKAHEAD
   if (to <= from) return
-  for (let L = Math.floor((from - 8) / WEATHER_LOOP); L * WEATHER_LOOP <= to; L++) {
-    const base = L * WEATHER_LOOP
-    for (const s of shells) shellSounds(ctx, s, base, from, to, clock, pAt, lv, b)
-  }
+  // every launch whose sounds may fall in the window (a shell's last sound comes ~9 s after its launch)
+  for (const s of shells) for (const c of launchesIn(f, s, from - 10, to, launches)) shellSounds(ctx, s, c, from, to, clock, pAt, lv, b)
   ahead = to
   // forget events long past
   if (done.size > 400) for (const [k, c] of done) if (c < clock - 2) done.delete(k)

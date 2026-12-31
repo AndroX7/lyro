@@ -791,6 +791,27 @@ button.gname{justify-content:center}
 .snd-vol{gap:8px}.snd-vol span{font-size:14px;width:18px;text-align:center}
 .snd-stops{margin-top:8px}
 .snd-off{opacity:.45}
+.wx-big-help{margin:-4px 0 10px}
+.wx-run{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-2px 0 10px;padding:7px 10px;border-radius:8px;border:1px dashed var(--line-2);font-size:11.5px}
+.wx-run span{font-weight:700;color:var(--muted)}
+.wx-run em{font-style:normal;color:var(--faint);flex:1;min-width:0}
+.wx-run.on{border-style:solid;border-color:var(--accent)}
+.wx-run.on span{color:var(--accent)}
+/* ---------- season & effects (Replace tab, popup) ---------- */
+.fxfield .fx-picked{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 8px}
+.fx-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line-2);font-size:11px;font-weight:600}
+.fx-chip i{font-style:normal}
+.fx-btns{display:flex;gap:6px}.fx-btns .btn.wide{flex:1}
+.fxfield.on{border-color:var(--accent)}
+.fx-live{display:inline-flex;align-items:center;gap:5px;color:var(--accent)}
+.fx-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:fxPulse 1.2s ease-in-out infinite}
+@keyframes fxPulse{50%{opacity:.35}}
+.fx-len{font-size:11px;color:var(--faint);align-self:center}
+.fx-dialog{display:flex;flex-direction:column;max-height:calc(100vh - 56px)}
+.fx-body{overflow:auto;min-height:0;margin:0 -20px;padding:0 20px}
+.fx-run{margin-bottom:6px}
+.fx-durs{flex-wrap:wrap}
+.fx-foot-note{margin-right:auto;align-self:center;font-size:11.5px;color:var(--faint)}
 .snd-mix{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .snd-row{padding:8px 10px;border-radius:8px;border:1px solid var(--line-2);background:var(--panel-2)}
 .snd-row.off .snd-name,.snd-row.off .snd-hint,.snd-row.off .range-row{opacity:.45}

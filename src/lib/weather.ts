@@ -1,4 +1,4 @@
-import type { Aurora, AuroraShape, Doc, FireworkKind, FireworkPattern, FireworkSound, FireworkZone, Fireworks, Santa, SantaDir, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
+import type { Aurora, AuroraShape, Doc, FireworkKind, FireworkPattern, FireworkSound, FireworkZone, Fireworks, WeatherRun, Santa, SantaDir, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
 
 /**
  * Weather effects: one season at a time (winter, fall, spring, summer) plus mist, over the overlay.
@@ -55,8 +55,12 @@ export const defaultMix = (): Fireworks['mix'] => ({ launch: { on: true, vol: 1 
 export const DEFAULT_FIREWORKS: Fireworks = {
   on: false, c1: '#ff2d6f', c2: '#ffd23f', c3: '#3dd6ff', rate: 12, pattern: 'steady', size: 1, variety: 0.7, height: 0.62, zone: 'across',
   kinds: ['peony', 'chrysanthemum', 'ring', 'willow', 'palm'], crackle: true, rockets: true, light: 0.75, smoke: 0.45, intensity: 1, front: false,
-  sound: true, volume: 0.7, mix: defaultMix(),
+  sound: true, volume: 0.7, mix: defaultMix(), big: true,
 }
+
+export const DEFAULT_RUN: WeatherRun = { onStart: false, running: false, at: 0, fwDur: 30 }
+/** quick picks for how long a started fireworks show lasts (0 = until stopped) */
+export const FW_DURATIONS: { name: string; s: number }[] = [{ name: '15 s', s: 15 }, { name: '30 s', s: 30 }, { name: '1 min', s: 60 }, { name: '2 min', s: 120 }, { name: '5 min', s: 300 }, { name: 'Until stopped', s: 0 }]
 
 /** quick picks for how often they go up (shells per loop) */
 export const FIREWORK_RATES: { name: string; rate: number }[] = [{ name: 'Calm', rate: 5 }, { name: 'Festive', rate: 12 }, { name: 'Party', rate: 22 }, { name: 'Finale', rate: 36 }]
@@ -93,6 +97,7 @@ export function defaultWeather(season: Season | null = 'winter'): Weather {
     aurora: { ...DEFAULT_AURORA },
     thunder: { ...DEFAULT_THUNDER },
     fireworks: { ...DEFAULT_FIREWORKS, kinds: [...DEFAULT_FIREWORKS.kinds], mix: defaultMix() },
+    run: { ...DEFAULT_RUN },
     santa: { ...DEFAULT_SANTA },
     ...(season ? SEASON_DEFAULTS[season] : {}),
   }
@@ -131,6 +136,7 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
   const dt = DEFAULT_THUNDER
   const fw = (r.fireworks && typeof r.fireworks === 'object' ? r.fireworks : {}) as Record<string, unknown>
   const df = DEFAULT_FIREWORKS
+  const ru = (r.run && typeof r.run === 'object' ? r.run : {}) as Record<string, unknown>
   const kinds = Array.isArray(fw.kinds) ? fw.kinds.filter((k): k is FireworkKind => FIREWORK_KINDS.some(x => x.id === k)) : []
   const sa = (r.santa && typeof r.santa === 'object' ? r.santa : {}) as Record<string, unknown>
   const ds = DEFAULT_SANTA
@@ -179,6 +185,11 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
         const m = (fw.mix && typeof fw.mix === 'object' ? (fw.mix as Record<string, unknown>)[id] : null) as Record<string, unknown> | null
         return [id, { on: bool(m?.on, true), vol: num(m?.vol, 1, 0, 1.5) }]
       })) as Fireworks['mix'],
+      big: bool(fw.big, df.big),
+    },
+    run: {
+      onStart: bool(ru.onStart, false), running: bool(ru.running, false), at: num(ru.at, 0, 0, 1e15),
+      fwDur: Math.round(num(ru.fwDur, DEFAULT_RUN.fwDur, 0, 3600)),
     },
     santa: {
       on: bool(sa.on, false), every: num(sa.every, ds.every, 3, 120), duration: num(sa.duration, ds.duration, 1.5, 30),

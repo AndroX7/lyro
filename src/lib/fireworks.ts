@@ -68,6 +68,10 @@ export interface Shell {
   /** rockets that whistle on the way up (the others whoosh) */
   whistle: boolean
   seed: number
+  /** part of the grand firework (never dropped to make room; a timed show's finale) */
+  grand: boolean
+  /** a layer of the grand firework riding on its main shell: no rocket, no anticipation of its own */
+  ghost: boolean
 }
 
 function rng(seed: number) {
@@ -105,7 +109,7 @@ export const burstAt = (s: Shell) => s.rise + s.hang
 const timeline = new Map<string, Shell[]>()
 
 /** the settings that shape the timeline (the light, smoke, intensity and sound do not) */
-const keyOf = (f: Fireworks) => [f.rate, f.pattern, f.size, f.variety, f.height, f.zone, f.kinds.join(','), f.crackle, f.rockets, f.c1, f.c2, f.c3].join('|')
+const keyOf = (f: Fireworks) => [f.rate, f.pattern, f.size, f.variety, f.height, f.zone, f.kinds.join(','), f.crackle, f.rockets, f.c1, f.c2, f.c3, f.big].join('|')
 
 /** The loop's shells for these settings (memoised: the same array until a setting that shapes it changes). */
 export function shellsOf(f: Fireworks): Shell[] {
@@ -147,9 +151,112 @@ function build(f: Fireworks): Shell[] {
     all.push({
       i, t0, rise, hang: 0.2 + 0.14 * big, life, x0: Math.min(0.97, Math.max(0.03, x + (rd - 0.5) * 0.08)), bx: x, by, R, big, kind, count, c1, c2,
       multi: kind !== 3 && kind !== 4 && rm < 0.6, split: kind !== 3 && rm >= 0.6 && rm < 0.85, crackle: f.crackle && (kind === 3 ? rcr < 0.8 : rcr < 0.45), whistle: f.rockets && rw < 0.45, seed: (i * 0.618034 + rd * 0.37) % 1,
+      grand: false, ghost: false,
     })
   }
+  if (f.big) all.push(...grandShells(f, pal))
   return capped(all)
+}
+
+/** when the grand firework goes up in each loop */
+const GRAND_T0 = 9.4
+
+/**
+ * The grand firework: one rocket, a long anticipation, then the biggest burst of the show in layers: a huge
+ * two-tone peony with a centre of the second colour, a tilted ring, a gold willow canopy drooping over it
+ * all, an inner chrysanthemum, and a moment later a crown of crackling salutes popping around it.
+ */
+function grandShells(f: Fireworks, pal: [number, number, number][]): Shell[] {
+  const R = Math.min(0.42, Math.max(0.26, 0.33 * Math.sqrt(f.size)))
+  const bx = f.zone === 'sides' ? 0.25 : 0.5
+  const by = Math.max(R * 0.92 + 0.03, 1 - Math.max(0.6, f.height) * 0.86)
+  const rise = f.rockets ? (1.15 + 0.8 * f.height) : 0
+  const hang = 0.5
+  const gold: [number, number, number] = [1, 0.78, 0.36]
+  const base = { t0: GRAND_T0, rise, x0: bx, bx, by, big: 1, whistle: true, grand: true, multi: false, split: false, crackle: false }
+  const at = (delay: number) => hang + delay
+  const out: Shell[] = [
+    // the main burst (the only one with a rocket and an anticipation)
+    { ...base, i: 100, hang, life: KIND_LIFE[0], R, kind: 0, count: FW_STARS, c1: pal[0], c2: pal[1], multi: true, split: true, crackle: f.crackle, seed: 0.137, ghost: false },
+    { ...base, i: 101, hang: at(0.06), life: KIND_LIFE[2], R: R * 1.08, kind: 2, count: 90, c1: pal[2], c2: pal[2], seed: 0.411, ghost: true },
+    { ...base, i: 102, hang: at(0.14), life: KIND_LIFE[3], R: R * 0.9, kind: 3, count: 110, c1: gold, c2: gold, crackle: f.crackle, seed: 0.733, ghost: true },
+    { ...base, i: 103, hang: at(0.24), life: KIND_LIFE[1], R: R * 0.55, kind: 1, count: 100, c1: pal[1], c2: pal[0], multi: true, seed: 0.902, ghost: true },
+  ]
+  // the salutes: small crackling pops in a crown around it
+  for (let k = 0; k < 5; k++) {
+    const an = (k / 5) * Math.PI * 2 + 0.4, d = R * 0.78
+    out.push({
+      ...base, i: 104 + k, hang: at(0.95 + k * 0.09), life: KIND_LIFE[0] * 0.75, R: R * 0.2, kind: 0, count: 50,
+      bx: bx + (Math.cos(an) * d * 9) / 16, by: by + Math.sin(an) * d * 0.9, c1: k % 2 ? pal[2] : gold, c2: [1, 1, 1], crackle: true, big: 0.15,
+      seed: (0.21 + k * 0.173) % 1, ghost: true,
+    })
+  }
+  return out
+}
+
+/* ---------- a show started from the Replace tab ---------- */
+
+/** the regular shells stop going up this long before a timed show ends (they still burn out) */
+const TAIL = 2.5
+/** a timed show's finale: when the grand firework goes up, from the start (s) */
+export const finaleAt = (dur: number) => Math.max(0.3, dur - 6)
+/** how long after its start a timed show has gone quiet (its last spark and smoke gone) */
+export const showEnd = (dur: number) => dur + 7.5
+
+/**
+ * Every shell in the air at `clock` (`fn` gets it and how long since it was launched; `end`: how long a
+ * shell counts from its launch). Without a show: the loop, forever. In a show: launched from its start on
+ * the same timeline; a timed show stops launching near its end and closes with the grand firework.
+ */
+function eachShell(f: Fireworks, clock: number, end: (s: Shell) => number, fn: (s: Shell, tl: number) => void) {
+  const shells = shellsOf(f), show = f.show
+  if (!show) {
+    const t = ((clock % WEATHER_LOOP) + WEATHER_LOOP) % WEATHER_LOOP
+    // the grand firework first, so it always gets a slot
+    for (const pass of [true, false]) for (const s of shells) if (s.grand === pass) { const tl = since(s, t, end(s)); if (tl >= 0) fn(s, tl) }
+    return
+  }
+  const ts = clock - show.start
+  if (ts < 0) return
+  const timed = Number.isFinite(show.dur)
+  if (timed && f.big) for (const s of shells) if (s.grand) { const tl = ts - finaleAt(show.dur); if (tl >= 0 && tl < end(s)) fn(s, tl) }
+  const stop = !timed ? Infinity : f.big ? Math.min(show.dur - TAIL, finaleAt(show.dur) - TAIL) : show.dur - TAIL
+  for (const pass of [true, false]) for (const s of shells) {
+    if (s.grand !== pass || (timed && s.grand)) continue
+    const L = Math.floor((ts - s.t0) / WEATHER_LOOP)
+    if (L < 0) continue
+    const launch = L * WEATHER_LOOP + s.t0
+    if (launch >= stop) continue
+    const tl = ts - launch
+    if (tl < end(s)) fn(s, tl)
+  }
+}
+
+/**
+ * The launches of shell `s` (on the renderer clock) in [a, b], for the sound: the same timeline as the
+ * drawing's, with or without a show.
+ */
+export function launchesIn(f: Fireworks, s: Shell, a: number, b: number, out: number[]) {
+  out.length = 0
+  const show = f.show
+  if (!show) {
+    for (let L = Math.floor((a - s.t0) / WEATHER_LOOP); L * WEATHER_LOOP + s.t0 <= b; L++) { const c = L * WEATHER_LOOP + s.t0; if (c >= a) out.push(c) }
+    return out
+  }
+  const timed = Number.isFinite(show.dur)
+  if (timed && s.grand) {
+    if (!f.big) return out
+    const c = show.start + finaleAt(show.dur)
+    if (c >= a && c <= b) out.push(c)
+    return out
+  }
+  const stop = !timed ? Infinity : f.big ? Math.min(show.dur - TAIL, finaleAt(show.dur) - TAIL) : show.dur - TAIL
+  for (let L = Math.max(0, Math.floor((a - show.start - s.t0) / WEATHER_LOOP)); ; L++) {
+    const rel = L * WEATHER_LOOP + s.t0, c = show.start + rel
+    if (c > b || rel >= stop) break
+    if (c >= a) out.push(c)
+  }
+  return out
 }
 
 /** shell s is in the air at loop time t: how long since it was launched, or -1 */
@@ -158,7 +265,7 @@ function since(s: Shell, t: number, end: number) {
   return dt < end ? dt : -1
 }
 
-/** never more shells in the air at once than the GPU has slots: the last ones switched on give way */
+/** never more shells in the air at once than the GPU has slots: the last ones switched on give way (never the grand firework) */
 function capped(shells: Shell[]): Shell[] {
   let list = shells
   for (let guard = 0; guard < FW_MAX; guard++) {
@@ -166,7 +273,8 @@ function capped(shells: Shell[]): Shell[] {
     for (let k = 0; k < 800 && !worst; k++) {
       const t = (k / 800) * WEATHER_LOOP
       const on = list.filter(s => since(s, t, sparkEnd(s)) >= 0)
-      if (on.length > FW_SLOTS) worst = on.reduce((a, b) => (RANK[b.i] > RANK[a.i] ? b : a))
+      const regular = on.filter(s => !s.grand)
+      if (on.length > FW_SLOTS && regular.length) worst = regular.reduce((a, b) => (RANK[b.i] > RANK[a.i] ? b : a))
     }
     if (!worst) return list
     list = list.filter(s => s !== worst)
@@ -197,8 +305,8 @@ export const fireworksBuffers = (nLights: number, nSmoke: number): FireworksBuff
 
 /** scratch for picking the brightest lights / densest smoke (no allocation per frame) */
 const candL = new Float32Array(FW_SLOTS * 8)
-const candS = new Float32Array(FW_MAX * 4)
-const usedScratch = new Uint8Array(FW_MAX)
+const candS = new Float32Array((FW_MAX + 16) * 4)
+const usedScratch = new Uint8Array(FW_MAX + 16)
 
 /**
  * The show at `clock` for an overlay W × H, into `b`: per slot p (burst x, y, radius px, time since
@@ -207,33 +315,29 @@ const usedScratch = new Uint8Array(FW_MAX)
  * Returns how many slots are in use, how many lights and puffs of smoke, and whether anything shows.
  */
 export function fireworksFrame(f: Fireworks, clock: number, W: number, H: number, wind: number, b: FireworksBuffers, nLights: number, nSmoke: number) {
-  const shells = shellsOf(f)
-  const t = ((clock % WEATHER_LOOP) + WEATHER_LOOP) % WEATHER_LOOP
   b.c1.fill(0)
   for (let k = 0; k < FW_SLOTS; k++) b.c1[k * 4 + 3] = -1
   let slots = 0, nl = 0, ns = 0
-  for (const s of shells) {
-    const tl = since(s, t, SMOKE_LIFE + burstAt(s))
-    if (tl < 0) continue
+  eachShell(f, clock, s => SMOKE_LIFE + burstAt(s), (s, tl) => {
     const a = tl - burstAt(s)
     // the smoke it leaves (lit by everything bursting near it)
     if (a > 0 && f.smoke > 0) {
       const d = f.smoke * 0.42 * (1 - Math.exp(-a / 0.35)) * (1 - smooth(2, SMOKE_LIFE, a)) * (0.6 + 0.4 * s.big)
-      if (d > 0.004) {
+      if (d > 0.004 && ns < FW_MAX + 16) {
         const o = ns * 4
         candS[o] = s.bx + wind * 0.012 * a; candS[o + 1] = s.by + 0.016 * a; candS[o + 2] = s.R * (0.72 + 0.55 * smooth(0, 4, a)); candS[o + 3] = d
         ns++
       }
     }
-    if (tl >= sparkEnd(s) || slots >= FW_SLOTS) continue
+    if (tl >= sparkEnd(s) || slots >= FW_SLOTS) return
     const o = slots * 4
     b.p[o] = s.bx * W; b.p[o + 1] = s.by * H; b.p[o + 2] = s.R * H; b.p[o + 3] = a
     b.q[o] = s.x0 * W; b.q[o + 1] = s.rise; b.q[o + 2] = s.hang; b.q[o + 3] = s.seed
     b.c1[o] = s.c1[0]; b.c1[o + 1] = s.c1[1]; b.c1[o + 2] = s.c1[2]; b.c1[o + 3] = s.kind + 8 * s.count
-    b.c2[o] = s.c2[0]; b.c2[o + 1] = s.c2[1]; b.c2[o + 2] = s.c2[2]; b.c2[o + 3] = (s.crackle ? 1 : 0) + (s.multi ? 2 : 0) + (s.split ? 4 : 0)
+    b.c2[o] = s.c2[0]; b.c2[o + 1] = s.c2[1]; b.c2[o + 2] = s.c2[2]; b.c2[o + 3] = (s.crackle ? 1 : 0) + (s.multi ? 2 : 0) + (s.split ? 4 : 0) + (s.ghost ? 8 : 0)
     slots++
     // its light: the rocket's glow, swelling while it hangs, then the flash and the stars' glow
-    if (f.light > 0) {
+    if (f.light > 0 && !(s.ghost && a < 0)) {
       let x: number, y: number, r: number, I: number, white = 0
       if (a < 0) {
         const hp = s.rise > 0 && tl < s.rise ? 0 : Math.min(1, (tl - s.rise) / s.hang)
@@ -248,15 +352,15 @@ export function fireworksFrame(f: Fireworks, clock: number, W: number, H: number
         r = s.R * H * (1.5 + 0.6 * Math.min(1, a))
         white = fl
       }
-      I *= f.light * (0.7 + 0.3 * s.big)
-      if (I > 0.003) {
+      I *= f.light * (0.7 + 0.3 * s.big) * (s.grand && !s.ghost ? 1.35 : 1)
+      if (I > 0.003 && nl < FW_SLOTS) {
         const lo = nl * 8
         candL[lo] = x / W; candL[lo + 1] = y / H; candL[lo + 2] = r / H; candL[lo + 3] = I
         candL[lo + 4] = (s.c1[0] * 0.65 + s.c2[0] * 0.35); candL[lo + 5] = (s.c1[1] * 0.65 + s.c2[1] * 0.35); candL[lo + 6] = (s.c1[2] * 0.65 + s.c2[2] * 0.35); candL[lo + 7] = white
         nl++
       }
     }
-  }
+  })
   const lights = pickTop(candL, nl, 8, 3, b.lights, nLights)
   const smoke = pickTop(candS, ns, 4, 3, b.smoke, nSmoke)
   return { slots, lights, smoke, any: slots > 0 || smoke > 0 }

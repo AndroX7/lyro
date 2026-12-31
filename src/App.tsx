@@ -11,6 +11,7 @@ import { ResetDialog } from './components/ResetDialog'
 import { ReduceDialog } from './components/ReduceDialog'
 import { BracketDialog } from './components/BracketDialog'
 import { AdsDialog } from './components/AdsDialog'
+import { EffectsDialog } from './components/EffectsDialog'
 import { TransitionsDialog } from './components/TransitionsDialog'
 import { TableDialog } from './components/TableDialog'
 import { take } from './lib/slides'
@@ -169,6 +170,7 @@ export default function App() {
       <ResetDialog />
       <BracketDialog />
       <AdsDialog />
+      <EffectsDialog />
       <TransitionsDialog />
       <TableDialog />
       {/* last: it can open from inside another dialog (a stinger upload in Transitions) */}

@@ -6,6 +6,8 @@ import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_FIREWORKS, DEFAULT_SANTA, DEFAULT
 import { drawWeatherPreview } from '../lib/weatherDraw'
 import { testFireworksSound } from '../lib/fireworksSound'
 import { setTab } from '../lib/inspectorTab'
+import { runLive } from '../lib/weatherRun'
+import { startEffects, stopEffects, useRunTick } from '../lib/weatherRunActions'
 
 /**
  * Weather effects (Canvas panel): pick a season (each card is a live preview drawn by the real
@@ -91,6 +93,7 @@ export function WeatherSection() {
         <PreviewCard id="thunder" name="Thunderstorm" icon="⚡" note="Lightning striking down from the top edge; add it to any season" on={w.thunder.on} w={w} onClick={toggleThunder} wide extra />
         <PreviewCard id="fireworks" name="Fireworks" icon="🎆" note="Rockets rising and bursting into colour, with shockwaves, light and sound; add it to any season" on={w.fireworks.on} w={w} onClick={toggleFireworks} wide extra />
       </div>
+      {w.run.onStart && weatherOn(w) && <RunNote w={w} />}
       {!weatherOn(w) && <p className="help sub">Pick a season for falling snow, leaves, blossoms or summer light; add mist, an aurora wave, a thunderstorm or fireworks on top. They loop in the editor, in GIF / MP4 exports and in OBS.</p>}
 
       {active && <>
@@ -206,6 +209,18 @@ export function WeatherSection() {
       {w.aurora.on && <AuroraControls a={w.aurora} set={setAurora} commit={commit} />}
       {w.thunder.on && <ThunderControls t={w.thunder} set={setThunder} commit={commit} />}
       {w.fireworks.on && <FireworksControls f={w.fireworks} set={setFireworks} commit={commit} />}
+    </div>
+  )
+}
+
+/** the effects wait for Start (Replace tab): say so, or that they are on now */
+function RunNote({ w }: { w: Weather }) {
+  const live = useRunTick(w) && runLive(w)
+  return (
+    <div className={'wx-run' + (live ? ' on' : '')}>
+      <span>{live ? '● Running' : '○ Waiting for Start'}</span>
+      <em>{live ? 'Started from the Replace tab' : 'They show once started from the Replace tab'}</em>
+      <button className="linkbtn" onClick={() => (live ? stopEffects() : startEffects())}>{live ? 'Stop' : '▶ Start'}</button>
     </div>
   )
 }
@@ -635,7 +650,9 @@ function FireworksControls({ f, set, commit }: { f: Fireworks; set: (p: Partial<
     <div className="wx-toggles">
       <div className="lbl fx"><span>Rockets rising <span className="dim">with a trail</span></span><Toggle label="Rockets rising" on={f.rockets} onClick={() => set({ rockets: !f.rockets }, true)} /></div>
       <div className="lbl fx"><span>Crackling stars <span className="dim">pop as they burn out</span></span><Toggle label="Crackling stars" on={f.crackle} onClick={() => set({ crackle: !f.crackle }, true)} /></div>
+      <div className="lbl fx"><span title="The biggest, most colourful shell: a huge two-tone burst with a ring, a gold willow canopy and a crown of crackling salutes, with the deepest boom">Allow big fireworks <span className="dim">the grand one</span></span><Toggle label="Allow big fireworks" on={f.big} onClick={() => set({ big: !f.big }, true)} /></div>
     </div>
+    {f.big && <p className="help sub wx-big-help">Once every 16 s loop; in a show started from the Replace tab, as its finale.</p>}
     {slider('Sky light', 'light', 0, 'How much each burst lights up the sky, the ground and the smoke')}
     {slider('Smoke', 'smoke', 0, 'The smoke each burst leaves behind, lit by the next ones')}
     {slider('Intensity', 'intensity', 0.1, 'How bright the whole show is')}

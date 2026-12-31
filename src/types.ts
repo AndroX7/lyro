@@ -936,6 +936,23 @@ export interface Fireworks {
   volume: number
   /** each sound on its own: on or off, and its level (0..1.5, 1 = as designed) on top of the volume */
   mix: Record<FireworkSound, FireworkSoundMix>
+  /** the grand firework: the biggest, most colourful shell (once a loop; a timed show's finale) */
+  big: boolean
+  /** at runtime only (never saved): the show started from the Replace tab, on the renderer's clock (s); dur Infinity = until stopped */
+  show?: { start: number; dur: number }
+}
+
+/**
+ * Start / Stop from the Replace tab: the season and effects show once started (and stop when stopped);
+ * the fireworks then run for their own length. Off (`onStart` false): always on, as before.
+ */
+export interface WeatherRun {
+  onStart: boolean
+  running: boolean
+  /** when it was last started: Date.now(), so OBS and a reloaded page agree on how far the show is */
+  at: number
+  /** how long the fireworks show lasts once started (s); 0 = until stopped */
+  fwDur: number
 }
 
 /** the fireworks' sounds: the mortar's thump, the whistle (or whoosh) on the way up, the fuse and the boom, the crackle */
@@ -1001,6 +1018,7 @@ export interface Weather {
   aurora: Aurora
   thunder: Thunder
   fireworks: Fireworks
+  run: WeatherRun
 }
 
 /** Falling snow settings. */

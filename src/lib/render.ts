@@ -8,6 +8,7 @@ import { drawTextFx, hasFx, type Sprite } from './textfx'
 import { drawWeather } from './weatherDraw'
 import { hasWeather } from './weather'
 import { fireworksSoundTick } from './fireworksSound'
+import { weatherNow } from './weatherRun'
 import { drawGenFx, genFxFrame } from './genFx'
 import { realBoldWeight } from './fontList'
 import { drawWithLook, hasImageFx, hasLook, lookPad } from './imagefx'
@@ -617,7 +618,8 @@ export function drawScene(
   const clock = opts.clock ?? performance.now() / 1000
   // snow falls either just over the background, or over everything (after the layers, below)
   // weather: the back pass under the layers (mist, the summer sky, far particles), the front pass over them
-  const weather = hasWeather(doc) ? doc.weather! : null
+  // (waiting for Start in the Replace tab: nothing yet; a timed fireworks show ends by itself)
+  const weather = hasWeather(doc) ? weatherNow(doc.weather!, clock, !!opts.instantMarks) : null
   // the fireworks' sound, scheduled on the clock they are drawn with (the editor and OBS; never exports or thumbnails)
   if (!opts.instantMarks) fireworksSoundTick(weather?.fireworks.on ? weather.fireworks : null, clock)
   // the back pass sits right over the overlay: over its layer when it is one, so it is never hidden under it
