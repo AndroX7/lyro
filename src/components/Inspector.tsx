@@ -4,7 +4,7 @@ import { useStore, selectedGroup, selectedLayer, useAllSlides } from '../store'
 import type { Align, AnimType, BracketLayer, BracketStyle, ChromaKey, ImageFx, TextFx, FrameLayer, LayerAnim, FrameShape, ImageLayer, Layer, LayerPatch, SlotLook, TextLayer, Marquee } from '../types'
 import { Icon } from './icons'
 import { ChatInspector } from './ChatInspector'
-import { WeatherSection } from './WeatherPanel'
+import { SoundSection, WeatherSection } from './WeatherPanel'
 import { ElimFxSection } from './ElimFxPanel'
 import { GenFxSection } from './GenFxPanel'
 import { isFixed } from '../lib/genFx'
@@ -458,6 +458,7 @@ function CanvasInfo() {
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
   const weather = useStore(s => !!s.doc.weather)
+  const sound = useStore(s => !!s.doc.weather?.fireworks.on && s.doc.weather.fireworks.sound)
   return (
     <InspectorTabs kind="canvas" head={<div className="insp-head"><span className="title">Canvas</span><span className="rmeta">Nothing selected</span></div>} tabs={[
       { id: 'scene', label: 'Scene', dot: !!weather, render: () => <>
@@ -470,6 +471,7 @@ function CanvasInfo() {
       <WeatherSection />
       <ElimFxSection />
       </> },
+      { id: 'sound', label: 'Sound', dot: sound, render: () => <SoundSection /> },
       { id: 'help', label: 'Tips & keys', render: () => (
       <div className="no-sel">
         <div className="tip"><Icon.text /><div><b>No coordinates needed.</b> Pick the Text tool (<kbd>T</kbd>) and drag a box over the spot on your overlay. The box height sets the font size.</div></div>

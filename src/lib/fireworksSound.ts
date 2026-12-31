@@ -26,6 +26,7 @@ let ac: AudioContext | null = null
 let master: GainNode | null = null
 let bank: Bank | null = null
 let bankLoading = false
+const onBank: ((b: Bank) => void)[] = []
 let muted = false
 
 interface Bank { boom: AudioBuffer[]; crackle: AudioBuffer; whistle: AudioBuffer; whoosh: AudioBuffer; fuse: AudioBuffer; thump: AudioBuffer }
@@ -39,26 +40,26 @@ export function setFireworksMuted(m: boolean) { muted = m; if (m) stopAll() }
  * before it may play sound), or when the browser is idle (OBS, which needs no click). Null until then.
  */
 let wanted = false
+function open() {
+  if (ac) { if (ac.state !== 'running') void ac.resume().catch(() => {}); return }
+  const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!AC) return
+  try { ac = new AC({ latencyHint: 'interactive' }) } catch { return }
+  // a limiter at the end: many booms at once never clip
+  const comp = ac.createDynamicsCompressor()
+  comp.threshold.value = -10; comp.knee.value = 8; comp.ratio.value = 6; comp.attack.value = 0.002; comp.release.value = 0.25
+  master = ac.createGain()
+  master.connect(comp)
+  comp.connect(ac.destination)
+  loadBank(ac)
+}
 function context(): AudioContext | null {
   if (ac) return ac
   if (!wanted) {
     wanted = true
-    const make = () => {
-      if (ac) { if (ac.state !== 'running') void ac.resume().catch(() => {}); return }
-      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      if (!AC) return
-      try { ac = new AC({ latencyHint: 'interactive' }) } catch { return }
-      // a limiter at the end: many booms at once never clip
-      const comp = ac.createDynamicsCompressor()
-      comp.threshold.value = -10; comp.knee.value = 8; comp.ratio.value = 6; comp.attack.value = 0.002; comp.release.value = 0.25
-      master = ac.createGain()
-      master.connect(comp)
-      comp.connect(ac.destination)
-      loadBank(ac)
-    }
-    for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, make, { capture: true, passive: true })
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(make, { timeout: 1500 })
-    else setTimeout(make, 300)
+    for (const ev of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(ev, open, { capture: true, passive: true })
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(open, { timeout: 1500 })
+    else setTimeout(open, 300)
   }
   return null
 }
@@ -74,6 +75,7 @@ function loadBank(ctx: AudioContext): Bank | null {
       return b
     }
     bank = { boom: sb.boom.map(mk), crackle: mk(sb.crackle), whistle: mk(sb.whistle), whoosh: mk(sb.whoosh), fuse: mk(sb.fuse), thump: mk(sb.thump) }
+    for (const f of onBank.splice(0)) f(bank)
   }
   try {
     const wk = new Worker(new URL('./fireworksSynth.worker.ts', import.meta.url), { type: 'module' })
@@ -128,7 +130,8 @@ function audioTimeOf(ctx: AudioContext, c: number, now: number, pAt: number) {
   return Math.abs(exact - rough) < 0.15 ? exact : rough
 }
 
-function play(ctx: AudioContext, b: AudioBuffer, at: number, key: string, gain: number, pan: number, rate = 1, dur?: number) {
+/** `track`: a show's sound, stopped with it (a Test plays out on its own) */
+function play(ctx: AudioContext, b: AudioBuffer, at: number, key: string, gain: number, pan: number, rate = 1, dur?: number, track = true) {
   if (!master) return
   const late = ctx.currentTime - at
   if (late > LATE) return
@@ -157,7 +160,7 @@ function play(ctx: AudioContext, b: AudioBuffer, at: number, key: string, gain: 
     src.stop(end + 0.01)
   } else src.start(start, offset)
   const p: Playing = { src, at: start, key }
-  playing.push(p)
+  if (track) playing.push(p)
   src.onended = () => { const i = playing.indexOf(p); if (i >= 0) playing.splice(i, 1); g.disconnect(); out.disconnect() }
 }
 
@@ -228,4 +231,27 @@ export function fireworksSoundTick(f: Fireworks | null, clock: number) {
   ahead = to
   // forget events long past
   if (done.size > 400) for (const [k, c] of done) if (c < clock - 2) done.delete(k)
+}
+
+let tests = 0
+/**
+ * Sound settings' Test: one shell's sounds right now at `volume` (thump, whistle, the fuse, the boom, a
+ * crackle), whatever is on screen. Called from a click, so the tab may start sound.
+ */
+export function testFireworksSound(volume: number) {
+  if (muted) return
+  open()
+  const ctx = ac
+  if (!ctx) return
+  if (ctx.state !== 'running') void ctx.resume().catch(() => {})
+  const go = (b: Bank) => {
+    const t = ctx.currentTime + 0.05, vol = volume * volume, n = ++tests
+    play(ctx, b.thump, t, `test${n}:thump`, vol * 0.4, 0, 1, undefined, false)
+    play(ctx, b.whistle, t + 0.03, `test${n}:rise`, vol * 0.16, 0, 1, 1.1, false)
+    play(ctx, b.fuse, t + 1.13, `test${n}:fuse`, vol * 0.1, 0, 0.6 / 0.24, 0.24, false)
+    play(ctx, b.boom[n % 3], t + 1.4, `test${n}:boom`, vol, 0, 0.95, undefined, false)
+    play(ctx, b.crackle, t + 2.0, `test${n}:crackle`, vol * 0.45, 0, 1.2 / 1.1, 1.1, false)
+  }
+  if (bank) go(bank)
+  else onBank.push(go)
 }

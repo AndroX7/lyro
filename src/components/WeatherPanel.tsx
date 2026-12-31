@@ -4,6 +4,8 @@ import type { Aurora, AuroraShape, FireworkKind, FireworkZone, Fireworks, Flower
 import { Swatch, Toggle } from './Inspector'
 import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_FIREWORKS, DEFAULT_SANTA, DEFAULT_MIST, DEFAULT_THUNDER, FIREWORK_HEIGHTS, FIREWORK_KINDS, FIREWORK_RATES, FLOWERS, RATE_STOPS, REACH_STOPS, THICKNESS_STOPS, THUNDER_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
 import { drawWeatherPreview } from '../lib/weatherDraw'
+import { testFireworksSound } from '../lib/fireworksSound'
+import { setTab } from '../lib/inspectorTab'
 
 /**
  * Weather effects (Canvas panel): pick a season (each card is a live preview drawn by the real
@@ -474,6 +476,53 @@ function ThunderControls({ t, set, commit }: { t: Thunder; set: (p: Partial<Thun
   </>
 }
 
+/**
+ * The canvas's Sound tab: the fireworks' sound on or off, how loud, and a Test that plays one shell's sounds
+ * right away (launch, whistle, fuse, boom, crackle) to set the volume by ear.
+ */
+export function SoundSection() {
+  const weather = useStore(s => s.doc.weather ?? null)
+  const commit = useStore.getState().commit
+  const f = weather?.fireworks ?? DEFAULT_FIREWORKS
+  const on = !!weather && f.on
+  const setF = (patch: Partial<Fireworks>, now = false) => {
+    const w = useStore.getState().doc.weather
+    if (!w) return
+    useStore.setState(s => ({ doc: { ...s.doc, weather: { ...w, fireworks: { ...w.fireworks, ...patch } } } }))
+    if (now) commit()
+  }
+  const v = Math.round(f.volume * 100)
+  return (
+    <div className="sec">
+      <div className="sec-h"><span className="eyebrow">Sound</span><span className={'pill ' + (on && f.sound ? 'manual' : 'auto')}>{on && f.sound ? `On · ${v}%` : 'Off'}</span></div>
+      <div className="wx-head snd-head"><span>🎆</span>Fireworks</div>
+      {!on ? <>
+        <p className="help sub">Turn on <b>Fireworks</b> in the Scene tab's Weather to hear the launches, whistles, booms and crackles.</p>
+        <button className="btn" onClick={() => setTab('canvas', 'scene')}>Go to Weather</button>
+      </> : <>
+        <div className="field">
+          <div className="lbl fx"><span>Sound <span className="dim">launch, whistle, boom, crackle</span></span><Toggle label="Fireworks sound" on={f.sound} onClick={() => setF({ sound: !f.sound }, true)} /></div>
+        </div>
+        <div className={'field' + (f.sound ? '' : ' snd-off')}>
+          <div className="lbl fx"><span title="How loud the fireworks are, in the editor and in OBS">Volume</span><span className="mono dim">{v}%</span></div>
+          <div className="range-row snd-vol">
+            <span aria-hidden="true">{v === 0 ? '🔇' : v < 40 ? '🔈' : v < 75 ? '🔉' : '🔊'}</span>
+            <input type="range" min={0} max={100} value={v} aria-label="Fireworks volume" disabled={!f.sound}
+              onChange={e => setF({ volume: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} />
+          </div>
+          <div className="seg sm snd-stops">
+            {[['Quiet', 0.35], ['Normal', 0.7], ['Loud', 1]].map(([label, x]) => (
+              <button key={label} className={Math.abs(f.volume - (x as number)) < 0.03 ? 'on' : ''} disabled={!f.sound} onClick={() => setF({ volume: x as number }, true)}>{label}</button>
+            ))}
+          </div>
+        </div>
+        <button className="btn" disabled={!f.sound || f.volume <= 0} onClick={() => testFireworksSound(f.volume)} title="Play one shell's sounds now, at this volume">▶ Test sound</button>
+        <p className="help sub">Plays in the editor and in OBS, in time with each burst. A browser tab starts sound after your first click. GIF / MP4 exports are silent.</p>
+      </>}
+    </div>
+  )
+}
+
 const FIREWORK_PRESETS: { name: string; c: [string, string, string] }[] = [
   { name: 'Festive', c: ['#ff2d6f', '#ffd23f', '#3dd6ff'] },
   { name: 'Neon', c: ['#ff3df5', '#3dff8b', '#3d7bff'] },
@@ -490,7 +539,7 @@ const FW_ZONES: { id: FireworkZone; label: string; hint: string }[] = [
 /** the fireworks: colours, how often and in what rhythm, how big (and how varied), how high, the shapes, light, smoke and sound */
 function FireworksControls({ f, set, commit }: { f: Fireworks; set: (p: Partial<Fireworks>, now?: boolean) => void; commit: () => void }) {
   const pct = (v: number) => `${Math.round(v * 100)}%`
-  const slider = (label: string, key: 'light' | 'smoke' | 'intensity' | 'variety' | 'volume', min: number, hint: string) => (
+  const slider = (label: string, key: 'light' | 'smoke' | 'intensity' | 'variety', min: number, hint: string) => (
     <div className="field">
       <div className="lbl fx"><span title={hint}>{label}</span><span className="mono dim">{pct(f[key])}</span></div>
       <div className="range-row"><input type="range" min={min * 100} max={100} value={Math.round(f[key] * 100)} aria-label={label} title={hint}
@@ -569,12 +618,9 @@ function FireworksControls({ f, set, commit }: { f: Fireworks; set: (p: Partial<
       <div className="lbl fx"><span>Over text too</span><Toggle label="Fireworks over text" on={f.front} onClick={() => set({ front: !f.front }, true)} /></div>
     </div>
     <div className="field">
-      <div className="lbl fx"><span>Sound <span className="dim">launch, whistle, boom, crackle</span></span><Toggle label="Fireworks sound" on={f.sound} onClick={() => set({ sound: !f.sound }, true)} /></div>
+      <div className="lbl fx"><span>Sound <span className="dim">{f.sound ? `on · ${Math.round(f.volume * 100)}%` : 'off'}</span></span>
+        <button className="linkbtn" onClick={() => setTab('canvas', 'sound')}>Sound settings →</button></div>
     </div>
-    {f.sound && <>
-      {slider('Volume', 'volume', 0, 'How loud the fireworks are (in the editor and in OBS)')}
-      <p className="help sub">Plays in the editor and in OBS, in time with each burst. A browser tab starts sound after your first click. Exports are silent.</p>
-    </>}
     <button className="linkbtn" onClick={() => set({ ...DEFAULT_FIREWORKS, kinds: [...DEFAULT_FIREWORKS.kinds], on: true }, true)}>Reset fireworks</button>
   </>
 }

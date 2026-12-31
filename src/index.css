@@ -787,6 +787,10 @@ button.gname{justify-content:center}
 .wx-feather{margin-top:10px}
 .wx-zones button{font-size:11px;padding:0 2px;min-width:0}
 .wx-bolt-map{background:linear-gradient(#0a0b18,#171a34)}
+.snd-head{margin-top:4px;padding-top:0;border-top:0}
+.snd-vol{gap:8px}.snd-vol span{font-size:14px;width:18px;text-align:center}
+.snd-stops{margin-top:8px}
+.snd-off{opacity:.45}
 .rd-card.off{opacity:.4;cursor:not-allowed}
 
 /* ---------- per-slide transitions ---------- */
