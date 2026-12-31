@@ -791,6 +791,16 @@ button.gname{justify-content:center}
 .snd-vol{gap:8px}.snd-vol span{font-size:14px;width:18px;text-align:center}
 .snd-stops{margin-top:8px}
 .snd-off{opacity:.45}
+.snd-mix{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.snd-row{padding:8px 10px;border-radius:8px;border:1px solid var(--line-2);background:var(--panel-2)}
+.snd-row.off .snd-name,.snd-row.off .snd-hint,.snd-row.off .range-row{opacity:.45}
+.snd-row-h{display:flex;align-items:center;gap:8px}
+.snd-name{flex:1;font-size:12.5px;font-weight:700}
+.snd-row .help.snd-hint{margin:3px 0 12px}
+.snd .lbl .dim{margin-left:4px;font-size:11px}
+.snd-play{width:24px;height:24px;border-radius:6px;border:1px solid var(--line-2);background:var(--field);color:var(--text);font-size:10px;display:grid;place-items:center}
+.snd-play:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.snd-play:disabled{opacity:.35;cursor:default}
 .rd-card.off{opacity:.4;cursor:not-allowed}
 
 /* ---------- per-slide transitions ---------- */

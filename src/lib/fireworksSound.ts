@@ -1,4 +1,4 @@
-import type { Fireworks } from '../types'
+import type { FireworkSound, Fireworks } from '../types'
 import { WEATHER_LOOP } from './weather'
 import { KIND_LIFE, type Shell, burstAt, shellsOf } from './fireworks'
 import { type SynthBank, synthBank } from './fireworksSynth'
@@ -165,7 +165,14 @@ function play(ctx: AudioContext, b: AudioBuffer, at: number, key: string, gain: 
 }
 
 /** one shell's sounds in one loop (`base`: the loop's start on the renderer clock) */
-function shellSounds(ctx: AudioContext, s: Shell, base: number, from: number, to: number, now: number, pAt: number, vol: number, b: Bank) {
+/** each sound's level (0 = off), the volume included */
+type Levels = Record<FireworkSound, number>
+const levelsOf = (f: Fireworks, vol: number): Levels => ({
+  launch: f.mix.launch.on ? vol * f.mix.launch.vol : 0, whistle: f.mix.whistle.on ? vol * f.mix.whistle.vol : 0,
+  boom: f.mix.boom.on ? vol * f.mix.boom.vol : 0, crackle: f.mix.crackle.on ? vol * f.mix.crackle.vol : 0,
+})
+
+function shellSounds(ctx: AudioContext, s: Shell, base: number, from: number, to: number, now: number, pAt: number, lv: Levels, b: Bank) {
   const pan = (s.bx * 2 - 1) * 0.75
   const L = Math.floor(base / WEATHER_LOOP)
   const ev = (kind: string, c: number, fn: (at: number, key: string) => void) => {
@@ -177,19 +184,21 @@ function shellSounds(ctx: AudioContext, s: Shell, base: number, from: number, to
   }
   const launch = base + s.t0, burst = launch + burstAt(s)
   if (s.rise > 0) {
-    ev('thump', launch, (at, k) => play(ctx, b.thump, at, k, vol * (0.28 + 0.2 * s.big), (s.x0 * 2 - 1) * 0.75, 0.9 + 0.2 * s.seed))
-    ev('rise', launch + 0.03, (at, k) => s.whistle
-      ? play(ctx, b.whistle, at, k, vol * 0.16, (s.x0 * 2 - 1) * 0.6, 0.92 + 0.16 * s.seed, s.rise - 0.03)
-      : play(ctx, b.whoosh, at, k, vol * 0.2, (s.x0 * 2 - 1) * 0.6, 0.9 + 0.2 * s.seed, s.rise - 0.03))
+    if (lv.launch > 0) ev('thump', launch, (at, k) => play(ctx, b.thump, at, k, lv.launch * (0.28 + 0.2 * s.big), (s.x0 * 2 - 1) * 0.75, 0.9 + 0.2 * s.seed))
+    if (lv.whistle > 0) ev('rise', launch + 0.03, (at, k) => s.whistle
+      ? play(ctx, b.whistle, at, k, lv.whistle * 0.16, (s.x0 * 2 - 1) * 0.6, 0.92 + 0.16 * s.seed, s.rise - 0.03)
+      : play(ctx, b.whoosh, at, k, lv.whistle * 0.2, (s.x0 * 2 - 1) * 0.6, 0.9 + 0.2 * s.seed, s.rise - 0.03))
   }
-  // the fuse fizzing up to the burst: the breath before the boom
-  ev('fuse', burst - s.hang, (at, k) => play(ctx, b.fuse, at, k, vol * 0.1, pan, 0.6 / Math.max(0.12, s.hang - 0.025), s.hang - 0.025))
-  // bigger shells boom louder and deeper
-  ev('boom', burst, (at, k) => play(ctx, b.boom[Math.floor(s.seed * 3) % 3], at, k, vol * (0.45 + 0.55 * s.big), pan, 1.15 - 0.38 * s.big + 0.06 * (s.seed - 0.5)))
-  if (s.crackle) {
+  if (lv.boom > 0) {
+    // the fuse fizzing up to the burst: the breath before the boom
+    ev('fuse', burst - s.hang, (at, k) => play(ctx, b.fuse, at, k, lv.boom * 0.1, pan, 0.6 / Math.max(0.12, s.hang - 0.025), s.hang - 0.025))
+    // bigger shells boom louder and deeper
+    ev('boom', burst, (at, k) => play(ctx, b.boom[Math.floor(s.seed * 3) % 3], at, k, lv.boom * (0.45 + 0.55 * s.big), pan, 1.15 - 0.38 * s.big + 0.06 * (s.seed - 0.5)))
+  }
+  if (s.crackle && lv.crackle > 0) {
     // over the stars' pops (see the shader: between 40% and 100% of their life)
     const life = KIND_LIFE[s.kind], len = 0.6 * life
-    ev('crackle', burst + 0.4 * life, (at, k) => play(ctx, b.crackle, at, k, vol * (0.32 + 0.2 * s.big), pan, 1.2 / len, len))
+    ev('crackle', burst + 0.4 * life, (at, k) => play(ctx, b.crackle, at, k, lv.crackle * (0.32 + 0.2 * s.big), pan, 1.2 / len, len))
   }
 }
 
@@ -218,7 +227,8 @@ export function fireworksSoundTick(f: Fireworks | null, clock: number) {
   if (!b) { ahead = clock; return }
   const vol = f.volume * f.volume * (0.5 + 0.5 * f.intensity)
   const shells = shellsOf(f)
-  const key = [f.rate, f.pattern, f.size, f.variety, f.height, f.zone, f.kinds.join(','), f.crackle, f.rockets, f.volume, f.intensity].join('|')
+  const lv = levelsOf(f, vol)
+  const key = [f.rate, f.pattern, f.size, f.variety, f.height, f.zone, f.kinds.join(','), f.crackle, f.rockets, f.volume, f.intensity, lv.launch, lv.whistle, lv.boom, lv.crackle].join('|')
   if (key !== lastKey) { lastKey = key; dropPending(ctx.currentTime); ahead = Math.min(ahead, clock) }
   // the clock jumped (a slide switched, the page slept): start from now, nothing from the past
   if (!(ahead > clock - 1) || ahead > clock + LOOKAHEAD + 1) ahead = clock
@@ -226,7 +236,7 @@ export function fireworksSoundTick(f: Fireworks | null, clock: number) {
   if (to <= from) return
   for (let L = Math.floor((from - 8) / WEATHER_LOOP); L * WEATHER_LOOP <= to; L++) {
     const base = L * WEATHER_LOOP
-    for (const s of shells) shellSounds(ctx, s, base, from, to, clock, pAt, vol, b)
+    for (const s of shells) shellSounds(ctx, s, base, from, to, clock, pAt, lv, b)
   }
   ahead = to
   // forget events long past
@@ -235,22 +245,28 @@ export function fireworksSoundTick(f: Fireworks | null, clock: number) {
 
 let tests = 0
 /**
- * Sound settings' Test: one shell's sounds right now at `volume` (thump, whistle, the fuse, the boom, a
- * crackle), whatever is on screen. Called from a click, so the tab may start sound.
+ * Sound settings' Test: one shell's sounds right now, as set (each sound's on / off and level, the volume),
+ * whatever is on screen; `only`: that one sound alone. Called from a click, so the tab may start sound.
  */
-export function testFireworksSound(volume: number) {
+export function testFireworksSound(f: Fireworks, only?: FireworkSound) {
   if (muted) return
   open()
   const ctx = ac
   if (!ctx) return
   if (ctx.state !== 'running') void ctx.resume().catch(() => {})
+  const lv = levelsOf(f, f.volume * f.volume)
   const go = (b: Bank) => {
-    const t = ctx.currentTime + 0.05, vol = volume * volume, n = ++tests
-    play(ctx, b.thump, t, `test${n}:thump`, vol * 0.4, 0, 1, undefined, false)
-    play(ctx, b.whistle, t + 0.03, `test${n}:rise`, vol * 0.16, 0, 1, 1.1, false)
-    play(ctx, b.fuse, t + 1.13, `test${n}:fuse`, vol * 0.1, 0, 0.6 / 0.24, 0.24, false)
-    play(ctx, b.boom[n % 3], t + 1.4, `test${n}:boom`, vol, 0, 0.95, undefined, false)
-    play(ctx, b.crackle, t + 2.0, `test${n}:crackle`, vol * 0.45, 0, 1.2 / 1.1, 1.1, false)
+    const n = ++tests
+    // one sound alone plays at once; the whole shell in its order
+    const t = ctx.currentTime + 0.05, at = (x: number) => (only ? t : t + x)
+    const on = (k: FireworkSound) => (!only || only === k) && lv[k] > 0
+    if (on('launch')) play(ctx, b.thump, at(0), `test${n}:thump`, lv.launch * 0.4, 0, 1, undefined, false)
+    if (on('whistle')) play(ctx, b.whistle, at(0.03), `test${n}:rise`, lv.whistle * 0.16, 0, 1, 1.1, false)
+    if (on('boom')) {
+      play(ctx, b.fuse, at(1.13), `test${n}:fuse`, lv.boom * 0.1, 0, 0.6 / 0.24, 0.24, false)
+      play(ctx, b.boom[n % 3], at(1.13) + 0.27, `test${n}:boom`, lv.boom, 0, 0.95, undefined, false)
+    }
+    if (on('crackle')) play(ctx, b.crackle, at(2.0), `test${n}:crackle`, lv.crackle * 0.45, 0, 1.2 / 1.1, 1.1, false)
   }
   if (bank) go(bank)
   else onBank.push(go)

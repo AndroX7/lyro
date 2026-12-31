@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { Aurora, AuroraShape, FireworkKind, FireworkZone, Fireworks, FlowerKind, LeafPalette, Mist, MistCover, Santa, SantaDir, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
+import type { Aurora, AuroraShape, FireworkKind, FireworkSound, FireworkSoundMix, FireworkZone, Fireworks, FlowerKind, LeafPalette, Mist, MistCover, Santa, SantaDir, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
 import { Swatch, Toggle } from './Inspector'
-import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_FIREWORKS, DEFAULT_SANTA, DEFAULT_MIST, DEFAULT_THUNDER, FIREWORK_HEIGHTS, FIREWORK_KINDS, FIREWORK_RATES, FLOWERS, RATE_STOPS, REACH_STOPS, THICKNESS_STOPS, THUNDER_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
+import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_FIREWORKS, DEFAULT_SANTA, DEFAULT_MIST, DEFAULT_THUNDER, FIREWORK_HEIGHTS, FIREWORK_KINDS, FIREWORK_RATES, FIREWORK_SOUNDS, defaultMix, FLOWERS, RATE_STOPS, REACH_STOPS, THICKNESS_STOPS, THUNDER_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
 import { drawWeatherPreview } from '../lib/weatherDraw'
 import { testFireworksSound } from '../lib/fireworksSound'
 import { setTab } from '../lib/inspectorTab'
@@ -492,8 +492,11 @@ export function SoundSection() {
     if (now) commit()
   }
   const v = Math.round(f.volume * 100)
+  const setMix = (k: FireworkSound, patch: Partial<FireworkSoundMix>, now = false) => setF({ mix: { ...f.mix, [k]: { ...f.mix[k], ...patch } } }, now)
+  const anyOn = FIREWORK_SOUNDS.some(x => f.mix[x.id].on && f.mix[x.id].vol > 0)
+  const count = FIREWORK_SOUNDS.filter(x => f.mix[x.id].on).length
   return (
-    <div className="sec">
+    <div className="sec snd">
       <div className="sec-h"><span className="eyebrow">Sound</span><span className={'pill ' + (on && f.sound ? 'manual' : 'auto')}>{on && f.sound ? `On · ${v}%` : 'Off'}</span></div>
       <div className="wx-head snd-head"><span>🎆</span>Fireworks</div>
       {!on ? <>
@@ -501,7 +504,7 @@ export function SoundSection() {
         <button className="btn" onClick={() => setTab('canvas', 'scene')}>Go to Weather</button>
       </> : <>
         <div className="field">
-          <div className="lbl fx"><span>Sound <span className="dim">launch, whistle, boom, crackle</span></span><Toggle label="Fireworks sound" on={f.sound} onClick={() => setF({ sound: !f.sound }, true)} /></div>
+          <div className="lbl fx"><span>Sound <span className="dim">{count} of 4 on</span></span><Toggle label="Fireworks sound" on={f.sound} onClick={() => setF({ sound: !f.sound }, true)} /></div>
         </div>
         <div className={'field' + (f.sound ? '' : ' snd-off')}>
           <div className="lbl fx"><span title="How loud the fireworks are, in the editor and in OBS">Volume</span><span className="mono dim">{v}%</span></div>
@@ -516,7 +519,29 @@ export function SoundSection() {
             ))}
           </div>
         </div>
-        <button className="btn" disabled={!f.sound || f.volume <= 0} onClick={() => testFireworksSound(f.volume)} title="Play one shell's sounds now, at this volume">▶ Test sound</button>
+        <div className={'snd-mix' + (f.sound ? '' : ' snd-off')}>
+          <div className="lbl fx"><span>Sounds <span className="dim">each on its own</span></span>
+            {FIREWORK_SOUNDS.some(x => !f.mix[x.id].on || f.mix[x.id].vol !== 1) && <button className="linkbtn" disabled={!f.sound} onClick={() => setF({ mix: defaultMix() }, true)}>Reset</button>}</div>
+          {FIREWORK_SOUNDS.map(x => {
+            const m = f.mix[x.id], live = f.sound && m.on
+            return (
+              <div key={x.id} className={'snd-row' + (m.on ? '' : ' off')}>
+                <div className="snd-row-h">
+                  <span className="snd-name" title={x.hint}>{x.name}</span>
+                  <span className="mono dim">{m.on ? `${Math.round(m.vol * 100)}%` : 'off'}</span>
+                  <button className="snd-play" disabled={!live || m.vol <= 0 || f.volume <= 0} onClick={() => testFireworksSound(f, x.id)} title={`Play the ${x.name.toLowerCase()} now`} aria-label={`Test ${x.name}`}>▶</button>
+                  <Toggle label={`${x.name} sound`} on={m.on} onClick={() => f.sound && setMix(x.id, { on: !m.on }, true)} />
+                </div>
+                <p className="help sub snd-hint">{x.hint}</p>
+                <div className="range-row"><input type="range" min={0} max={150} value={Math.round(m.vol * 100)} aria-label={`${x.name} level`} disabled={!live}
+                  title="Its level on top of the volume (100% = as designed)"
+                  onChange={e => setMix(x.id, { vol: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} /></div>
+              </div>
+            )
+          })}
+        </div>
+        <button className="btn" disabled={!f.sound || f.volume <= 0 || !anyOn} onClick={() => testFireworksSound(f)} title="Play one whole shell now: the sounds that are on, at their levels">▶ Test all</button>
+        {f.sound && !anyOn && <p className="help sub">Every sound is off: the fireworks are silent.</p>}
         <p className="help sub">Plays in the editor and in OBS, in time with each burst. A browser tab starts sound after your first click. GIF / MP4 exports are silent.</p>
       </>}
     </div>
@@ -618,10 +643,10 @@ function FireworksControls({ f, set, commit }: { f: Fireworks; set: (p: Partial<
       <div className="lbl fx"><span>Over text too</span><Toggle label="Fireworks over text" on={f.front} onClick={() => set({ front: !f.front }, true)} /></div>
     </div>
     <div className="field">
-      <div className="lbl fx"><span>Sound <span className="dim">{f.sound ? `on · ${Math.round(f.volume * 100)}%` : 'off'}</span></span>
+      <div className="lbl fx"><span>Sound <span className="dim">{f.sound ? `on · ${Math.round(f.volume * 100)}% · ${FIREWORK_SOUNDS.filter(x => f.mix[x.id].on).map(x => x.name.toLowerCase()).join(', ') || 'all sounds off'}` : 'off'}</span></span>
         <button className="linkbtn" onClick={() => setTab('canvas', 'sound')}>Sound settings →</button></div>
     </div>
-    <button className="linkbtn" onClick={() => set({ ...DEFAULT_FIREWORKS, kinds: [...DEFAULT_FIREWORKS.kinds], on: true }, true)}>Reset fireworks</button>
+    <button className="linkbtn" onClick={() => set({ ...DEFAULT_FIREWORKS, kinds: [...DEFAULT_FIREWORKS.kinds], mix: defaultMix(), on: true }, true)}>Reset fireworks</button>
   </>
 }
 

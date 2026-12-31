@@ -934,7 +934,13 @@ export interface Fireworks {
   sound: boolean
   /** 0..1 */
   volume: number
+  /** each sound on its own: on or off, and its level (0..1.5, 1 = as designed) on top of the volume */
+  mix: Record<FireworkSound, FireworkSoundMix>
 }
+
+/** the fireworks' sounds: the mortar's thump, the whistle (or whoosh) on the way up, the fuse and the boom, the crackle */
+export type FireworkSound = 'launch' | 'whistle' | 'boom' | 'crackle'
+export interface FireworkSoundMix { on: boolean; vol: number }
 
 /** which way Santa flies: left to right, right to left, or turning round every pass */
 export type SantaDir = 'ltr' | 'rtl' | 'alt'

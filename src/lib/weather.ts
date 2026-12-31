@@ -1,4 +1,4 @@
-import type { Aurora, AuroraShape, Doc, FireworkKind, FireworkPattern, FireworkZone, Fireworks, Santa, SantaDir, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
+import type { Aurora, AuroraShape, Doc, FireworkKind, FireworkPattern, FireworkSound, FireworkZone, Fireworks, Santa, SantaDir, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
 
 /**
  * Weather effects: one season at a time (winter, fall, spring, summer) plus mist, over the overlay.
@@ -44,10 +44,18 @@ export const FIREWORK_KINDS: { id: FireworkKind; name: string; hint: string }[] 
   { id: 'heart', name: 'Heart', hint: 'Stars in the shape of a heart' },
 ]
 
+export const FIREWORK_SOUNDS: { id: FireworkSound; name: string; hint: string }[] = [
+  { id: 'launch', name: 'Launch', hint: 'The mortar\'s thump as a rocket goes up' },
+  { id: 'whistle', name: 'Whistle', hint: 'The whistle (or whoosh) as it rises' },
+  { id: 'boom', name: 'Boom', hint: 'The fuse fizzing, then the boom of the burst' },
+  { id: 'crackle', name: 'Crackle', hint: 'Crackling stars popping as they burn out' },
+]
+export const defaultMix = (): Fireworks['mix'] => ({ launch: { on: true, vol: 1 }, whistle: { on: true, vol: 1 }, boom: { on: true, vol: 1 }, crackle: { on: true, vol: 1 } })
+
 export const DEFAULT_FIREWORKS: Fireworks = {
   on: false, c1: '#ff2d6f', c2: '#ffd23f', c3: '#3dd6ff', rate: 12, pattern: 'steady', size: 1, variety: 0.7, height: 0.62, zone: 'across',
   kinds: ['peony', 'chrysanthemum', 'ring', 'willow', 'palm'], crackle: true, rockets: true, light: 0.75, smoke: 0.45, intensity: 1, front: false,
-  sound: true, volume: 0.7,
+  sound: true, volume: 0.7, mix: defaultMix(),
 }
 
 /** quick picks for how often they go up (shells per loop) */
@@ -84,7 +92,7 @@ export function defaultWeather(season: Season | null = 'winter'): Weather {
     mist: { ...DEFAULT_MIST },
     aurora: { ...DEFAULT_AURORA },
     thunder: { ...DEFAULT_THUNDER },
-    fireworks: { ...DEFAULT_FIREWORKS, kinds: [...DEFAULT_FIREWORKS.kinds] },
+    fireworks: { ...DEFAULT_FIREWORKS, kinds: [...DEFAULT_FIREWORKS.kinds], mix: defaultMix() },
     santa: { ...DEFAULT_SANTA },
     ...(season ? SEASON_DEFAULTS[season] : {}),
   }
@@ -167,6 +175,10 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
       crackle: bool(fw.crackle, df.crackle), rockets: bool(fw.rockets, df.rockets),
       light: num(fw.light, df.light, 0, 1), smoke: num(fw.smoke, df.smoke, 0, 1), intensity: num(fw.intensity, df.intensity, 0.1, 1),
       front: bool(fw.front, false), sound: bool(fw.sound, df.sound), volume: num(fw.volume, df.volume, 0, 1),
+      mix: Object.fromEntries(FIREWORK_SOUNDS.map(({ id }) => {
+        const m = (fw.mix && typeof fw.mix === 'object' ? (fw.mix as Record<string, unknown>)[id] : null) as Record<string, unknown> | null
+        return [id, { on: bool(m?.on, true), vol: num(m?.vol, 1, 0, 1.5) }]
+      })) as Fireworks['mix'],
     },
     santa: {
       on: bool(sa.on, false), every: num(sa.every, ds.every, 3, 120), duration: num(sa.duration, ds.duration, 1.5, 30),
