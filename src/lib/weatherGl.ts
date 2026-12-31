@@ -2,6 +2,8 @@ import type { Weather } from '../types'
 import { WEATHER_LOOP, gustsAt, stormAt, windAt } from './weather'
 import { weatherAtlas } from './weatherAtlas'
 import { BOLT_STRIDE, MAX_FLASHES, MAX_STRIKES, boltGeometry, stormGlow, thunderAt } from './thunder'
+import { FW_PER, FW_SLOTS, fireworkBook, fireworksBuffers, fireworksFrame } from './fireworks'
+import { BURST_FS, BURST_VS, SPARK_FS, SPARK_VS, lightFs } from './fireworksGl'
 
 /**
  * The weather effects, drawn with WebGL.
@@ -557,6 +559,7 @@ export interface PassContent {
   mist: boolean
   aurora: boolean
   thunder: boolean
+  fireworks: boolean
   sky: boolean
   haze: boolean
   /** an export: everything must be drawn now (nothing waits for idle time) */
@@ -591,10 +594,17 @@ export class WeatherEngine {
   private quad!: WebGLBuffer
   private atlasTex!: WebGLTexture
   private fbo: { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number } | null = null
+  /** fireworks: built at first use (a failure there leaves the rest of the weather working) */
+  private fw: { spark: Prog; burst: Prog; light: Prog; sparkBuf: WebGLBuffer; burstBuf: WebGLBuffer; book: WebGLTexture; fbo: { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number } | null } | null = null
+  private fwFailed = false
+  /** lights and puffs of smoke the light pass takes (fewer where the GPU has few fragment uniforms) */
+  private fwLights = 12
+  private fwSmoke = 10
+  private fwb = fireworksBuffers(12, 10)
 
   constructor() {
     this.canvas = document.createElement('canvas')
-    this.canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.gl = null; this.fbo = null; this.bolts = null })
+    this.canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.gl = null; this.fbo = null; this.bolts = null; this.fw = null })
     this.canvas.addEventListener('webglcontextrestored', () => { this.failed = false })
   }
 
@@ -641,8 +651,44 @@ export class WeatherEngine {
     gl.generateMipmap(gl.TEXTURE_2D)
     this.minmax = gl.getExtension('EXT_blend_minmax')
     this.bolts = null
+    this.fw = null
     this.gl = gl
     return gl
+  }
+
+  /** the fireworks' programs, buffers and flipbook, made once (null if this GPU cannot draw them) */
+  private fireworks(gl: WebGLRenderingContext) {
+    if (this.fw || this.fwFailed) return this.fw
+    try {
+      // the light pass loops over its lights and smoke: as many as the fragment uniforms allow
+      const fu = gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) as number
+      if (fu < 48) { this.fwLights = 6; this.fwSmoke = 5 }
+      const spark = program(gl, SPARK_VS, SPARK_FS)
+      const burst = program(gl, BURST_VS, BURST_FS)
+      const light = program(gl, QUAD_VS, lightFs(this.fwLights, this.fwSmoke))
+      // per slot, per spark: 6 vertices (two triangles) with the slot, the spark and the corner
+      const v = new Float32Array(FW_SLOTS * FW_PER * 6 * 4)
+      const q = [[-1, -1], [1, -1], [-1, 1], [-1, 1], [1, -1], [1, 1]]
+      let o = 0
+      for (let sl = 0; sl < FW_SLOTS; sl++) for (let i = 0; i < FW_PER; i++) for (const [x, y] of q) { v[o++] = sl; v[o++] = i; v[o++] = x; v[o++] = y }
+      const bv = new Float32Array(FW_SLOTS * 6 * 3)
+      o = 0
+      for (let sl = 0; sl < FW_SLOTS; sl++) for (const [x, y] of q) { bv[o++] = sl; bv[o++] = x; bv[o++] = y }
+      const book = gl.createTexture()!
+      gl.bindTexture(gl.TEXTURE_2D, book)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fireworkBook())
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      gl.generateMipmap(gl.TEXTURE_2D)
+      this.fw = { spark, burst, light, sparkBuf: buffer(gl, v), burstBuf: buffer(gl, bv), book, fbo: null }
+    } catch (e) {
+      console.warn('[lyro] fireworks shaders', e)
+      this.fwFailed = true
+    }
+    return this.fw
   }
 
   private target(gl: WebGLRenderingContext, w: number, h: number) {
@@ -668,9 +714,13 @@ export class WeatherEngine {
    */
   render(w: Weather, W: number, H: number, clock: number, pass: PassContent): HTMLCanvasElement | null {
     const atmos = pass.mist || pass.sky || pass.haze
-    if (!pass.particles && !atmos && !pass.aurora && !pass.thunder) return null
+    if (!pass.particles && !atmos && !pass.aurora && !pass.thunder && !pass.fireworks) return null
+    // the fireworks in the air now (worked out once for the frame)
+    const fwNow = pass.fireworks ? fireworksFrame(w.fireworks, clock, cwOf(W), chOf(W, H), w.wind, this.fwb, this.fwLights, this.fwSmoke) : null
+    const fwAny = !!fwNow?.any
     // lightning alone, between strikes and with no glow of its own: nothing to draw (no full-screen copy for the caller)
-    if (!pass.particles && !atmos && !pass.aurora && w.thunder.flash <= 0 && !thunderAt(w.thunder, clock, cwOf(W), chOf(W, H), this.st, this.sp, this.fl)) return null
+    const thunderIdle = !pass.thunder || (w.thunder.flash <= 0 && !thunderAt(w.thunder, clock, cwOf(W), chOf(W, H), this.st, this.sp, this.fl))
+    if (!pass.particles && !atmos && !pass.aurora && thunderIdle && !fwAny) return null
     const gl = this.init()
     if (!gl) return null
     // very large overlays are drawn at most 2560 wide and stretched (the effects are soft)
@@ -858,9 +908,96 @@ export class WeatherEngine {
       for (const n of ['a_a', 'a_b', 'a_c', 'a_d']) { const loc = P.a[n]; if (loc != null && loc >= 0) gl.disableVertexAttribArray(loc) }
     }
 
-    // back: sky / mist, the aurora, lightning, then far particles; front: near particles, the aurora, mist / haze, lightning
-    if (pass.atmosFirst) { if (atmos) drawAtmos(); drawAurora(); drawThunder(); drawParticles() }
-    else { drawParticles(); drawAurora(); if (atmos) drawAtmos(); drawThunder() }
+    const drawFireworks = () => {
+      if (!fwNow || !fwAny) return
+      const F = this.fireworks(gl)
+      if (!F) return
+      const f = w.fireworks, b = this.fwb
+      const slots = (P: Prog) => {
+        gl.uniform4fv(P.u['u_p[0]'], b.p)
+        gl.uniform4fv(P.u['u_q[0]'], b.q)
+        gl.uniform4fv(P.u['u_c1[0]'], b.c1)
+        gl.uniform4fv(P.u['u_c2[0]'], b.c2)
+      }
+      // light adds up
+      gl.blendFunc(gl.ONE, gl.ONE)
+      // 1. the light on the sky and the smoke: a quarter of the resolution, stretched up (it is soft)
+      if ((f.light > 0 || f.smoke > 0) && (fwNow.lights > 0 || fwNow.smoke > 0)) {
+        const fw = Math.max(1, Math.round(cw / 4)), fh = Math.max(1, Math.round(ch / 4))
+        if (!F.fbo || F.fbo.w !== fw || F.fbo.h !== fh) {
+          if (F.fbo) { gl.deleteFramebuffer(F.fbo.fb); gl.deleteTexture(F.fbo.tex) }
+          const tex = gl.createTexture()!
+          gl.bindTexture(gl.TEXTURE_2D, tex)
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+          const fb = gl.createFramebuffer()!
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+          F.fbo = { fb, tex, w: fw, h: fh }
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, F.fbo.fb)
+        gl.viewport(0, 0, fw, fh)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+        gl.disable(gl.BLEND)
+        const L = F.light
+        gl.useProgram(L.p)
+        quadAttrib(gl, this.quad, L.a.a_pos)
+        gl.uniform2f(L.u.u_res, cw, ch)
+        gl.uniform1f(L.u.u_t, t)
+        gl.uniform1f(L.u.u_amount, f.intensity)
+        gl.uniform1f(L.u.u_smokeOn, f.smoke > 0 && fwNow.smoke > 0 ? 1 : 0)
+        gl.uniform4fv(L.u['u_li[0]'], b.lights.subarray(0, this.fwLights * 8))
+        gl.uniform4fv(L.u['u_sm[0]'], b.smoke.subarray(0, this.fwSmoke * 4))
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        gl.viewport(0, 0, cw, ch)
+        gl.enable(gl.BLEND)
+        const B = this.blit
+        gl.useProgram(B.p)
+        quadAttrib(gl, this.quad, B.a.a_pos)
+        gl.activeTexture(gl.TEXTURE0)
+        gl.bindTexture(gl.TEXTURE_2D, F.fbo.tex)
+        gl.uniform1i(B.u.u_tex, 0)
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+      }
+      if (fwNow.slots > 0) {
+        // 2. the flashes and shockwaves
+        const U = F.burst
+        gl.useProgram(U.p)
+        gl.bindBuffer(gl.ARRAY_BUFFER, F.burstBuf)
+        gl.enableVertexAttribArray(U.a.a_v)
+        gl.vertexAttribPointer(U.a.a_v, 3, gl.FLOAT, false, 0, 0)
+        gl.uniform2f(U.u.u_res, cw, ch)
+        gl.uniform1f(U.u.u_amount, f.intensity)
+        slots(U)
+        gl.drawArrays(gl.TRIANGLES, 0, fwNow.slots * 6)
+        gl.disableVertexAttribArray(U.a.a_v)
+        // 3. the sparks (only the slots in use: they are filled from the first)
+        const S = F.spark
+        gl.useProgram(S.p)
+        gl.bindBuffer(gl.ARRAY_BUFFER, F.sparkBuf)
+        gl.enableVertexAttribArray(S.a.a_v)
+        gl.vertexAttribPointer(S.a.a_v, 4, gl.FLOAT, false, 0, 0)
+        gl.activeTexture(gl.TEXTURE0)
+        gl.bindTexture(gl.TEXTURE_2D, F.book)
+        gl.uniform1i(S.u.u_book, 0)
+        gl.uniform2f(S.u.u_res, cw, ch)
+        gl.uniform1f(S.u.u_unit, ch / 1080)
+        gl.uniform1f(S.u.u_crackle, f.crackle ? 1 : 0)
+        gl.uniform1f(S.u.u_amount, f.intensity)
+        slots(S)
+        gl.drawArrays(gl.TRIANGLES, 0, fwNow.slots * FW_PER * 6)
+        gl.disableVertexAttribArray(S.a.a_v)
+      }
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    }
+
+    // back: sky / mist, the aurora, lightning, fireworks, then far particles; front: near particles, the aurora, mist / haze, lightning, fireworks
+    if (pass.atmosFirst) { if (atmos) drawAtmos(); drawAurora(); drawThunder(); drawFireworks(); drawParticles() }
+    else { drawParticles(); drawAurora(); if (atmos) drawAtmos(); drawThunder(); drawFireworks() }
     return this.canvas
   }
 }
@@ -881,8 +1018,9 @@ export function passesOf(w: Weather): { back: PassContent; front: PassContent } 
   const haze = w.season === 'winter' && w.storms
   const aurora = w.aurora.on
   const thunder = w.thunder.on
-  const back: PassContent = { particles: null, atmosFirst: true, mist: mist && !w.mist.front, aurora: aurora && !w.aurora.front, thunder: thunder && !w.thunder.front, sky, haze: false }
-  const front: PassContent = { particles: null, atmosFirst: false, mist: mist && w.mist.front, aurora: aurora && w.aurora.front, thunder: thunder && w.thunder.front, sky: false, haze }
+  const fw = w.fireworks.on
+  const back: PassContent = { particles: null, atmosFirst: true, mist: mist && !w.mist.front, aurora: aurora && !w.aurora.front, thunder: thunder && !w.thunder.front, fireworks: fw && !w.fireworks.front, sky, haze: false }
+  const front: PassContent = { particles: null, atmosFirst: false, mist: mist && w.mist.front, aurora: aurora && w.aurora.front, thunder: thunder && w.thunder.front, fireworks: fw && w.fireworks.front, sky: false, haze }
   if (p) {
     if (w.layer === 'behind') { back.particles = [0, 1.01]; front.haze = false; back.haze = haze }
     else if (w.layer === 'front') front.particles = [0, 1.01]

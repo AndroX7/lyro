@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { Aurora, AuroraShape, FlowerKind, LeafPalette, Mist, MistCover, Santa, SantaDir, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
+import type { Aurora, AuroraShape, FireworkKind, FireworkZone, Fireworks, FlowerKind, LeafPalette, Mist, MistCover, Santa, SantaDir, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
 import { Swatch, Toggle } from './Inspector'
-import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_SANTA, DEFAULT_MIST, DEFAULT_THUNDER, FLOWERS, RATE_STOPS, REACH_STOPS, THICKNESS_STOPS, THUNDER_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
+import { AURORA_STOPS, DEFAULT_AURORA, DEFAULT_FIREWORKS, DEFAULT_SANTA, DEFAULT_MIST, DEFAULT_THUNDER, FIREWORK_HEIGHTS, FIREWORK_KINDS, FIREWORK_RATES, FLOWERS, RATE_STOPS, REACH_STOPS, THICKNESS_STOPS, THUNDER_STOPS, SEASONS, defaultWeather, weatherOn, withSeason } from '../lib/weather'
 import { drawWeatherPreview } from '../lib/weatherDraw'
 
 /**
@@ -10,8 +10,8 @@ import { drawWeatherPreview } from '../lib/weatherDraw'
  * WebGL renderer) and / or mist, then fine-tune. Only the hovered and active previews animate.
  */
 
-const BACKDROPS: Record<Season | 'mist' | 'aurora' | 'thunder', [string, string]> = {
-  aurora: ['#070818', '#1a1238'], thunder: ['#04050d', '#141833'],
+const BACKDROPS: Record<Season | 'mist' | 'aurora' | 'thunder' | 'fireworks', [string, string]> = {
+  aurora: ['#070818', '#1a1238'], thunder: ['#04050d', '#141833'], fireworks: ['#04030c', '#170d2c'],
   winter: ['#0e1a33', '#2c4a78'], fall: ['#2a1408', '#6b3518'], spring: ['#2e1d3a', '#7a4a6e'], summer: ['#1d5fa8', '#8fd0ff'], mist: ['#090b18', '#1b1440'],
 }
 
@@ -44,6 +44,7 @@ export function WeatherSection() {
   const setAurora = (patch: Partial<Aurora>, now = false) => set({ aurora: { ...w.aurora, ...patch } }, now)
   const setThunder = (patch: Partial<Thunder>, now = false) => set({ thunder: { ...w.thunder, ...patch } }, now)
   const setSanta = (patch: Partial<Santa>, now = false) => set({ santa: { ...w.santa, ...patch } }, now)
+  const setFireworks = (patch: Partial<Fireworks>, now = false) => set({ fireworks: { ...w.fireworks, ...patch } }, now)
   // switched fully off (nothing left on) the project carries no weather at all
   const pickSeason = (s: Season) => {
     const next = w.season === s ? { ...w, season: null } : withSeason(w, s)
@@ -61,6 +62,10 @@ export function WeatherSection() {
     const next = { ...w, thunder: { ...w.thunder, on: !w.thunder.on } }
     put(weatherOn(next) ? next : null, true)
   }
+  const toggleFireworks = () => {
+    const next = { ...w, fireworks: { ...w.fireworks, on: !w.fireworks.on } }
+    put(weatherOn(next) ? next : null, true)
+  }
   const active = w.season ? SEASONS.find(s => s.id === w.season)!.name : null
   const range = (label: string, key: 'amount' | 'size' | 'speed' | 'opacity', min: number, max: number, fmt: (v: number) => string) => (
     <div className="field">
@@ -73,7 +78,7 @@ export function WeatherSection() {
   return (
     <div className="sec wx">
       <div className="sec-h"><span className="eyebrow">Weather</span>
-        <span className={'pill ' + (weatherOn(w) ? 'manual' : 'auto')}>{[active, w.mist.on ? 'Mist' : null, w.aurora.on ? 'Aurora' : null, w.thunder.on ? 'Thunder' : null].filter(Boolean).join(' + ') || 'Off'}</span>
+        <span className={'pill ' + (weatherOn(w) ? 'manual' : 'auto')}>{[active, w.mist.on ? 'Mist' : null, w.aurora.on ? 'Aurora' : null, w.thunder.on ? 'Thunder' : null, w.fireworks.on ? 'Fireworks' : null].filter(Boolean).join(' + ') || 'Off'}</span>
       </div>
       <div className="wx-grid">
         {SEASONS.map(s => (
@@ -82,8 +87,9 @@ export function WeatherSection() {
         <PreviewCard id="mist" name="Mist" icon="🌫" note="Fog drifting along the edges; add it to any season" on={w.mist.on} w={w} onClick={toggleMist} wide extra />
         <PreviewCard id="aurora" name="Aurora wave" icon="🌌" note="Glossy ribbons of light flowing along the bottom; add it to any season" on={w.aurora.on} w={w} onClick={toggleAurora} wide extra />
         <PreviewCard id="thunder" name="Thunderstorm" icon="⚡" note="Lightning striking down from the top edge; add it to any season" on={w.thunder.on} w={w} onClick={toggleThunder} wide extra />
+        <PreviewCard id="fireworks" name="Fireworks" icon="🎆" note="Rockets rising and bursting into colour, with shockwaves, light and sound; add it to any season" on={w.fireworks.on} w={w} onClick={toggleFireworks} wide extra />
       </div>
-      {!weatherOn(w) && <p className="help sub">Pick a season for falling snow, leaves, blossoms or summer light; add mist, an aurora wave or a thunderstorm on top. They loop in the editor, in GIF / MP4 exports and in OBS.</p>}
+      {!weatherOn(w) && <p className="help sub">Pick a season for falling snow, leaves, blossoms or summer light; add mist, an aurora wave, a thunderstorm or fireworks on top. They loop in the editor, in GIF / MP4 exports and in OBS.</p>}
 
       {active && <>
         <div className="wx-head"><span>{SEASONS.find(s => s.id === w.season)!.icon}</span>{active}</div>
@@ -197,6 +203,7 @@ export function WeatherSection() {
 
       {w.aurora.on && <AuroraControls a={w.aurora} set={setAurora} commit={commit} />}
       {w.thunder.on && <ThunderControls t={w.thunder} set={setThunder} commit={commit} />}
+      {w.fireworks.on && <FireworksControls f={w.fireworks} set={setFireworks} commit={commit} />}
     </div>
   )
 }
@@ -467,9 +474,114 @@ function ThunderControls({ t, set, commit }: { t: Thunder; set: (p: Partial<Thun
   </>
 }
 
+const FIREWORK_PRESETS: { name: string; c: [string, string, string] }[] = [
+  { name: 'Festive', c: ['#ff2d6f', '#ffd23f', '#3dd6ff'] },
+  { name: 'Neon', c: ['#ff3df5', '#3dff8b', '#3d7bff'] },
+  { name: 'Gold', c: ['#ffb02e', '#ffe7a3', '#ff6a2e'] },
+  { name: 'Candy', c: ['#ff7ad9', '#9b7bff', '#7af5ff'] },
+  { name: 'Ember', c: ['#ff3d3d', '#ff9a3d', '#ffd93d'] },
+]
+const FW_ZONES: { id: FireworkZone; label: string; hint: string }[] = [
+  { id: 'across', label: 'Across', hint: 'Anywhere across the screen' },
+  { id: 'sides', label: 'Sides', hint: 'Left and right, the middle stays clear for your text' },
+  { id: 'center', label: 'Centre', hint: 'In the middle' },
+]
+
+/** the fireworks: colours, how often and in what rhythm, how big (and how varied), how high, the shapes, light, smoke and sound */
+function FireworksControls({ f, set, commit }: { f: Fireworks; set: (p: Partial<Fireworks>, now?: boolean) => void; commit: () => void }) {
+  const pct = (v: number) => `${Math.round(v * 100)}%`
+  const slider = (label: string, key: 'light' | 'smoke' | 'intensity' | 'variety' | 'volume', min: number, hint: string) => (
+    <div className="field">
+      <div className="lbl fx"><span title={hint}>{label}</span><span className="mono dim">{pct(f[key])}</span></div>
+      <div className="range-row"><input type="range" min={min * 100} max={100} value={Math.round(f[key] * 100)} aria-label={label} title={hint}
+        onChange={e => set({ [key]: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} /></div>
+    </div>
+  )
+  const h = Math.round(f.height * 100)
+  return <>
+    <div className="wx-head"><span>🎆</span>Fireworks</div>
+    <div className="wx-presets">
+      {FIREWORK_PRESETS.map(p => {
+        const on = p.c[0] === f.c1 && p.c[1] === f.c2 && p.c[2] === f.c3
+        return (
+          <button key={p.name} className={'wx-preset' + (on ? ' on' : '')} onClick={() => set({ c1: p.c[0], c2: p.c[1], c3: p.c[2] }, true)} title={p.name}>
+            <i style={{ background: `linear-gradient(90deg, ${p.c[0]}, ${p.c[1]}, ${p.c[2]})` }} />{p.name}
+          </button>
+        )
+      })}
+    </div>
+    <div className="field">
+      <div className="lbl">Colours <span className="dim">each shell mixes two</span></div>
+      <div className="wx-gradient" style={{ background: `linear-gradient(90deg, ${f.c1}, ${f.c2}, ${f.c3})` }} />
+      <div className="wx-swatches">
+        <Swatch label="First colour" value={f.c1} onChange={c1 => set({ c1 })} />
+        <Swatch label="Second colour" value={f.c2} onChange={c2 => set({ c2 })} />
+        <Swatch label="Third colour" value={f.c3} onChange={c3 => set({ c3 })} />
+      </div>
+    </div>
+    <div className="field">
+      <div className="lbl fx"><span title="How many shells go up in every 16 seconds">Frequency</span><span className="mono dim">{f.rate} / 16 s</span></div>
+      <div className="seg">{FIREWORK_RATES.map(r => <button key={r.name} className={f.rate === r.rate ? 'on' : ''} onClick={() => set({ rate: r.rate }, true)}>{r.name}</button>)}</div>
+      <div className="range-row" style={{ marginTop: 8 }}><input type="range" min={1} max={36} step={1} value={f.rate} aria-label="Shells per loop"
+        onChange={e => set({ rate: Number(e.target.value) })} onPointerUp={commit} onKeyUp={commit} /></div>
+    </div>
+    <div className="field">
+      <div className="lbl">Rhythm</div>
+      <div className="seg">
+        <button className={f.pattern === 'steady' ? 'on' : ''} title="Spread evenly through the loop" onClick={() => set({ pattern: 'steady' }, true)}>Steady</button>
+        <button className={f.pattern === 'volleys' ? 'on' : ''} title="Several shells close together, then a breath" onClick={() => set({ pattern: 'volleys' }, true)}>Volleys</button>
+      </div>
+    </div>
+    <div className="field">
+      <div className="lbl fx"><span title="How big the bursts are">Size</span><span className="mono dim">{f.size.toFixed(1)}×</span></div>
+      <div className="range-row"><input type="range" min={40} max={250} value={Math.round(f.size * 100)} aria-label="Firework size"
+        onChange={e => set({ size: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} /></div>
+    </div>
+    {slider('Size variety', 'variety', 0, 'All the same size, or small quick ones mixed with big slow ones')}
+    <div className="field">
+      <div className="lbl fx"><span title="How high they burst">Height</span><span className="mono dim">{h}%</span></div>
+      <div className="seg">{FIREWORK_HEIGHTS.map(x => <button key={x.name} className={Math.abs(f.height - x.height) < 0.04 ? 'on' : ''} onClick={() => set({ height: x.height }, true)}>{x.name}</button>)}</div>
+      <div className="range-row" style={{ marginTop: 8 }}><input type="range" min={25} max={90} value={h} aria-label="Firework height"
+        onChange={e => set({ height: Number(e.target.value) / 100 })} onPointerUp={commit} onKeyUp={commit} /></div>
+    </div>
+    <div className="field">
+      <div className="lbl">Where</div>
+      <div className="seg">{FW_ZONES.map(z => <button key={z.id} className={f.zone === z.id ? 'on' : ''} title={z.hint} onClick={() => set({ zone: z.id }, true)}>{z.label}</button>)}</div>
+    </div>
+    <div className="field">
+      <div className="lbl">Shapes</div>
+      <div className="wx-chips">
+        {FIREWORK_KINDS.map(k => {
+          const on = f.kinds.includes(k.id)
+          const next: FireworkKind[] = on ? f.kinds.filter(x => x !== k.id) : [...f.kinds, k.id]
+          return <button key={k.id} className={'chip-btn' + (on ? ' on' : '')} aria-pressed={on} title={k.hint} onClick={() => next.length && set({ kinds: next }, true)}>{k.name}</button>
+        })}
+      </div>
+    </div>
+    <div className="wx-toggles">
+      <div className="lbl fx"><span>Rockets rising <span className="dim">with a trail</span></span><Toggle label="Rockets rising" on={f.rockets} onClick={() => set({ rockets: !f.rockets }, true)} /></div>
+      <div className="lbl fx"><span>Crackling stars <span className="dim">pop as they burn out</span></span><Toggle label="Crackling stars" on={f.crackle} onClick={() => set({ crackle: !f.crackle }, true)} /></div>
+    </div>
+    {slider('Sky light', 'light', 0, 'How much each burst lights up the sky, the ground and the smoke')}
+    {slider('Smoke', 'smoke', 0, 'The smoke each burst leaves behind, lit by the next ones')}
+    {slider('Intensity', 'intensity', 0.1, 'How bright the whole show is')}
+    <div className="field">
+      <div className="lbl fx"><span>Over text too</span><Toggle label="Fireworks over text" on={f.front} onClick={() => set({ front: !f.front }, true)} /></div>
+    </div>
+    <div className="field">
+      <div className="lbl fx"><span>Sound <span className="dim">launch, whistle, boom, crackle</span></span><Toggle label="Fireworks sound" on={f.sound} onClick={() => set({ sound: !f.sound }, true)} /></div>
+    </div>
+    {f.sound && <>
+      {slider('Volume', 'volume', 0, 'How loud the fireworks are (in the editor and in OBS)')}
+      <p className="help sub">Plays in the editor and in OBS, in time with each burst. A browser tab starts sound after your first click. Exports are silent.</p>
+    </>}
+    <button className="linkbtn" onClick={() => set({ ...DEFAULT_FIREWORKS, kinds: [...DEFAULT_FIREWORKS.kinds], on: true }, true)}>Reset fireworks</button>
+  </>
+}
+
 /** a season (or mist) card with its own live preview; it animates while hovered or switched on */
 function PreviewCard({ id, name, icon, note, on, w, onClick, wide, extra }: {
-  id: Season | 'mist' | 'aurora' | 'thunder'; name: string; icon: string; note: string; on: boolean; w: Weather; onClick: () => void; wide?: boolean; extra?: boolean
+  id: Season | 'mist' | 'aurora' | 'thunder' | 'fireworks'; name: string; icon: string; note: string; on: boolean; w: Weather; onClick: () => void; wide?: boolean; extra?: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [hover, setHover] = useState(false)
@@ -483,14 +595,19 @@ function PreviewCard({ id, name, icon, note, on, w, onClick, wide, extra }: {
     return () => io.disconnect()
   }, [])
   const live = (hover || on) && seen
+  // the settings this card shows: dragging one effect's slider redraws only its own card (each redraw is a GPU frame)
+  const dep = id === 'fireworks' ? w.fireworks : id === 'aurora' ? w.aurora : id === 'thunder' ? w.thunder : id === 'mist' ? w.mist
+    : on ? JSON.stringify({ ...w, mist: 0, aurora: 0, thunder: 0, fireworks: 0 }) : null
   // what this card shows: its season (with the current settings when it is the active one), or mist alone
-  const look = useMemo<Weather>(() => (id === 'thunder'
+  const look = useMemo<Weather>(() => (id === 'fireworks'
+    ? { ...defaultWeather(null), fireworks: { ...w.fireworks, on: true, sound: false, rate: Math.max(24, w.fireworks.rate), size: Math.max(2.3, w.fireworks.size * 2), variety: Math.min(0.5, w.fireworks.variety), height: Math.max(0.78, w.fireworks.height), intensity: Math.max(0.9, w.fireworks.intensity) } }
+    : id === 'thunder'
     ? { ...defaultWeather(null), thunder: { ...w.thunder, on: true, rate: Math.max(28, w.thunder.rate), reach: Math.max(0.6, w.thunder.reach), intensity: Math.max(0.85, w.thunder.intensity) } }
     : id === 'aurora'
     ? { ...defaultWeather(null), aurora: { ...w.aurora, on: true, intensity: Math.max(0.8, w.aurora.intensity), reach: Math.max(0.45, w.aurora.reach) } }
     : id === 'mist'
     ? { ...defaultWeather(null), mist: { ...w.mist, on: true, density: Math.max(0.55, w.mist.density) } }
-    : { ...(on ? { ...w, mist: { ...w.mist, on: false }, aurora: { ...w.aurora, on: false }, thunder: { ...w.thunder, on: false } } : { ...defaultWeather(id), amount: 0.7, layer: 'front' as const }), size: (on ? w.size : 1) * 2.4 }), [id, on, w])
+    : { ...(on ? { ...w, mist: { ...w.mist, on: false }, aurora: { ...w.aurora, on: false }, thunder: { ...w.thunder, on: false }, fireworks: { ...w.fireworks, on: false } } : { ...defaultWeather(id), amount: 0.7, layer: 'front' as const }), size: (on ? w.size : 1) * 2.4 }), [id, on, dep]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const c = ref.current
     if (!c) return

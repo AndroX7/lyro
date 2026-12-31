@@ -18,6 +18,7 @@ import { marksAnimating } from './marks'
 import { adsAnimating } from './ads'
 import { onPopWake, popAnimating } from './itemsPop'
 import { setElimFxMuted } from './elimFx'
+import { setFireworksMuted } from './fireworksSound'
 import { ensureFonts, registerCustomFont } from './fonts'
 import { drawScene } from './render'
 import { animatingAt, groupAnimatingAt } from './anim'
@@ -94,6 +95,7 @@ export function createPlayer(opts: PlayerOptions) {
 
   let muted = !!opts.muted
   setElimFxMuted(muted)
+  setFireworksMuted(muted)
   let destroyed = false
   const assetCache = new Map<string, Asset>()
   const fontPaths = new Map<string, string>()
@@ -486,6 +488,7 @@ export function createPlayer(opts: PlayerOptions) {
     setMuted(m: boolean) {
       muted = m
       setElimFxMuted(m)
+      setFireworksMuted(m)
       for (const f of fileCache.values()) if (f.el instanceof HTMLMediaElement) f.el.muted = m
     },
     destroy() {

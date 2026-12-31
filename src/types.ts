@@ -889,6 +889,53 @@ export interface Thunder {
   front: boolean
 }
 
+/** a firework shell's burst shape */
+export type FireworkKind = 'peony' | 'chrysanthemum' | 'ring' | 'willow' | 'palm' | 'heart'
+/** where along the bottom the rockets go up */
+export type FireworkZone = 'across' | 'sides' | 'center'
+/** evenly spread through the loop, or in volleys (several shells close together, then a breath) */
+export type FireworkPattern = 'steady' | 'volleys'
+
+/**
+ * Fireworks: rockets rising from the bottom, a moment of anticipation at the top, then a burst with a
+ * shockwave, living sparks (flipbook sprites) and light that colours the sky and the drifting smoke;
+ * with sound (launch, whistle, boom, crackle) timed to the same clock. An add-on, like the aurora.
+ */
+export interface Fireworks {
+  on: boolean
+  /** colours: each shell takes two of them (multi-colour shells mix them) */
+  c1: string
+  c2: string
+  c3: string
+  /** shells per loop (16 s), 1..36 */
+  rate: number
+  pattern: FireworkPattern
+  /** size multiplier */
+  size: number
+  /** 0..1 how much the shells' sizes differ */
+  variety: number
+  /** how high they burst, 0..1 of the screen */
+  height: number
+  zone: FireworkZone
+  /** the burst shapes used (at least one) */
+  kinds: FireworkKind[]
+  /** sparks crackle and glitter as they burn out */
+  crackle: boolean
+  /** rockets rising with a trail (off: the shells burst out of the sky) */
+  rockets: boolean
+  /** 0..1 how much each burst lights up the sky and the smoke */
+  light: number
+  /** 0..1 the smoke left behind */
+  smoke: number
+  /** 0..1 */
+  intensity: number
+  /** over the text too */
+  front: boolean
+  sound: boolean
+  /** 0..1 */
+  volume: number
+}
+
 /** which way Santa flies: left to right, right to left, or turning round every pass */
 export type SantaDir = 'ltr' | 'rtl' | 'alt'
 
@@ -947,6 +994,7 @@ export interface Weather {
   mist: Mist
   aurora: Aurora
   thunder: Thunder
+  fireworks: Fireworks
 }
 
 /** Falling snow settings. */

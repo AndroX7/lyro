@@ -168,7 +168,7 @@ export function AddPalette() {
         <PTile disabled={off} icon={<Icon.bracket />} label="Bracket" title="A tournament bracket: single or double elimination" onClick={run(openBracketDialog)} />
         <PTile disabled={off} icon={<Icon.table />} label="Table" title="Donors, top supporters, a leaderboard… with templates" onClick={run(openTableDialog)} />
         <PTile disabled={off} icon={<Icon.chat />} label="Chat" title="Your live comments on the overlay: TikTok, YouTube, Twitch, Kick" on={fly?.kind === 'chat'} onClick={open('chat', 200)} />
-        <PTile disabled={off} icon={<span className="add-wx" aria-hidden="true">🌦</span>} label="Weather" title="Snow, leaves, mist, aurora, storm over the overlay" onClick={run(openWeatherSettings)} />
+        <PTile disabled={off} icon={<span className="add-wx" aria-hidden="true">🌦</span>} label="Weather" title="Snow, leaves, mist, aurora, storm, fireworks over the overlay" onClick={run(openWeatherSettings)} />
       </div>
       {fly && (
         <div className="pal-fly" role="menu" style={{ left: fly.left, top: fly.top }}>

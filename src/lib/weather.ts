@@ -1,4 +1,4 @@
-import type { Aurora, AuroraShape, Doc, Santa, SantaDir, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
+import type { Aurora, AuroraShape, Doc, FireworkKind, FireworkPattern, FireworkZone, Fireworks, Santa, SantaDir, FlowerKind, LeafPalette, Mist, MistCover, Season, SunSide, Thunder, ThunderZone, Weather, WeatherLayer } from '../types'
 
 /**
  * Weather effects: one season at a time (winter, fall, spring, summer) plus mist, over the overlay.
@@ -35,6 +35,26 @@ export const DEFAULT_THUNDER: Thunder = {
   on: false, c1: '#ffffff', c2: '#8fc4ff', c3: '#6a4dff', zone: 'across', reach: 0.42, rate: 24, branches: 0.75, width: 1.15, glow: 0.8, flash: 0.75, intensity: 1, front: false,
 }
 
+export const FIREWORK_KINDS: { id: FireworkKind; name: string; hint: string }[] = [
+  { id: 'peony', name: 'Peony', hint: 'A round ball of bright stars' },
+  { id: 'chrysanthemum', name: 'Chrysanthemum', hint: 'A ball of stars leaving long glittering trails' },
+  { id: 'ring', name: 'Ring', hint: 'A ring of stars, tilted in 3D' },
+  { id: 'willow', name: 'Willow', hint: 'Golden trails drooping slowly down, like a willow tree' },
+  { id: 'palm', name: 'Palm', hint: 'A few thick comets, curving down like palm fronds' },
+  { id: 'heart', name: 'Heart', hint: 'Stars in the shape of a heart' },
+]
+
+export const DEFAULT_FIREWORKS: Fireworks = {
+  on: false, c1: '#ff2d6f', c2: '#ffd23f', c3: '#3dd6ff', rate: 12, pattern: 'steady', size: 1, variety: 0.7, height: 0.62, zone: 'across',
+  kinds: ['peony', 'chrysanthemum', 'ring', 'willow', 'palm'], crackle: true, rockets: true, light: 0.75, smoke: 0.45, intensity: 1, front: false,
+  sound: true, volume: 0.7,
+}
+
+/** quick picks for how often they go up (shells per loop) */
+export const FIREWORK_RATES: { name: string; rate: number }[] = [{ name: 'Calm', rate: 5 }, { name: 'Festive', rate: 12 }, { name: 'Party', rate: 22 }, { name: 'Finale', rate: 36 }]
+/** quick picks for how high they burst */
+export const FIREWORK_HEIGHTS: { name: string; height: number }[] = [{ name: 'Low', height: 0.42 }, { name: 'Mid', height: 0.62 }, { name: 'High', height: 0.8 }]
+
 export const DEFAULT_SANTA: Santa = { on: false, every: 20, duration: 7, height: 0.14, size: 1, dir: 'ltr', fall: 0.6, glitter: 0.7 }
 
 /** quick picks for how far down the lightning reaches */
@@ -64,6 +84,7 @@ export function defaultWeather(season: Season | null = 'winter'): Weather {
     mist: { ...DEFAULT_MIST },
     aurora: { ...DEFAULT_AURORA },
     thunder: { ...DEFAULT_THUNDER },
+    fireworks: { ...DEFAULT_FIREWORKS, kinds: [...DEFAULT_FIREWORKS.kinds] },
     santa: { ...DEFAULT_SANTA },
     ...(season ? SEASON_DEFAULTS[season] : {}),
   }
@@ -72,8 +93,8 @@ export function defaultWeather(season: Season | null = 'winter'): Weather {
 /** Switch season, taking its preferred amount / wind / opacity but keeping everything else. */
 export const withSeason = (w: Weather, season: Season | null): Weather => ({ ...w, ...(season ? SEASON_DEFAULTS[season] : {}), season })
 
-/** anything to draw: a season, mist, aurora or thunder */
-export const weatherOn = (w: Weather) => !!w.season || w.mist.on || w.aurora.on || w.thunder.on
+/** anything to draw: a season, mist, aurora, thunder or fireworks */
+export const weatherOn = (w: Weather) => !!w.season || w.mist.on || w.aurora.on || w.thunder.on || w.fireworks.on
 export const hasWeather = (doc: Doc) => !!doc.weather && weatherOn(doc.weather)
 
 const num = (v: unknown, d: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d)
@@ -100,6 +121,9 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
   const da = DEFAULT_AURORA
   const tr = (r.thunder && typeof r.thunder === 'object' ? r.thunder : {}) as Record<string, unknown>
   const dt = DEFAULT_THUNDER
+  const fw = (r.fireworks && typeof r.fireworks === 'object' ? r.fireworks : {}) as Record<string, unknown>
+  const df = DEFAULT_FIREWORKS
+  const kinds = Array.isArray(fw.kinds) ? fw.kinds.filter((k): k is FireworkKind => FIREWORK_KINDS.some(x => x.id === k)) : []
   const sa = (r.santa && typeof r.santa === 'object' ? r.santa : {}) as Record<string, unknown>
   const ds = DEFAULT_SANTA
   const flowers = Array.isArray(r.flowers) ? r.flowers.filter((f): f is FlowerKind => FLOWERS.some(x => x.id === f)) : d.flowers
@@ -133,6 +157,16 @@ export function normalizeWeather(raw: unknown, snow?: unknown): Weather | null {
       reach: num(tr.reach, dt.reach, 0.12, 0.9), rate: Math.round(num(tr.rate, dt.rate, 1, 48)), branches: num(tr.branches, dt.branches, 0, 1),
       width: num(tr.width, dt.width, 0.4, 2.5), glow: num(tr.glow, dt.glow, 0, 1), flash: num(tr.flash, dt.flash, 0, 1),
       intensity: num(tr.intensity, dt.intensity, 0.1, 1), front: bool(tr.front, false),
+    },
+    fireworks: {
+      on: bool(fw.on, false), c1: color(fw.c1, df.c1), c2: color(fw.c2, df.c2), c3: color(fw.c3, df.c3),
+      rate: Math.round(num(fw.rate, df.rate, 1, 36)), pattern: oneOf<FireworkPattern>(fw.pattern, ['steady', 'volleys'], df.pattern),
+      size: num(fw.size, df.size, 0.4, 2.5), variety: num(fw.variety, df.variety, 0, 1), height: num(fw.height, df.height, 0.25, 0.9),
+      zone: oneOf<FireworkZone>(fw.zone, ['across', 'sides', 'center'], df.zone),
+      kinds: kinds.length ? [...new Set(kinds)] : [...df.kinds],
+      crackle: bool(fw.crackle, df.crackle), rockets: bool(fw.rockets, df.rockets),
+      light: num(fw.light, df.light, 0, 1), smoke: num(fw.smoke, df.smoke, 0, 1), intensity: num(fw.intensity, df.intensity, 0.1, 1),
+      front: bool(fw.front, false), sound: bool(fw.sound, df.sound), volume: num(fw.volume, df.volume, 0, 1),
     },
     santa: {
       on: bool(sa.on, false), every: num(sa.every, ds.every, 3, 120), duration: num(sa.duration, ds.duration, 1.5, 30),
