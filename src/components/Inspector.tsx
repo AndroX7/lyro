@@ -1641,7 +1641,9 @@ function BracketInspector({ l }: { l: BracketLayer }) {
           {(l.textScale !== 1 || l.cardW !== 1 || l.cardH !== 1) && (
             <button className="linkbtn" onClick={() => updateBracket(l.id, { textScale: 1, cardW: 1, cardH: 1 })}>Reset card & text size</button>
           )}
-          <p className="help sub">Applies to every card; the bracket grows or shrinks with them. Rows grow with bigger text; a long name is shortened with … (make the cards wider, or turn on Cards fit the team names).</p>
+          <p className="help sub">{l.split ? `Applies to every card of the ${l.view === 'lower' ? 'lower' : 'upper'} bracket only (the other half has its own); it grows or shrinks with them.`
+            : l.format === 'double' && l.view !== 'all' ? `Applies to every card of the ${l.view} bracket view only (each view keeps its own); it grows or shrinks with them.`
+            : 'Applies to every card; the bracket grows or shrinks with them.'} Rows grow with bigger text; a long name is shortened with … (make the cards wider, or turn on Cards fit the team names).</p>
         </div>
         <div className="field bk-gap">
           <div className="lbl">Width <span className="dim">height follows the bracket</span></div>

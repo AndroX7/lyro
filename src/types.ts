@@ -239,8 +239,15 @@ export type BracketFormat = 'single' | 'double'
 export type BracketView = 'all' | 'upper' | 'lower'
 /** how switching the view (Both / Upper only / Lower only) animates */
 export type BracketSwitchFx = 'none' | 'fade' | 'slide' | 'zoom' | 'flip'
-/** a view's own size, kept while another view is on: its width and stretch, and the layout's own width then */
-export interface BracketViewSize { w: number; sx: number; sy: number; lw: number }
+/**
+ * a view's own size, kept while another view is on: its width and stretch, the layout's own width then, its place
+ * and its cards' size (absent in brackets saved before: the view then takes the element's as they are)
+ */
+export interface BracketViewSize {
+  w: number; sx: number; sy: number; lw: number
+  x?: number | null; y?: number | null
+  textScale?: number; cardW?: number; cardH?: number; fitNames?: boolean
+}
 
 /** A played (or partly entered) match: scores, and which side won (1 = top, 2 = bottom). */
 export interface BracketResult {
@@ -364,7 +371,7 @@ export interface BracketLayer extends LayerBase {
    * outline, effect); its `size` is not used: each design keeps its own name size. null = the design's own
    */
   nameLook: TextLook | null
-  /** each view's own size, kept while another one is on: switching Upper / Lower only never resizes them */
+  /** each view's own size, place and card size, kept while another one is on: switching Upper / Lower only never changes them */
   viewSize: Partial<Record<BracketView, BracketViewSize>>
   /** switching the view animates: how, and how long (seconds) */
   switchFx: BracketSwitchFx

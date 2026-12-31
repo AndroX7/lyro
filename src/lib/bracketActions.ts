@@ -80,12 +80,12 @@ const current = (id: string) => useStore.getState().doc.layers.find((l): l is Br
 
 /* ---------- split brackets ----------
  * A double-elimination bracket can be split into two elements, its upper and its lower half. Each is moved,
- * sized, stretched, turned and animated on its own; everything else (who plays, the results, the schedule,
- * the logos, the look, the replay) is one bracket's data, kept the same in both.
+ * sized, stretched, turned and animated on its own, with its own card and text size; everything else (who
+ * plays, the results, the schedule, the logos, the look, the replay) is one bracket's data, kept the same in both.
  */
 
 /** what the two halves of a split bracket share */
-const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'fitNames', 'nameLook', 'textScale', 'cardW', 'cardH', 'travel', 'travelImage', 'travelSize', 'travelSpeed', 'upperLabel', 'lowerLabel', 'pathC', 'pathGlow', 'pathLook'] as const
+const SHARED = ['title', 'format', 'players', 'results', 'third', 'reset', 'style', 'design', 'logos', 'info', 'bestOf', 'loop', 'loopHold', 'tag', 'dates', 'note', 'eventLogo', 'nameLook', 'travel', 'travelImage', 'travelSize', 'travelSpeed', 'upperLabel', 'lowerLabel', 'pathC', 'pathGlow', 'pathLook'] as const
 
 /* ---------- split halves on other slides ----------
  * One half of a split bracket can be sent to another slide (e.g. the lower bracket on a slide of its own). Only
@@ -200,20 +200,28 @@ function keptScale(prev: BracketLayer, next: BracketLayer): BracketLayer {
 }
 
 /**
- * The view switched on one element: the one left keeps its size (width and stretch) for when it comes back,
- * and the one coming back gets its own again, exactly (its cards changed meanwhile: at the same scale, so
- * its text keeps its size). A view shown for the first time starts as wide as the bracket is now (as before).
- * Its place stays.
+ * The view switched on one element: the one left keeps its size (width, stretch, place, card and text size)
+ * for when it comes back, and the one coming back gets its own again, exactly (its cards changed meanwhile: at
+ * the same scale, so its text keeps its size). A view shown for the first time starts as the bracket is now.
  */
 function switchedView(prev: BracketLayer, next: BracketLayer): BracketLayer {
-  const viewSize = { ...prev.viewSize, [prev.view]: { w: prev.w, sx: prev.sx, sy: prev.sy, lw: layoutOf(prev).w } }
+  const viewSize = {
+    ...prev.viewSize,
+    [prev.view]: { w: prev.w, sx: prev.sx, sy: prev.sy, lw: layoutOf(prev).w, x: prev.x, y: prev.y, textScale: prev.textScale, cardW: prev.cardW, cardH: prev.cardH, fitNames: prev.fitNames },
+  }
   const kept = prev.viewSize[next.view]
   if (!kept) {
     // as wide as it is now; shrunk to fit only if it would leave the canvas
     const out = sized({ ...next, viewSize }), H = useStore.getState().doc.height
     return out.h > H * 0.98 && prev.h <= H * 0.98 ? fitted(out, out.w, H * 0.95) : out
   }
-  const at = { ...next, viewSize, sx: kept.sx, sy: kept.sy }
+  // (kept before these were: the element's own, as they are)
+  const own = {
+    ...(kept.x !== undefined ? { x: kept.x } : {}), ...(kept.y !== undefined ? { y: kept.y } : {}),
+    ...(kept.textScale != null ? { textScale: kept.textScale } : {}), ...(kept.cardW != null ? { cardW: kept.cardW } : {}),
+    ...(kept.cardH != null ? { cardH: kept.cardH } : {}), ...(kept.fitNames != null ? { fitNames: kept.fitNames } : {}),
+  }
+  const at = { ...next, ...own, viewSize, sx: kept.sx, sy: kept.sy }
   const lw = layoutOf(at).w
   return sized({ ...at, w: Math.abs(lw - kept.lw) < 0.5 ? kept.w : Math.max(200, Math.round(kept.w * lw / kept.lw)) })
 }
@@ -345,7 +353,7 @@ export function splitBracket(id: string) {
   const x = layerXOf(l, W), y = Math.max(0, Math.min(layerYOf(l, H), H - up.h - GAP - low.h))
   s.setLayer(id, { ...up, name: `${l.name} · upper`, x, y })
   s.insertLayers([{ ...low, id: uid(), name: `${l.name} · lower`, x, y: y + up.h + GAP }], {})
-  toast('Split in two: move and resize the upper and lower brackets on their own. Results, players and the look stay in sync.')
+  toast('Split in two: move, resize and set the card size of the upper and lower brackets on their own. Results, players and the look stay in sync.')
 }
 
 /** Put a split bracket back together: this element shows the whole bracket again, the other half goes. */

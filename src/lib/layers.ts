@@ -3,7 +3,7 @@ import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import { ALIGNS } from './textAlign'
 import type { ElimFx, ElimKeyMode, GenFx } from '../types'
-import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketSwitchFx, BracketView, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, ItemsLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, SlotLook, ItemsAura, TableTextRole, TextLook, RowIntro } from '../types'
+import type { Align, AnimAfter, AnimEasing, AnimType, BracketDesign, BracketFill, BracketFormat, BracketLayer, BracketOrient, BracketResult, BracketSwitchFx, BracketView, BracketViewSize, ChatEnter, Marquee, MatchInfo, TableColumn, TableLayer, TableRowStyle, TableStyle, TableTheme, ChatLayer, ChatPlatforms, ChatSource, ChromaKey, Doc, Fill, FrameLayer, FrameShape, ImageLayer, ItemsLayer, Layer, TextLayer , ShapeForm, ShapeLayer, ShapePaint, SlotLook, ItemsAura, TableTextRole, TextLook, RowIntro } from '../types'
 import { DEFAULT_STYLE, MAX_PLAYERS } from './bracket'
 import { arrange, chainOf, unitsIn } from './groups'
 import { MAX_COLUMNS, MAX_ROWS, THEMES, themeStyle } from './table'
@@ -45,7 +45,17 @@ function viewSizes(raw: unknown): BracketLayer['viewSize'] {
     const z = (raw as Record<string, unknown>)[v] as Record<string, unknown> | undefined
     const n = (x: unknown, lo: number, hi: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : null)
     const w = n(z?.w, 1, 100000), sx = n(z?.sx, 1, 6), sy = n(z?.sy, 1, 6), lw = n(z?.lw, 1, 1e6)
-    if (w != null && sx != null && sy != null && lw != null) out[v] = { w, sx, sy, lw }
+    if (w == null || sx == null || sy == null || lw == null) continue
+    const z2: BracketViewSize = { w, sx, sy, lw }
+    const pos = (p: unknown) => (p === null ? null : n(p, -1e6, 1e6))
+    if (z && 'x' in z) z2.x = pos(z.x)
+    if (z && 'y' in z) z2.y = pos(z.y)
+    const ts = n(z?.textScale, 0.5, 3), cw = n(z?.cardW, 0.5, 3), ch = n(z?.cardH, 0.5, 3)
+    if (ts != null) z2.textScale = ts
+    if (cw != null) z2.cardW = cw
+    if (ch != null) z2.cardH = ch
+    if (typeof z?.fitNames === 'boolean') z2.fitNames = z.fitNames
+    out[v] = z2
   }
   return out
 }
@@ -669,7 +679,8 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
     }
   }
   if (l.kind === 'bracket') {
-    const viewSize = Object.fromEntries(Object.entries(l.viewSize).map(([v, z]) => [v, { ...z, w: Math.max(1, Math.round(z.w * k)) }]))
+    const at = (p: number | null | undefined, o: number) => (p == null ? p : Math.round(o + (p - o) * k))
+    const viewSize = Object.fromEntries(Object.entries(l.viewSize).map(([v, z]) => [v, { ...z, w: Math.max(1, Math.round(z.w * k)), x: at(z.x, ox), y: at(z.y, oy) }]))
     return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), viewSize }
   }
   if (l.kind === 'table') return { ...l, ...pos, w: Math.max(40, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)), ...(l.unit != null ? { unit: l.unit * k } : {}) }
