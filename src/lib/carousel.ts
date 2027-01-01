@@ -1,4 +1,4 @@
-import type { Asset, Carousel, CarouselFit, CarouselFx, Doc, ImageLayer, Layer } from '../types'
+import type { Asset, Carousel, CarouselFit, CarouselFx, CarouselWind, Doc, ImageLayer, Layer } from '../types'
 import { assetFrame } from './media'
 import { applyKey } from './chroma'
 import { layerX, layerY } from './geometry'
@@ -11,12 +11,12 @@ import { layerX, layerY } from './geometry'
 
 export const CAROUSEL = { hold: { min: 0.5, max: 60 }, dur: { min: 0.2, max: 5 }, max: 30 }
 
-export const DEFAULT_CAROUSEL: Omit<Carousel, 'items'> = { hold: 3, dur: 1.2, fx: 'glitter-fade', color: '#ffd76a', color2: '#ff7ad9', fit: 'cover' }
+export const DEFAULT_CAROUSEL: Omit<Carousel, 'items'> = { hold: 3, dur: 2, fx: 'glitter-fade', color: '#ffd76a', color2: '#ff7ad9', fit: 'cover', wind: 'right' }
 
 export type FxGroup = 'Sparkle & light' | 'Fades & zoom' | 'Slides' | 'Wipes' | 'Shapes' | '3D & motion' | 'Surprise'
 /** the transitions, as offered: `color` = uses the colour, `color2` = and the second one */
-export const CAROUSEL_FX: { id: CarouselFx; label: string; group: FxGroup; color?: boolean; color2?: boolean }[] = [
-  { id: 'glitter-fade', label: 'Glitter fade', group: 'Sparkle & light', color: true, color2: true },
+export const CAROUSEL_FX: { id: CarouselFx; label: string; group: FxGroup; color?: boolean; color2?: boolean; wind?: boolean }[] = [
+  { id: 'glitter-fade', label: 'Glitter fade', group: 'Sparkle & light', color: true, color2: true, wind: true },
   { id: 'sparkle', label: 'Sparkle reveal', group: 'Sparkle & light', color: true, color2: true },
   { id: 'confetti', label: 'Confetti', group: 'Sparkle & light', color: true, color2: true },
   { id: 'flash', label: 'Flash', group: 'Sparkle & light', color: true },
@@ -55,7 +55,7 @@ export const CAROUSEL_FX: { id: CarouselFx; label: string; group: FxGroup; color
   { id: 'cube', label: 'Cube', group: '3D & motion' },
   { id: 'spin', label: 'Spin', group: '3D & motion' },
   { id: 'shatter', label: 'Shatter', group: '3D & motion' },
-  { id: 'random', label: 'Random (a different one each time)', group: 'Surprise', color: true, color2: true },
+  { id: 'random', label: 'Random (a different one each time)', group: 'Surprise', color: true, color2: true, wind: true },
 ]
 export const FX_GROUPS: FxGroup[] = ['Sparkle & light', 'Fades & zoom', 'Slides', 'Wipes', 'Shapes', '3D & motion', 'Surprise']
 const FX_IDS = CAROUSEL_FX.map(f => f.id)
@@ -81,6 +81,7 @@ export function normalizeCarousel(raw: unknown): Carousel | undefined {
     fx: FX_IDS.includes(r.fx as CarouselFx) ? r.fx as CarouselFx : d.fx,
     color: hex(r.color, d.color), color2: hex(r.color2, d.color2),
     fit: (['cover', 'contain', 'stretch'] as CarouselFit[]).includes(r.fit as CarouselFit) ? r.fit as CarouselFit : d.fit,
+    wind: (['right', 'left', 'alt'] as CarouselWind[]).includes(r.wind as CarouselWind) ? r.wind as CarouselWind : d.wind,
   }
 }
 
@@ -210,6 +211,55 @@ function edgeGlow(ctx: Ctx, b: Box, axis: 'x' | 'y', at: number, color: string, 
   ctx.restore()
 }
 
+/** which way the wind blows the glitter at hand-over `seed`: 1 = to the right, -1 = to the left */
+const windOf = (c: Pick<Carousel, 'wind'>, seed: number) => (c.wind === 'left' ? -1 : c.wind === 'alt' ? (Math.abs(seed) % 2 ? -1 : 1) : 1)
+
+/**
+ * Glitter dust carried by the wind across box `b` (a little past its edges): specks streaming in from one
+ * side with a fluttering drift and short trails, the odd one twinkling, densest while the pictures swap.
+ * Specks are batched into one path per colour, so hundreds of them cost a few fills.
+ */
+function dust(ctx: Ctx, b: Box, c: Pick<Carousel, 'color' | 'color2'>, p: number, seed: number, dir: number) {
+  const { x, y, w, h } = b
+  const m = Math.min(w, h), pad = m * 0.08
+  const n = Math.round(Math.min(420, Math.max(120, w * h / 500)))
+  const cols = [c.color, c.color2, '#ffffff']
+  const paths = cols.map(() => new Path2D())
+  const trails = cols.map(() => new Path2D())
+  const glints: [number, number, number, string, number, number][] = []
+  for (let i = 0; i < n; i++) {
+    // every speck is out the other side by the end (the slow ones just in time)
+    const d = hash(i * 1.37 + seed * 11) * 0.42, sp = 1 + hash(i * 2.11 + seed) * 0.6
+    const u = (p - d) / (1 - d) * sp
+    if (u <= 0 || u >= 1) continue
+    const y0 = hash(i * 4.9 + seed * 3)
+    // gusts: each speck rides a wave, drifting down a little as it goes
+    const fx = -0.12 + 1.24 * u
+    const px = x + (dir > 0 ? fx : 1 - fx) * w
+    const py = y + (y0 + Math.sin(u * 7 + i * 1.7) * 0.05 + (u - 0.5) * 0.08 * (hash(i + 3) - 0.3)) * h
+    const r = m * (0.004 + hash(i * 7.3) * 0.011)
+    const a = Math.min(1, u * 6, (1 - u) * 5)
+    const k = i % 6 === 0 ? 2 : i % 2
+    if (a <= 0) continue
+    paths[k].moveTo(px + r, py); paths[k].arc(px, py, r, 0, Math.PI * 2)
+    // a short streak behind it, against the wind
+    const tl = r * (4 + hash(i) * 6)
+    trails[k].moveTo(px, py - r * 0.5); trails[k].lineTo(px - dir * tl, py); trails[k].lineTo(px, py + r * 0.5); trails[k].closePath()
+    if (i % 9 === 0) glints.push([px, py, r * (3 + 3 * Math.sin(p * 30 + i) ** 2), cols[k], a, p * 5 + i])
+  }
+  ctx.save()
+  ctx.beginPath(); ctx.rect(x - pad, y - pad, w + pad * 2, h + pad * 2); ctx.clip()
+  // the specks in their own colours (over the picture, so gold stays gold on blue), then a glimmer added on
+  cols.forEach((col, k) => {
+    ctx.fillStyle = rgba(col, 0.4); ctx.fill(trails[k])
+    ctx.fillStyle = rgba(col, 0.95); ctx.fill(paths[k])
+  })
+  ctx.globalCompositeOperation = 'lighter'
+  cols.forEach((col, k) => { if (k < 2) { ctx.fillStyle = rgba(col, 0.35); ctx.fill(paths[k]) } })
+  for (const [gx, gy, gs, col, a, t] of glints) glint(ctx, gx, gy, gs, col, a, t)
+  ctx.restore()
+}
+
 /** an asset as a carousel picture (its frame now, for a video / GIF) */
 export function itemOf(a: Asset | undefined): Item | null {
   if (!a) return null
@@ -243,7 +293,7 @@ export function drawCarousel(ctx: Ctx, l: ImageLayer & { carousel: Carousel }, W
 }
 
 /** transition `fx` from picture A to B in box `b`, `p` 0..1 (`seed`: this hand-over, for its random bits) */
-export function drawFx(ctx: Ctx, fx: CarouselFx, A: Item | null, B: Item | null, b: Box, c: Pick<Carousel, 'fit' | 'color' | 'color2'>, p: number, seed: number) {
+export function drawFx(ctx: Ctx, fx: CarouselFx, A: Item | null, B: Item | null, b: Box, c: Pick<Carousel, 'fit' | 'color' | 'color2' | 'wind'>, p: number, seed: number) {
   const e = smooth(p), fit = c.fit
   const { x, y, w, h } = b
   const cx = x + w / 2, cy = y + h / 2
@@ -295,43 +345,25 @@ export function drawFx(ctx: Ctx, fx: CarouselFx, A: Item | null, B: Item | null,
       return
     }
     case 'glitter-fade': {
-      // crossfade under a sweep of glitter: a glowing band crosses diagonally, glints sparkle on and off along it
-      const front = -0.25 + 1.5 * p
-      // B comes in behind the band: a soft diagonal reveal
-      const reveal = into(1, s => {
-        put(s, B, local, fit)
-        const m = s.createLinearGradient(0, 0, pw, ph)
-        m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(clamp01(front - 0.12), 'rgba(0,0,0,1)'); m.addColorStop(clamp01(front + 0.12), 'rgba(0,0,0,0)'); m.addColorStop(1, 'rgba(0,0,0,0)')
-        s.globalCompositeOperation = 'destination-in'; s.fillStyle = m; s.fillRect(0, 0, pw, ph)
+      // 1. glitter dust blown across by the wind · 2. the picture lights up and slowly turns into the next
+      // one under the dust · 3. the light settles and the last of the dust blows away
+      const dir = windOf(c, seed)
+      const glow = bell(clamp01((p - 0.22) / 0.62)) ** 1.2
+      const morph = smooth(clamp01((p - 0.38) / 0.34))
+      const pic = into(0, s => {
+        put(s, A, local, fit, 1 - morph); put(s, B, local, fit, morph)
+        // lit from within, in the glitter's colour, brightest in the middle (on the picture's own pixels)
+        wash(s, c.color, glow * 0.32)
+        const g = s.createRadialGradient(pw / 2, ph / 2, 0, pw / 2, ph / 2, Math.hypot(pw, ph) / 2)
+        g.addColorStop(0, 'rgba(255,255,255,0.75)'); g.addColorStop(0.6, rgba(c.color, 0.25)); g.addColorStop(1, rgba(c.color, 0))
+        wash(s, g, glow)
       })
-      out(into(0, s => {
-        // A fades out behind the band too, so a cut-out PNG never shows both
-        put(s, A, local, fit)
-        if (front > -0.12) {
-          const m = s.createLinearGradient(0, 0, pw, ph)
-          m.addColorStop(0, 'rgba(0,0,0,0)'); m.addColorStop(clamp01(front - 0.12), 'rgba(0,0,0,0)'); m.addColorStop(clamp01(front + 0.12), 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,1)')
-          s.save(); s.globalCompositeOperation = 'destination-in'; s.fillStyle = m; s.fillRect(0, 0, pw, ph); s.restore()
-        }
-        s.drawImage(reveal, 0, 0)
-        const g = s.createLinearGradient(0, 0, pw, ph)
-        const f0 = clamp01(front - 0.22), f1 = clamp01(front), f2 = clamp01(front + 0.22)
-        g.addColorStop(0, rgba(c.color, 0)); g.addColorStop(f0, rgba(c.color, 0)); g.addColorStop(f1, rgba(c.color, 0.75)); g.addColorStop(f2, rgba(c.color2, 0)); g.addColorStop(1, rgba(c.color2, 0))
-        wash(s, g, bell(p) * 0.9)
-        wash(s, c.color, bell(p) * 0.18)
-      }))
-      inBox(() => {
-        ctx.globalCompositeOperation = 'lighter'
-        const n = Math.min(140, Math.max(24, Math.round(w * h / 2200)))
-        const size = Math.max(3, Math.min(w, h) * 0.045)
-        for (let i = 0; i < n; i++) {
-          const u = hash(i * 3.1 + seed * 17), v = hash(i * 7.7 + seed * 5 + 1)
-          const d = (u + v) / 2
-          const life = 1 - Math.abs(d - front) / 0.2
-          if (life <= 0) continue
-          const tw = 0.6 + 0.4 * Math.sin(p * 40 + i)
-          glint(ctx, x + u * w, y + v * h, size * (0.5 + hash(i + 9) * 0.9) * life, i % 3 === 0 ? c.color2 : c.color, life * tw, p * 3 + i)
-        }
-      })
+      out(pic)
+      if (glow > 0.01) {
+        // the glow: the picture added onto itself
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; out(pic, glow * 0.5); ctx.restore()
+      }
+      dust(ctx, b, c, p, seed, dir)
       return
     }
     case 'sparkle': {

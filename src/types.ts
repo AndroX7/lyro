@@ -239,7 +239,11 @@ export interface Carousel {
   /** its second colour (glitter, confetti, light leak) */
   color2: string
   fit: CarouselFit
+  /** which way the wind blows the glitter (Glitter fade): right, left, or turning each time */
+  wind: CarouselWind
 }
+
+export type CarouselWind = 'right' | 'left' | 'alt'
 
 export type FrameShape = 'circle' | 'rounded' | 'rect' | 'hexagon' | 'diamond'
 

@@ -1,10 +1,16 @@
 import { useEffect, useRef } from 'react'
 import { useStore } from '../store'
-import type { Carousel, CarouselFit, ImageLayer } from '../types'
+import type { Carousel, CarouselFit, CarouselWind, ImageLayer } from '../types'
 import { Icon } from './icons'
 import { Swatch } from './Inspector'
 import { CAROUSEL, CAROUSEL_FX, FX_GROUPS, carouselFxInfo, drawFx, fxAt, itemOf } from '../lib/carousel'
 import { addCarouselItems, endCarousel, moveCarouselItem, removeCarouselItem, setCarousel } from '../lib/carouselActions'
+
+const WINDS: { id: CarouselWind; label: string; hint: string }[] = [
+  { id: 'right', label: 'To the right →', hint: 'The wind carries the glitter from left to right' },
+  { id: 'left', label: '← To the left', hint: 'The wind carries the glitter from right to left' },
+  { id: 'alt', label: '⇄ Both ways', hint: 'The wind turns round each time' },
+]
 
 const FITS: { id: CarouselFit; label: string; hint: string }[] = [
   { id: 'cover', label: 'Fill', hint: 'Each picture fills the box (cropped to it)' },
@@ -50,6 +56,12 @@ export function CarouselSection({ l }: { l: ImageLayer & { carousel: Carousel } 
       {(info.color || info.color2) && <div className="field grid2 car-colors">
         {info.color && <div><div className="lbl">{info.color2 ? 'Colour' : 'Effect colour'}</div><Swatch label="Transition colour" value={c.color} onChange={color => setCarousel(l.id, { color }, false)} /></div>}
         {info.color2 && <div><div className="lbl">Second colour</div><Swatch label="Second transition colour" value={c.color2} onChange={color2 => setCarousel(l.id, { color2 }, false)} /></div>}
+      </div>}
+      {info.wind && <div className="field">
+        <div className="lbl">Glitter blows</div>
+        <div className="seg sm">
+          {WINDS.map(d => <button key={d.id} className={c.wind === d.id ? 'on' : ''} title={d.hint} onClick={() => setCarousel(l.id, { wind: d.id })}>{d.label}</button>)}
+        </div>
       </div>}
       <div className="field">
         <div className="lbl fx"><span title="How long each picture stays before the next one comes in">Each picture stays</span><span className="mono dim">{c.hold.toFixed(1)} s</span></div>
