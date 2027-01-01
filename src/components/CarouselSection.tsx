@@ -3,8 +3,8 @@ import { useStore } from '../store'
 import type { Carousel, CarouselFit, CarouselWind, ImageLayer } from '../types'
 import { Icon } from './icons'
 import { Swatch } from './Inspector'
-import { CAROUSEL, CAROUSEL_FX, FX_GROUPS, carouselFxInfo, drawFx, fxAt, itemOf } from '../lib/carousel'
-import { addCarouselItems, endCarousel, moveCarouselItem, removeCarouselItem, setCarousel } from '../lib/carouselActions'
+import { CAROUSEL, CAROUSEL_FX, FX_GROUPS, carouselFxInfo, drawFx, editIndex, fxAt, itemOf } from '../lib/carousel'
+import { addCarouselItems, endCarousel, moveCarouselItem, removeCarouselItem, selectCarouselItem, setCarousel } from '../lib/carouselActions'
 
 const WINDS: { id: CarouselWind; label: string; hint: string }[] = [
   { id: 'right', label: 'To the right →', hint: 'The wind carries the glitter from left to right' },
@@ -31,10 +31,12 @@ export function CarouselSection({ l }: { l: ImageLayer & { carousel: Carousel } 
     <div className="sec">
       <div className="sec-h"><span className="eyebrow">Carousel · {n} {n === 1 ? 'picture' : 'pictures'}</span>{n > 1 && <span className="pill auto">Loops</span>}</div>
       <div className="car-items">
-        {c.items.map((id, i) => <CarouselThumb key={id + i} id={id} i={i} n={n} layer={l.id} />)}
+        {c.items.map((id, i) => <CarouselThumb key={id + i} id={id} i={i} n={n} layer={l.id} on={i === editIndex(c)} />)}
         {n < CAROUSEL.max && <button className="car-add" onClick={() => void addCarouselItems(l.id)} title="Add pictures, GIFs or videos (several at once)" aria-label="Add pictures"><Icon.plus /></button>}
       </div>
-      <p className="help sub">{n < 2 ? 'Add at least one more picture or video for them to take turns.' : 'They show in this order, then start over. Drop in several at once with +.'}</p>
+      <p className="help sub">{n < 2
+        ? 'Add at least one more picture or video for them to take turns.'
+        : <>Each picture has its own place and size. <b>Click one</b> to move or resize it on the canvas (it stays on screen while the carousel is selected; deselect to watch them take turns). They show in this order, then start over.</>}</p>
       <div className="mini-btns">
         <button className="btn" onClick={() => void addCarouselItems(l.id)}><Icon.image />Add pictures…</button>
         <button className="btn ghost" onClick={() => endCarousel(l.id)} title="Keep only the first picture">Single picture</button>
@@ -56,6 +58,11 @@ export function CarouselSection({ l }: { l: ImageLayer & { carousel: Carousel } 
       {(info.color || info.color2) && <div className="field grid2 car-colors">
         {info.color && <div><div className="lbl">{info.color2 ? 'Colour' : 'Effect colour'}</div><Swatch label="Transition colour" value={c.color} onChange={color => setCarousel(l.id, { color }, false)} /></div>}
         {info.color2 && <div><div className="lbl">Second colour</div><Swatch label="Second transition colour" value={c.color2} onChange={color2 => setCarousel(l.id, { color2 }, false)} /></div>}
+      </div>}
+      {info.wind && <div className="field">
+        <div className="lbl fx"><span title="How much glitter: more grains, and a wider, brighter stream">Dust amount</span><span className="mono dim">{Math.round((c.dust ?? 1) * 100)}%</span></div>
+        <div className="range-row"><input type="range" min={CAROUSEL.dust.min * 100} max={CAROUSEL.dust.max * 100} step={5} value={Math.round((c.dust ?? 1) * 100)} aria-label="Dust amount"
+          onChange={e => setCarousel(l.id, { dust: Number(e.target.value) / 100 }, false)} onPointerUp={commit} onKeyUp={commit} /></div>
       </div>}
       {info.wind && <div className="field">
         <div className="lbl">Glitter blows</div>
@@ -83,13 +90,14 @@ export function CarouselSection({ l }: { l: ImageLayer & { carousel: Carousel } 
   </>
 }
 
-function CarouselThumb({ id, i, n, layer }: { id: string; i: number; n: number; layer: string }) {
+function CarouselThumb({ id, i, n, layer, on }: { id: string; i: number; n: number; layer: string; on: boolean }) {
   const asset = useStore(s => s.assets[id])
   return (
-    <div className="car-thumb" title={asset?.name ?? 'Missing file'}>
+    <div className={'car-thumb' + (on ? ' on' : '')} title={(asset?.name ?? 'Missing file') + (on ? ' · placing this one on the canvas' : ' · click to place and size it on the canvas')}
+      role="button" tabIndex={0} aria-pressed={on} onClick={() => selectCarouselItem(layer, i)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectCarouselItem(layer, i) } }}>
       {asset ? <img src={asset.url} alt="" /> : <Icon.warn />}
       <span className="car-n">{i + 1}</span>
-      <div className="car-tools">
+      <div className="car-tools" onClick={e => e.stopPropagation()}>
         <button disabled={i === 0} onClick={() => moveCarouselItem(layer, i, -1)} aria-label="Earlier" title="Earlier">‹</button>
         <button disabled={n < 2} onClick={() => removeCarouselItem(layer, i)} aria-label="Remove" title={n < 2 ? 'The last picture stays' : 'Remove'}>×</button>
         <button disabled={i === n - 1} onClick={() => moveCarouselItem(layer, i, 1)} aria-label="Later" title="Later">›</button>

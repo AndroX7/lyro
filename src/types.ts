@@ -213,7 +213,7 @@ export interface ImageLayer extends LayerBase, ImageLook {
 
 /** how one carousel picture gives way to the next */
 export type CarouselFx =
-  | 'glitter-fade' | 'fade' | 'dip' | 'flash' | 'light-leak'
+  | 'glitter-fade' | 'glow-dust' | 'fade' | 'dip' | 'flash' | 'light-leak'
   | 'slide-left' | 'slide-right' | 'slide-up' | 'slide-down'
   | 'push-left' | 'push-right' | 'push-up' | 'push-down'
   | 'wipe-left' | 'wipe-right' | 'wipe-up' | 'wipe-down' | 'wipe-diagonal' | 'clock'
@@ -241,7 +241,18 @@ export interface Carousel {
   fit: CarouselFit
   /** which way the wind blows the glitter (Glitter fade): right, left, or turning each time */
   wind: CarouselWind
+  /** how much dust (Glowing dust, Glitter fade): 1 = as designed, 0.25..3 */
+  dust: number
+  /**
+   * each picture's own place and size on the slide (absent / null = the layer's box). The picture being
+   * edited (`edit`) lives in the layer's own x / y / w / h instead, so moving and sizing the layer moves it.
+   */
+  boxes?: (CarouselBox | null)[]
+  /** the picture placed in the layer's box, the one dragged and sized on the canvas (default 0) */
+  edit?: number
 }
+
+export interface CarouselBox { x: number; y: number; w: number; h: number }
 
 export type CarouselWind = 'right' | 'left' | 'alt'
 

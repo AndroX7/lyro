@@ -21,7 +21,7 @@ import { drawTableLayer } from './tableDraw'
 import { drawShapeLayer, traceForm } from './shapeDraw'
 import { drawItemsLayer, itemsLoopLength } from './itemsDraw'
 import { popFrame } from './itemsPop'
-import { drawCarousel, isCarousel } from './carousel'
+import { coverLayer, drawCarousel, isCarousel } from './carousel'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 import { BG_ASSET, isBaseLayer, isBgLayer } from './layers'
 import { adBreakOf, adFrame } from './ads'
@@ -572,6 +572,8 @@ export interface SceneOptions {
   instantMarks?: boolean
   /** seconds for looping text effects (fire, glitch, glow pulse…); default the wall clock */
   clock?: number
+  /** editor: carousels (layer ids) held still on the picture being placed and sized */
+  carouselPin?: readonly string[]
 }
 
 /** the overlay layer's stand-in asset: drawImageLayer only needs one to be there (the frame is the overlay's) */
@@ -673,9 +675,11 @@ export function drawScene(
         const asset = own ? (bg ? BG_PSEUDO : undefined) : assets[l.assetId], src = own ? bg ?? undefined : opts.frames?.[l.assetId]
         // a carousel: its pictures taking turns (the glow / outline / effects follow whichever is on)
         if (!own && isCarousel(l)) {
-          if (!hasLook(l)) drawCarousel(c as CanvasRenderingContext2D, l, W, H, assets, clock, opts.frames)
-          else drawWithLook(c, l, W, H, clock, l.carousel.items.join('|'), true, !!opts.frames,
-            (cc, solid) => drawCarousel(cc, solid ? { ...l, opacity: 1 } : l, W, H, assets, clock, opts.frames))
+          const pin = !!opts.carouselPin?.includes(l.id)
+          if (!hasLook(l)) drawCarousel(c as CanvasRenderingContext2D, l, W, H, assets, clock, opts.frames, pin)
+          // (the glow's bitmap spans every picture's box)
+          else drawWithLook(c, coverLayer(l, W, H), W, H, clock, l.carousel.items.join('|'), true, !!opts.frames,
+            (cc, solid) => drawCarousel(cc, solid ? { ...l, opacity: 1 } : l, W, H, assets, clock, opts.frames, pin))
         } else if (!hasLook(l)) drawImageLayer(c, l, W, H, asset, src, assets, opts.frames)
         else drawWithLook(c, l, W, H, clock, own ? (bg ? bgVer(bg) : '') : asset?.url ?? '', (own ? !!bg && bgMoves(bg) : !!asset?.media) || screensMove(l.key, assets), own || !!src,
           (cc, solid) => drawImageLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, src, assets, opts.frames))

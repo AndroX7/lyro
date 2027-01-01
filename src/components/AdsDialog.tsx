@@ -339,7 +339,7 @@ function AdPreview({ i, media, focus, onFocus }: { i: number; media: ImageLayer[
       c.height = Math.round(doc.height * k)
       ctx.setTransform(k, 0, 0, k, 0, 0)
       const src = !bg ? null : bg.kind === 'image' ? bg.img : bg.kind === 'video' ? bg.video : null
-      drawScene(ctx, { ...docShowing(doc, i), weather: null }, src, assets, { instantMarks: true })
+      drawScene(ctx, { ...docShowing(doc, i), weather: null }, src, assets, { instantMarks: true, carouselPin: focus ? [focus.id] : undefined })
       if (focus) {
         // the picked one: its box and the size handles
         ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -683,7 +683,7 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area, 
     if (lv) d = { ...d, layers: d.layers.map(l => { const p = lv.patches.get(l.id); return p ? { ...l, ...p } as Layer : l }) }
     ctx.setTransform(k, 0, 0, k, 0, 0)
     const src = !bg ? null : bg.kind === 'image' ? bg.img : bg.kind === 'video' ? bg.video : null
-    drawScene(ctx, { ...d, weather: null }, src, assets, { instantMarks: true })
+    drawScene(ctx, { ...d, weather: null }, src, assets, { instantMarks: true, carouselPin: focus ? [focus.id] : undefined })
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     const dpr = c.width / Math.max(1, c.clientWidth)
     // as drawn now (a layer being dragged, or the whole area): its place in `d`

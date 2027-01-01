@@ -1,4 +1,4 @@
-import type { Asset, Carousel, CarouselFit, CarouselFx, CarouselWind, Doc, ImageLayer, Layer } from '../types'
+import type { Asset, Carousel, CarouselBox, CarouselFit, CarouselFx, CarouselWind, Doc, ImageLayer, Layer } from '../types'
 import { assetFrame } from './media'
 import { applyKey } from './chroma'
 import { layerX, layerY } from './geometry'
@@ -9,14 +9,15 @@ import { layerX, layerY } from './geometry'
  * so it needs no state of its own; at rest it costs one picture draw, a transition a few more.
  */
 
-export const CAROUSEL = { hold: { min: 0.5, max: 60 }, dur: { min: 0.2, max: 5 }, max: 30 }
+export const CAROUSEL = { hold: { min: 0.5, max: 60 }, dur: { min: 0.2, max: 5 }, dust: { min: 0.25, max: 3 }, max: 30 }
 
-export const DEFAULT_CAROUSEL: Omit<Carousel, 'items'> = { hold: 3, dur: 2, fx: 'glitter-fade', color: '#ffd76a', color2: '#ff7ad9', fit: 'cover', wind: 'right' }
+export const DEFAULT_CAROUSEL: Omit<Carousel, 'items'> = { hold: 3, dur: 2, fx: 'glitter-fade', color: '#ffd76a', color2: '#ff7ad9', fit: 'stretch', wind: 'right', dust: 1 }
 
 export type FxGroup = 'Sparkle & light' | 'Fades & zoom' | 'Slides' | 'Wipes' | 'Shapes' | '3D & motion' | 'Surprise'
 /** the transitions, as offered: `color` = uses the colour, `color2` = and the second one */
 export const CAROUSEL_FX: { id: CarouselFx; label: string; group: FxGroup; color?: boolean; color2?: boolean; wind?: boolean }[] = [
   { id: 'glitter-fade', label: 'Glitter fade', group: 'Sparkle & light', color: true, color2: true, wind: true },
+  { id: 'glow-dust', label: 'Glowing dust', group: 'Sparkle & light', color: true, wind: true },
   { id: 'sparkle', label: 'Sparkle reveal', group: 'Sparkle & light', color: true, color2: true },
   { id: 'confetti', label: 'Confetti', group: 'Sparkle & light', color: true, color2: true },
   { id: 'flash', label: 'Flash', group: 'Sparkle & light', color: true },
@@ -82,7 +83,53 @@ export function normalizeCarousel(raw: unknown): Carousel | undefined {
     color: hex(r.color, d.color), color2: hex(r.color2, d.color2),
     fit: (['cover', 'contain', 'stretch'] as CarouselFit[]).includes(r.fit as CarouselFit) ? r.fit as CarouselFit : d.fit,
     wind: (['right', 'left', 'alt'] as CarouselWind[]).includes(r.wind as CarouselWind) ? r.wind as CarouselWind : d.wind,
+    dust: num(r.dust, d.dust, CAROUSEL.dust.min, CAROUSEL.dust.max),
+    ...(() => {
+      const bx = Array.isArray(r.boxes) ? items.map((_, i) => boxOk((r.boxes as unknown[])[i])) : null
+      const edit = typeof r.edit === 'number' && Number.isInteger(r.edit) && r.edit > 0 && r.edit < items.length ? r.edit : 0
+      return { ...(bx && bx.some(Boolean) ? { boxes: bx } : {}), ...(edit ? { edit } : {}) }
+    })(),
   }
+}
+
+const boxOk = (v: unknown): CarouselBox | null => {
+  if (!v || typeof v !== 'object') return null
+  const b = v as Record<string, unknown>
+  const f = (n: unknown) => typeof n === 'number' && Number.isFinite(n)
+  return f(b.x) && f(b.y) && f(b.w) && f(b.h) && (b.w as number) >= 1 && (b.h as number) >= 1 ? { x: b.x as number, y: b.y as number, w: b.w as number, h: b.h as number } : null
+}
+
+/* ---------- each picture's box ---------- */
+
+/** the picture being edited (in the layer's box) */
+export const editIndex = (c: Carousel) => Math.min(c.items.length - 1, Math.max(0, c.edit ?? 0))
+
+/** where each picture sits: the edited one in the layer's box, the others in their own (or the layer's) */
+export function itemBoxes(l: ImageLayer & { carousel: Carousel }, W: number, H: number): CarouselBox[] {
+  const own = { x: layerX(l, W), y: layerY(l, H), w: l.w, h: l.h }, e = editIndex(l.carousel)
+  return l.carousel.items.map((_, i) => (i === e ? own : l.carousel.boxes?.[i] ?? own))
+}
+
+export const unionBox = (bs: CarouselBox[]): CarouselBox => {
+  const x0 = Math.min(...bs.map(b => b.x)), y0 = Math.min(...bs.map(b => b.y))
+  const x1 = Math.max(...bs.map(b => b.x + b.w)), y1 = Math.max(...bs.map(b => b.y + b.h))
+  return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) }
+}
+
+/** a new picture's box: as tall as `base`, as wide as its own proportions, on the same middle */
+export function boxFor(base: CarouselBox, a: Asset | undefined, W = Infinity): CarouselBox {
+  const iw = a?.img.naturalWidth || base.w, ih = a?.img.naturalHeight || base.h
+  let h = base.h, w = Math.max(1, Math.round(h * iw / ih))
+  // never wider than the slide; kept on it
+  if (w > W) { h = Math.max(1, Math.round(h * W / w)); w = W }
+  const x = Math.round(base.x + base.w / 2 - w / 2)
+  return { x: Math.max(0, Math.min(W - w, x)), y: base.y + Math.round((base.h - h) / 2), w, h }
+}
+
+/** the layer as covering every picture (for the glow / outline around whichever is on) */
+export function coverLayer(l: ImageLayer & { carousel: Carousel }, W: number, H: number): ImageLayer & { carousel: Carousel } {
+  const u = unionBox(itemBoxes(l, W, H))
+  return { ...l, x: u.x, y: u.y, w: u.w, h: u.h }
 }
 
 /* ---------- timeline ---------- */
@@ -121,7 +168,8 @@ export const carouselLength = (doc: Doc) => Math.min(60, Math.max(0, ...visibleC
 /* ---------- drawing ---------- */
 
 type Ctx = CanvasRenderingContext2D
-export type Item = { src: CanvasImageSource; iw: number; ih: number }
+/** a picture to draw; `rel`: its own box as a share of the box the transition fills (absent = all of it) */
+export type Item = { src: CanvasImageSource; iw: number; ih: number; rel?: CarouselBox }
 type Box = { x: number; y: number; w: number; h: number }
 
 /** a drawable's own pixel size (a keyed picture may come back smaller than the file) */
@@ -144,8 +192,10 @@ function scratch(n: number, w: number, h: number): Ctx {
 }
 
 /** a picture in box `b`, fitted (a cover is cropped to the box) */
-function put(ctx: Ctx, it: Item | null, b: Box, fit: CarouselFit, alpha = 1) {
+function put(ctx: Ctx, it: Item | null, bb: Box, fit: CarouselFit, alpha = 1) {
   if (!it || alpha <= 0) return
+  // its own part of the box (each picture has its own place and size)
+  const r = it.rel, b = r ? { x: bb.x + r.x * bb.w, y: bb.y + r.y * bb.h, w: r.w * bb.w, h: r.h * bb.h } : bb
   const a = ctx.globalAlpha
   ctx.globalAlpha = a * alpha
   if (fit === 'stretch') ctx.drawImage(it.src, b.x, b.y, b.w, b.h)
@@ -242,10 +292,10 @@ function glowSprite(color: string) {
  * faint glowing trail; the odd one flares into a glint. Densest while the pictures swap. The halo is one
  * small sprite per colour, so hundreds of specks cost a few hundred tiny draws.
  */
-function dust(ctx: Ctx, b: Box, c: Pick<Carousel, 'color' | 'color2'>, p: number, seed: number, dir: number) {
+function dust(ctx: Ctx, b: Box, c: Pick<Carousel, 'color' | 'color2'>, p: number, seed: number, dir: number, amount: number) {
   const { x, y, w, h } = b
   const m = Math.min(w, h), pad = m * 0.1
-  const n = Math.round(Math.min(380, Math.max(110, w * h / 550)))
+  const n = Math.round(Math.min(900, Math.min(380, Math.max(110, w * h / 550)) * amount))
   const cols = [c.color, c.color2, '#ffffff']
   const sprites = cols.map(glowSprite)
   const trails = cols.map(() => new Path2D())
@@ -289,6 +339,124 @@ function dust(ctx: Ctx, b: Box, c: Pick<Carousel, 'color' | 'color2'>, p: number
   ctx.restore()
 }
 
+const mix = (a: string, b: string, t: number) => {
+  const x = rgb(a), y = rgb(b)
+  return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * Glowing sand: a wavy ribbon of fine glittering grains flowing across box `b` with the wind, like gold
+ * dust in the air. Thousands of grains crowd its middle line (brighter there, thinning out and fanning
+ * wider towards the tail), silky threads of light run along it, and soft out-of-focus specks float round
+ * it. No stars: just grains that twinkle. Grains are tiny squares batched into a few paths by brightness,
+ * so the lot costs a handful of fills.
+ */
+function sand(ctx: Ctx, b: Box, color: string, p: number, seed: number, dir: number, amount: number) {
+  const { x, y, w, h } = b
+  const m = Math.min(w, h), pad = m * 0.12
+  // the ribbon's head crosses from one side to past the other; it is `L` (share of the width) long
+  const L = 0.95, head = -0.05 + p * (1.1 + L)
+  const amp = 0.2 * h, ph0 = seed * 1.7
+  const centre = (fx: number, s: number) => y + h * 0.5 + amp * Math.sin(fx * 5.2 + ph0 + p * 2.2) * (0.6 + 0.4 * s) + amp * 0.35 * Math.sin(fx * 11 + ph0 * 2)
+  const X = (fx: number) => x + (dir > 0 ? fx : 1 - fx) * w
+  // brightest just behind the head, dying out towards the tail
+  const ends = (s: number) => Math.min(1, (1 - s) * 3.5, s * 25 + 0.15)
+  // more dust: more grains, and a wider, brighter stream
+  const wide = Math.sqrt(amount)
+  const spreadAt = (s: number) => m * (0.05 + 0.3 * s) * (0.75 + 0.25 * wide)
+  const n = Math.round(Math.min(9000, Math.min(4200, Math.max(1200, w * h / 100)) * amount))
+  const levels = [0.14, 0.32, 0.55, 0.85]
+  const grains = levels.map(() => new Path2D())
+  const hot = new Path2D()
+  const unit = Math.max(0.6, m / 380)
+  for (let i = 0; i < n; i++) {
+    const s = hash(i * 0.731 + seed * 3.3) ** 0.85
+    const fx = head - s * L + Math.sin(p * 9 + i) * 0.004
+    if (fx < -0.08 || fx > 1.08) continue
+    // across the ribbon: bunched in the middle, fanning out towards the tail
+    const g = i % 3 ? (hash(i * 1.91 + seed) + hash(i * 2.73) - 1) : (hash(i * 1.91 + seed) + hash(i * 2.73) + hash(i * 3.37 + seed * 2) - 1.5) / 1.5
+    const gy = centre(fx, s) + g * spreadAt(s) + Math.sin(p * 6 + i * 0.37) * m * 0.005
+    const gx = X(fx)
+    const core = 1 - Math.min(1, Math.abs(g)) * 0.75
+    const tw = 0.35 + 0.65 * Math.abs(Math.sin(p * (20 + hash(i * 4.1) * 40) + i))
+    const a = core ** 1.2 * ends(s) * tw
+    if (a < 0.08) continue
+    const r = unit * (0.55 + hash(i * 6.7) ** 3 * 1.7)
+    if (a > 0.72 && i % 3 === 0) { hot.rect(gx - r * 0.7, gy - r * 0.7, r * 1.4, r * 1.4); continue }
+    const k = a > 0.6 ? 3 : a > 0.38 ? 2 : a > 0.2 ? 1 : 0
+    grains[k].rect(gx - r / 2, gy - r / 2, r, r)
+  }
+  ctx.save()
+  ctx.beginPath(); ctx.rect(x - pad, y - pad, w + pad * 2, h + pad * 2); ctx.clip()
+  ctx.globalCompositeOperation = 'lighter'
+  const a0 = ctx.globalAlpha
+  // a luminous haze along the ribbon (the light the dust gives off)
+  const haze = hazeSprite(color)
+  // (kept inside the picture's box: a haze over what is around it would look like a smudge)
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip()
+  for (let j = 0; j < 14; j++) {
+    const s = (j + 0.5) / 14, fx = head - s * L
+    if (fx < -0.2 || fx > 1.2) continue
+    const sz = spreadAt(s) * 3.2 + m * 0.12
+    ctx.globalAlpha = a0 * 0.12 * ends(s) * Math.min(1.8, 0.6 + 0.4 * amount)
+    ctx.drawImage(haze, X(fx) - sz / 2, centre(fx, s) - sz / 2, sz, sz)
+  }
+  ctx.restore()
+  ctx.globalAlpha = a0
+  // silky threads of light through it, fading at both ends
+  ctx.lineCap = 'round'
+  const thread = mix(color, '#ffffff', 0.5)
+  for (let t = 0; t < 2; t++) {
+    const off = (t ? 1 : -0.4) * m * 0.02
+    for (let seg = 0; seg < 8; seg++) {
+      const s0 = seg / 8, s1 = (seg + 1) / 8
+      const path = new Path2D()
+      let started = false
+      for (let j = 0; j <= 6; j++) {
+        const s = s0 + (s1 - s0) * j / 6, fx = head - s * L
+        if (fx < -0.1 || fx > 1.1) continue
+        const py = centre(fx, s) + off * (1 + s * 4)
+        if (started) path.lineTo(X(fx), py); else { path.moveTo(X(fx), py); started = true }
+      }
+      if (!started) continue
+      const fa = ends((s0 + s1) / 2) * (t ? 0.6 : 1)
+      ctx.strokeStyle = rgba(color, 0.1 * fa); ctx.lineWidth = m * 0.012; ctx.stroke(path)
+      ctx.strokeStyle = rgba(thread, 0.32 * fa); ctx.lineWidth = Math.max(0.7, m * 0.0022); ctx.stroke(path)
+    }
+  }
+  // the sand
+  levels.forEach((lv, k) => { ctx.fillStyle = rgba(color, lv); ctx.fill(grains[k]) })
+  ctx.fillStyle = rgba(mix(color, '#ffffff', 0.6), 1); ctx.fill(hot)
+  // soft out-of-focus specks floating round the ribbon
+  for (let i = 0, nb = Math.round(46 * amount); i < nb; i++) {
+    const s = hash(i * 5.13 + seed), fx = head - s * L * 1.1 + Math.sin(p * 3 + i) * 0.01
+    if (fx < -0.05 || fx > 1.05) continue
+    const g = (hash(i * 8.1 + seed) - 0.5) * 2
+    const py = centre(fx, s) + g * m * (0.12 + 0.38 * s)
+    const sz = m * (0.012 + hash(i * 2.9) * 0.035)
+    ctx.globalAlpha = a0 * 0.55 * Math.min(1, (1 - s) * 4) * (0.5 + 0.5 * Math.sin(p * 7 + i))
+    ctx.drawImage(haze, X(fx) - sz / 2, py - sz / 2, sz, sz)
+  }
+  ctx.restore()
+}
+
+/** a soft round glow in `color`, no hot core (the haze and the out-of-focus specks), drawn once per colour */
+const hazeSprites = new Map<string, HTMLCanvasElement>()
+function hazeSprite(color: string) {
+  let c = hazeSprites.get(color)
+  if (c) return c
+  c = document.createElement('canvas')
+  c.width = c.height = 64
+  const x = c.getContext('2d')!
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32)
+  g.addColorStop(0, rgba(mix(color, '#ffffff', 0.25), 1)); g.addColorStop(0.35, rgba(color, 0.55)); g.addColorStop(1, rgba(color, 0))
+  x.fillStyle = g
+  x.fillRect(0, 0, 64, 64)
+  if (hazeSprites.size > 16) hazeSprites.clear()
+  hazeSprites.set(color, c)
+  return c
+}
+
 /** an asset as a carousel picture (its frame now, for a video / GIF) */
 export function itemOf(a: Asset | undefined): Item | null {
   if (!a) return null
@@ -300,29 +468,35 @@ export function itemOf(a: Asset | undefined): Item | null {
  * Draw the layer's carousel at `clock`: the picture on, or the hand-over to the next one. Colour washes
  * (glitter, flash, dip…) are drawn onto the pictures themselves, so a cut-out PNG keeps its outline.
  */
-export function drawCarousel(ctx: Ctx, l: ImageLayer & { carousel: Carousel }, W: number, H: number, assets: Record<string, Asset>, clock: number, frames?: Record<string, CanvasImageSource>) {
+export function drawCarousel(ctx: Ctx, l: ImageLayer & { carousel: Carousel }, W: number, H: number, assets: Record<string, Asset>, clock: number, frames?: Record<string, CanvasImageSource>, pin = false) {
   if (l.opacity <= 0) return
   const c = l.carousel
-  const b: Box = { x: layerX(l, W), y: layerY(l, H), w: l.w, h: l.h }
-  const item = (id: string): Item | null => {
-    const a = assets[id]
+  const boxes = itemBoxes(l, W, H)
+  const item = (i: number, rel?: CarouselBox): Item | null => {
+    const a = assets[c.items[i]]
     if (!a) return null
-    const raw = frames?.[id] ?? assetFrame(a)
-    const src = l.key ? applyKey(raw, l.key, l.w, l.h) : raw
+    const raw = frames?.[a.id] ?? assetFrame(a)
+    const src = l.key ? applyKey(raw, l.key, boxes[i].w, boxes[i].h) : raw
     const [iw, ih] = srcSize(src)
-    return { src, iw: iw || a.img.naturalWidth || l.w, ih: ih || a.img.naturalHeight || l.h }
+    return { src, iw: iw || a.img.naturalWidth || 1, ih: ih || a.img.naturalHeight || 1, rel }
   }
-  const st = carouselAt(c, clock)
   ctx.save()
   ctx.globalAlpha *= l.opacity
   ctx.imageSmoothingQuality = 'high'
-  if (st.p <= 0) put(ctx, item(c.items[st.i]), b, c.fit)
-  else drawFx(ctx, fxAt(c, st.k), item(c.items[st.i]), item(c.items[st.j]), b, c, st.p, st.k)
+  // the editor, while it is picked: the picture being placed, held still
+  const st = pin ? { i: editIndex(c), j: 0, p: 0, k: 0 } : carouselAt(c, clock)
+  if (st.p <= 0) put(ctx, item(st.i), boxes[st.i], c.fit)
+  else {
+    // the hand-over fills both pictures' boxes; each draws into its own part of it
+    const u = unionBox([boxes[st.i], boxes[st.j]])
+    const rel = (b: CarouselBox) => ({ x: (b.x - u.x) / u.w, y: (b.y - u.y) / u.h, w: b.w / u.w, h: b.h / u.h })
+    drawFx(ctx, fxAt(c, st.k), item(st.i, rel(boxes[st.i])), item(st.j, rel(boxes[st.j])), u, c, st.p, st.k)
+  }
   ctx.restore()
 }
 
 /** transition `fx` from picture A to B in box `b`, `p` 0..1 (`seed`: this hand-over, for its random bits) */
-export function drawFx(ctx: Ctx, fx: CarouselFx, A: Item | null, B: Item | null, b: Box, c: Pick<Carousel, 'fit' | 'color' | 'color2' | 'wind'>, p: number, seed: number) {
+export function drawFx(ctx: Ctx, fx: CarouselFx, A: Item | null, B: Item | null, b: Box, c: Pick<Carousel, 'fit' | 'color' | 'color2' | 'wind'> & { dust?: number }, p: number, seed: number) {
   const e = smooth(p), fit = c.fit
   const { x, y, w, h } = b
   const cx = x + w / 2, cy = y + h / 2
@@ -392,7 +566,24 @@ export function drawFx(ctx: Ctx, fx: CarouselFx, A: Item | null, B: Item | null,
         // the glow: the picture added onto itself
         ctx.save(); ctx.globalCompositeOperation = 'lighter'; out(pic, glow * 0.5); ctx.restore()
       }
-      dust(ctx, b, c, p, seed, dir)
+      dust(ctx, b, c, p, seed, dir, c.dust ?? 1)
+      return
+    }
+    case 'glow-dust': {
+      // a ribbon of glowing sand flows across; the picture lights up under it and turns into the next
+      const dir = windOf(c, seed)
+      const glow = bell(clamp01((p - 0.25) / 0.6)) ** 1.3
+      const morph = smooth(clamp01((p - 0.4) / 0.3))
+      const pic = into(0, s => {
+        put(s, A, local, fit, 1 - morph); put(s, B, local, fit, morph)
+        wash(s, c.color, glow * 0.14)
+        const g = s.createRadialGradient(pw / 2, ph / 2, 0, pw / 2, ph / 2, Math.hypot(pw, ph) / 2)
+        g.addColorStop(0, rgba(mix(c.color, '#ffffff', 0.5), 0.45)); g.addColorStop(1, rgba(c.color, 0))
+        wash(s, g, glow)
+      })
+      out(pic)
+      if (glow > 0.01) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; out(pic, glow * 0.3); ctx.restore() }
+      sand(ctx, b, c.color, p, seed, dir, c.dust ?? 1)
       return
     }
     case 'sparkle': {

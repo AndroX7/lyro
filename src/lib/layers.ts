@@ -691,7 +691,11 @@ export function scaleLayer(l: Layer, k: number, x: number, y: number, ox: number
   if (l.kind === 'items') return { ...l, ...pos, w: Math.max(20, Math.round(l.w * k)), h: Math.max(20, Math.round(l.h * k)), ...(l.nameLook ? { nameLook: { ...l.nameLook, size: Math.max(4, Math.round(l.nameLook.size * k)), strokeW: Math.round(l.nameLook.strokeW * k * 10) / 10, glowB: Math.round(l.nameLook.glowB * k) } } : {}) }
   if (l.kind === 'shape') return { ...l, ...pos, w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), radius: Math.round(l.radius * k), strokeW: Math.round(l.strokeW * k * 10) / 10, glowB: Math.round(l.glowB * k) }
   const box = { w: Math.max(1, Math.round(l.w * k)), h: Math.max(1, Math.round(l.h * k)), glowB: Math.round(l.glowB * k), strokeW: Math.round(l.strokeW * k * 10) / 10 }
-  if (l.kind === 'image') return { ...l, ...pos, ...box }
+  if (l.kind === 'image') {
+    // a carousel's other pictures scale with it, each in its own place
+    const boxes = l.carousel?.boxes?.map(b => (b ? { x: Math.round(ox + (b.x - ox) * k), y: Math.round(oy + (b.y - oy) * k), w: Math.max(1, Math.round(b.w * k)), h: Math.max(1, Math.round(b.h * k)) } : null))
+    return { ...l, ...pos, ...box, ...(l.carousel && boxes ? { carousel: { ...l.carousel, boxes } } : {}) }
+  }
   return { ...l, ...pos, ...box, radius: Math.round(l.radius * k), borderW: Math.round(l.borderW * k * 10) / 10 }
 }
 

@@ -1290,3 +1290,5 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 .car-colors{margin-top:6px}
 .car-make{margin-top:8px;width:100%;justify-content:center}
 .ads-car{margin-top:10px;padding:10px;border:1px solid var(--line-2);border-radius:10px;background:var(--panel-2)}
+.car-thumb{cursor:pointer}
+.car-thumb.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}

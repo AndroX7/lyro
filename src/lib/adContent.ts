@@ -238,7 +238,7 @@ export async function addAdMedia(i: number): Promise<string | null> {
 
 /** Add a carousel to ad `i`: several pictures / videos taking turns in one box (over the left column to begin with); returns its layer id. */
 export async function addAdCarousel(i: number): Promise<string | null> {
-  const { pickCarouselMedia, newCarousel } = await import('./carouselActions')
+  const { pickCarouselMedia, newCarousel, boxesFor } = await import('./carouselActions')
   const assets = await pickCarouselMedia()
   const st = state()
   if (!assets.length || !st || !st.list[i]) return null
@@ -247,8 +247,9 @@ export async function addAdCarousel(i: number): Promise<string | null> {
   const k = Math.min(1, (W / 3) / nw, (H / 3) / nh)
   const w = Math.max(1, Math.round(nw * k)), h = Math.max(1, Math.round(nh * k))
   const colW = W * (1 - st.ads.scale)
-  const l = newImageLayer({ name: 'Carousel', assetId: assets[0].id, w, h, ad: st.list[i].id, carousel: newCarousel(assets.map(a => a.id)) }, st.doc.layers.length)
-  l.x = Math.round(Math.max(0, colW / 2 - w / 2)); l.y = Math.round(H / 2 - h / 2)
+  const x = Math.round(Math.max(0, colW / 2 - w / 2)), y = Math.round(H / 2 - h / 2), base = { x, y, w, h }
+  // each picture in its own box (as tall as the first, its own proportions)
+  const l = newImageLayer({ name: 'Carousel', assetId: assets[0].id, w, h, x, y, ad: st.list[i].id, carousel: { ...newCarousel(assets.map(a => a.id)), boxes: [base, ...boxesFor(base, assets.slice(1))], edit: 0 } }, st.doc.layers.length)
   put(st.doc, st.ads, st.list, st.current, withMedia(st.doc, st.ads, [l]))
   return l.id
 }

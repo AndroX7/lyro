@@ -667,7 +667,7 @@ export function Stage() {
     const t = s.animStart == null ? undefined : (now - s.animStart) / 1000
     const groupT: Record<string, number> = {}
     for (const [g, at] of Object.entries(s.groupReplay)) groupT[g] = (now - at) / 1000
-    if (ctx) drawScene(ctx, s.doc, frameRef.current, s.assets, { skipId, placeholders: true, t, groupT })
+    if (ctx) drawScene(ctx, s.doc, frameRef.current, s.assets, { skipId, placeholders: true, t, groupT, carouselPin: s.sel })
   }, [])
   // Video playback, animation preview and edits all ask for redraws; they share one draw per frame.
   const drawQueued = useRef(false)
