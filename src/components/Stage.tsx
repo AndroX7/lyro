@@ -22,6 +22,7 @@ import { createFrameReader, formatTime, isAnimated, type Background } from '../l
 import { movingAssets } from '../lib/media'
 import { advanceCounter } from '../lib/generator'
 import { hasEndlessLoops, hasSmoothMotion } from '../lib/loops'
+import { carouselsMoving, hasCarousel } from '../lib/carousel'
 import { marksAnimating } from '../lib/marks'
 import { onElimPreview } from '../lib/elimFx'
 import { onFxReady } from '../lib/gl3d'
@@ -252,16 +253,18 @@ function useMediaPlayback(redraw: () => void) {
   // video / GIF elements and running text need every frame (smooth motion); effects and snow get 30 fps
   const media = useStore(s => movingAssets(s.doc, s.assets).length > 0 || hasSmoothMotion(s.doc))
   const fx = useStore(s => hasEndlessLoops(s.doc))
+  // a carousel rests at 30 fps and hands over at every frame
+  const car = useStore(s => hasCarousel(s.doc))
   useEffect(() => {
     if (!media && !fx) return
     let raf = 0, last = 0
     const loop = (now: number) => {
-      if (media || now - last >= 1000 / 30 - 2) { last = now; redraw() }
+      if (media || (car && carouselsMoving(useStore.getState().doc, performance.now() / 1000)) || now - last >= 1000 / 30 - 2) { last = now; redraw() }
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [media, fx, redraw])
+  }, [media, fx, car, redraw])
 }
 
 /**

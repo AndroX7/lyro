@@ -23,17 +23,23 @@ let openPicker: HTMLInputElement | null = null
  * never arrives (the picker closed and nothing happened).
  */
 export function pickFile(accept: string): Promise<File | null> {
+  return pickFiles(accept, false).then(f => f[0] ?? null)
+}
+
+/** The system file picker, several files at once (`many`); resolves to the files picked (none when cancelled). */
+export function pickFiles(accept: string, many = true): Promise<File[]> {
   return new Promise(resolve => {
     openPicker?.remove()
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = accept
+    input.multiple = many
     input.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0'
     input.tabIndex = -1
     input.setAttribute('aria-hidden', 'true')
     openPicker = input
     let done = false
-    const finish = (f: File | null) => {
+    const finish = (f: File[]) => {
       if (done) return
       done = true
       resolve(f)
@@ -41,9 +47,9 @@ export function pickFile(accept: string): Promise<File | null> {
       setTimeout(() => { input.remove(); if (openPicker === input) openPicker = null }, 1000)
     }
     // Safari fires 'input' in some versions, 'change' in others
-    input.addEventListener('change', () => finish(input.files?.[0] ?? null))
-    input.addEventListener('input', () => finish(input.files?.[0] ?? null))
-    input.addEventListener('cancel', () => finish(null))
+    input.addEventListener('change', () => finish([...input.files ?? []]))
+    input.addEventListener('input', () => finish([...input.files ?? []]))
+    input.addEventListener('cancel', () => finish([]))
     document.body.appendChild(input)
     input.click()
   })

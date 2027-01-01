@@ -7,12 +7,14 @@ import { InPopup } from './inPopup'
 import { ImageFitSeg } from './ShapeInspector'
 import { Icon } from './icons'
 import { AD_SCALE, adBreakOf } from '../lib/ads'
-import { BLOCKS, MAX_ADS, addAd, addBlock, blockEdgeAt, edgePatches, type BlockEdge, removeBlock, resizeAdArea, splitBlock, withAdArea, addAdMedia, addAdText, adBlocks, adFields, adsOf, docShowing, itemsOf, mediaOf, moveAd, moveAdItem, paintBlocks, pickAdPic, setBlockCount, removeAd, removeAdMedia, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
+import { BLOCKS, MAX_ADS, addAd, addBlock, blockEdgeAt, edgePatches, type BlockEdge, removeBlock, resizeAdArea, splitBlock, withAdArea, addAdMedia, addAdCarousel, addAdText, adBlocks, adFields, adsOf, docShowing, itemsOf, mediaOf, moveAd, moveAdItem, paintBlocks, pickAdPic, setBlockCount, removeAd, removeAdMedia, renameAd, setAdPic, setAdText, switchAd } from '../lib/adContent'
 import { addAdBreak, pickShapeImage, setAdBreak, setAdSpeed } from '../lib/gameSet'
 import { drawScene } from '../lib/render'
 import { inGroup } from '../lib/groups'
 import { layerRect, layerX, layerY, snapMove, type Rect } from '../lib/geometry'
 import { assetLabel } from '../lib/media'
+import { isCarousel } from '../lib/carousel'
+import { CarouselSection } from './CarouselSection'
 
 /**
  * The Ads popup: creating the ad break (a layout: the ready-made template or custom, and how many
@@ -224,7 +226,11 @@ function TemplateAds({ ads }: { ads: AdBreak }) {
           <legend>Pictures &amp; videos <span className="dim">(this ad only)</span></legend>
           <p className="help sub">Drag them anywhere on the preview (the corner resizes, a side stretches it that way only); they show only while “{ad.name}” is on. On the canvas they move like any layer.</p>
           {media.map(l => <MediaRow key={l.id} l={l} on={l.id === focus} onFocus={() => setFocus(l.id)} />)}
-          <button className="btn" onClick={() => void addAdMedia(sel).then(id => id && setFocus(id))}><Icon.plus />Add picture / video</button>
+          <div className="mini-btns">
+            <button className="btn" onClick={() => void addAdMedia(sel).then(id => id && setFocus(id))}><Icon.plus />Add picture / video</button>
+            <button className="btn" onClick={() => void addAdCarousel(sel).then(id => id && setFocus(id))} title="Several pictures / videos taking turns in one box, with a transition"><Icon.plus />Add carousel</button>
+          </div>
+          {focused && isCarousel(focused) && <div className="ads-car"><CarouselSection l={focused} /></div>}
         </fieldset>
         <div className="ads-fields">
           {sections.map(sec => (
@@ -304,7 +310,7 @@ function MediaRow({ l, on, onFocus }: { l: ImageLayer; on: boolean; onFocus: () 
   return (
     <div className={'ads-pic ads-mrow' + (on ? ' on' : '')} onPointerDown={onFocus}>
       <span className="ads-thumb">{asset ? <img src={asset.url} alt="" /> : null}</span>
-      <span className="ads-mname" title={l.name}>{l.name}<span className="dim"> · {assetLabel(asset)}</span></span>
+      <span className="ads-mname" title={l.name}>{l.name}<span className="dim"> · {isCarousel(l) ? `Carousel, ${l.carousel.items.length}` : assetLabel(asset)}</span></span>
       <input type="range" min={16} max={W} step={1} value={Math.min(W, l.w)} aria-label={`${l.name} size`}
         onChange={e => resize(Number(e.target.value))} onPointerUp={() => commit()} onKeyUp={() => commit()} />
       <button className="btn icon danger" onClick={() => removeAdMedia(l.id)} aria-label={`Remove ${l.name}`} title="Remove"><Icon.trash /></button>
@@ -561,6 +567,7 @@ function CustomAds({ ads }: { ads: AdBreak }) {
           {mode === 'items' && <>
             <button className="btn" onClick={() => add(addAdText(sel))}><Icon.plus />Text</button>
             <button className="btn" onClick={() => void addAdMedia(sel).then(add)}><Icon.plus />Picture / video</button>
+            <button className="btn" onClick={() => void addAdCarousel(sel).then(add)} title="Several pictures / videos taking turns in one box, with a transition"><Icon.plus />Carousel</button>
           </>}
         </div>
         <LayoutCanvas i={sel} adId={ad.id} movable={movable} focus={focus} onFocus={choose} numbers={mode === 'blocks' ? blocks : null} hover={hover} area={mode === 'blocks'}
@@ -599,7 +606,7 @@ function CustomAds({ ads }: { ads: AdBreak }) {
 /** One of the ad's texts / pictures / videos: pick it, put it over / under the others, duplicate or remove it. */
 function ItemRow({ l, on, first, last, onPick }: { l: Layer; on: boolean; first: boolean; last: boolean; onPick: () => void }) {
   const url = useStore(s => (l.kind === 'image' ? s.assets[l.assetId]?.url : undefined))
-  const kind = useStore(s => (l.kind === 'image' ? assetLabel(s.assets[l.assetId]) : 'Text'))
+  const kind = useStore(s => (l.kind === 'image' ? (isCarousel(l) ? `Carousel, ${l.carousel.items.length}` : assetLabel(s.assets[l.assetId])) : 'Text'))
   const { duplicateLayers, removeLayers, setLayer, commit } = useStore.getState()
   return (
     <div className={'ads-pic ads-mrow ads-irow' + (on ? ' on' : '')} onClick={onPick}>

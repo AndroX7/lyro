@@ -167,6 +167,20 @@ export const SECTIONS: Section[] = [
     </>,
   },
   {
+    id: 'carousel', title: 'Carousel', group: 'Building', keywords: 'carousel slideshow slides gallery pictures rotate transition glitter fade sparkle confetti wipe slide push heart star cube flip shatter ads',
+    summary: 'Several pictures or videos taking turns in one box, each handing over with a transition of your choice.',
+    body: () => <>
+      <p>A <b>carousel</b> shows pictures, GIFs or videos one after the other in the same box, then starts over. Use it for sponsors, a photo gallery or a product rotation, on the overlay or inside an ad.</p>
+      <Steps items={[
+        { title: 'Add one', body: <>Open <b>+ Add</b> and pick <b>Carousel</b>, then select several files at once. In the Ads popup, use <b>+ Carousel</b> (Texts &amp; media) or <b>Add carousel</b>. An existing picture becomes one with <b>Make a carousel: add pictures…</b> in its Media tab.</> },
+        { title: 'Order the pictures', body: <>In the Media tab, hover a thumbnail to move it earlier (‹) or later (›), or remove it (×). <b>+</b> adds more (up to 30).</> },
+        { title: 'Pick the transition', body: <>Around 40 of them, with a live preview: <b>Glitter fade</b> (its colours are yours to pick), sparkle reveal, confetti, flash, light leak, dip to colour, crossfade, zoom, pixelate, glitch, slides and pushes in four directions, wipes, clock wipe, blinds, falling bars, tiles, circle, diamond, heart, star, raindrops, card flip, cube, spin, shatter, or <b>Random</b> for a different one each time.</> },
+        { title: 'Timing and fit', body: <><b>Each picture stays</b> sets how long each one shows, <b>Transition length</b> how long the hand-over takes. <b>Fill</b> crops each picture to the box, <b>Fit</b> shows it whole, <b>Stretch</b> fills it exactly.</> },
+      ]} />
+      <p>It moves, resizes, glows and animates like any picture, and plays in the editor, in OBS and in GIF / MP4 exports.</p>
+    </>,
+  },
+  {
     id: 'frames', title: 'Frames', group: 'Building', keywords: 'shape circle hexagon diamond rounded square photo crop fit zoom pan border canva',
     summary: 'Shaped photo slots: whatever you drop in is cropped to fit, like Canva frames.',
     body: () => <>

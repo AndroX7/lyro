@@ -1,4 +1,5 @@
 import type { GroupFx as GroupFxT, ImageFx, ImageLook, LayerAnim as LayerAnimT, TextFx, KeyScreen, ScreenQuad} from '../types'
+import { normalizeCarousel } from './carousel'
 import { IMAGE_FX_IDS } from './imagefx'
 import { TEXT_FX_IDS } from './textfx'
 import { ALIGNS } from './textAlign'
@@ -595,6 +596,7 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
       lockAspect: bool(r.lockAspect, d.lockAspect),
       key: normalizeKey(r.key),
       ...(r.base === true ? { base: true } : {}),
+      ...(() => { const carousel = normalizeCarousel(r.carousel); return carousel ? { carousel } : {} })(),
       ...look(),
     }
   }
@@ -658,6 +660,7 @@ export const docAssetIds = (d: { layers: Layer[]; bgKey: ChromaKey | null; elimF
 
 /** Images used by a layer: an image layer's picture, a filled frame's, a bracket's team logos. */
 export function layerAssetIds(l: Layer): string[] {
+  if (l.kind === 'image' && l.carousel) return [...new Set([...(l.assetId && l.assetId !== BG_ASSET ? [l.assetId] : []), ...l.carousel.items])].concat(keyAssetIds(l.key))
   if (l.kind === 'image' || l.kind === 'frame') return [...(l.assetId && l.assetId !== BG_ASSET ? [l.assetId] : []), ...keyAssetIds(l.key)]
   if (l.kind === 'bracket') return [...Object.values(l.logos), ...(l.eventLogo ? [l.eventLogo] : []), ...(l.travelImage ? [l.travelImage] : [])]
   if (l.kind === 'table') return l.style.panelImg ? [l.style.panelImg] : []

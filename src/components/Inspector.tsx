@@ -11,6 +11,9 @@ import { isFixed } from '../lib/genFx'
 import { TableInspector } from './TableInspector'
 import { ShapeInspector, Slider } from './ShapeInspector'
 import { ItemsInspector } from './ItemsInspector'
+import { CarouselSection } from './CarouselSection'
+import { isCarousel } from '../lib/carousel'
+import { addCarouselItems } from '../lib/carouselActions'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { realBoldWeight } from '../lib/fontList'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
@@ -807,7 +810,7 @@ function ImageInspector({ l }: { l: ImageLayer }) {
           <button className="btn" onClick={() => void pickAndImportBackground()}><Icon.image />Replace overlay…</button>
           <button className="btn" onClick={() => resetImageSize(l.id)} title="Back to covering the whole canvas">Fill canvas</button>
         </div>
-      </div> : <div className="sec">
+      </div> : isCarousel(l) ? <CarouselSection l={l} /> : <div className="sec">
         <div className="sec-h"><span className="eyebrow">{assetLabel(asset)}</span>{asset?.media && <span className="pill auto">Loops</span>}</div>
         <div className="img-preview">
           <div className="thumb">{asset ? <img src={asset.url} alt="" /> : <Icon.warn />}</div>
@@ -820,6 +823,7 @@ function ImageInspector({ l }: { l: ImageLayer }) {
           <button className="btn" onClick={() => replaceLayerImage(l.id)}><Icon.image />Replace…</button>
           <button className="btn" disabled={!asset} onClick={() => resetImageSize(l.id)} title="Reset to the original pixel size">Original size</button>
         </div>
+        <button className="btn car-make" onClick={() => void addCarouselItems(l.id)} title="Add more pictures or videos: they take turns in this box, with a transition of your choice"><Icon.plus />Make a carousel: add pictures…</button>
       </div>}
       <LayerKey l={l} />
       </> },

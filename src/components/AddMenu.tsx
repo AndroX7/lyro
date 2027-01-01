@@ -13,6 +13,7 @@ import { addItemsCard } from '../lib/items'
 import { openBracketDialog } from '../lib/bracketActions'
 import { openTableDialog } from '../lib/tableActions'
 import { addChatBox } from '../lib/chatActions'
+import { addCarousel } from '../lib/carouselActions'
 import generatorUrl from '../assets/generator.png'
 
 /** a shape of this form in the middle of the canvas, selected */
@@ -71,6 +72,7 @@ export function AddMenu() {
             <div className="add-grid">
               <Tile icon={<Icon.text />} title="Text" note="A text box in the centre" onClick={run(addText)} />
               <Tile icon={<Icon.image />} title="Image or video" note="Logo, sticker, GIF or MP4" onClick={run(pickAndAddImage)} />
+              <Tile icon={<Icon.image />} title="Carousel" note="Pictures taking turns, with transitions" onClick={run(() => void addCarousel())} />
               <Tile icon={<Icon.frame />} title="Frame" note="A slot a photo fits into" onClick={run(addFrame)} />
               <Tile icon={<span className="add-wx" aria-hidden="true">🌦</span>} title="Weather" note="Snow, leaves, mist, storm" onClick={run(openWeatherSettings)} />
             </div>
@@ -158,6 +160,7 @@ export function AddPalette() {
         <PTile disabled={off} icon={<Icon.text />} label="Draw box" title="Drag a box on the image to place text (T)" on={tool === 'text'}
           onClick={() => useStore.getState().setTool(tool === 'text' ? 'select' : 'text')} />
         <PTile disabled={off} icon={<Icon.image />} label="Media" title="A logo, sticker, GIF or video (or drop / paste a file)" onClick={run(pickAndAddImage)} />
+        <PTile disabled={off} icon={<Icon.image />} label="Carousel" title="Several pictures / videos taking turns in one box, with a transition of your choice (glitter fade, slides, wipes, shapes, 3D…)" onClick={run(() => void addCarousel())} />
         <PTile disabled={off} icon={<Icon.frame />} label="Frame" title="A shaped slot: drop a photo on it and it fits the shape" onClick={run(addFrame)} />
         <PTile disabled={off} icon={<Icon.shape />} label="Shape" title="Rectangle, circle, star, arrow, line…" on={fly?.kind === 'shape'} onClick={open('shape', 190)} />
         <PTile disabled={off} icon={<img className="pal-img" src={generatorUrl} alt="" />} label="Generator" title="A generator icon with a linked count (5 → 0)" onClick={run(() => void addGenerator())} />

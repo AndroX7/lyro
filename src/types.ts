@@ -207,6 +207,38 @@ export interface ImageLayer extends LayerBase, ImageLook {
   key: ChromaKey | null
   /** the overlay (or a picture merged from it): the weather's back pass is drawn just over it */
   base?: boolean
+  /** a carousel: several pictures / videos taking turns in this box (absent = a single picture, `assetId`) */
+  carousel?: Carousel
+}
+
+/** how one carousel picture gives way to the next */
+export type CarouselFx =
+  | 'glitter-fade' | 'fade' | 'dip' | 'flash' | 'light-leak'
+  | 'slide-left' | 'slide-right' | 'slide-up' | 'slide-down'
+  | 'push-left' | 'push-right' | 'push-up' | 'push-down'
+  | 'wipe-left' | 'wipe-right' | 'wipe-up' | 'wipe-down' | 'wipe-diagonal' | 'clock'
+  | 'iris' | 'diamond' | 'heart' | 'star' | 'ripple'
+  | 'blinds' | 'blinds-v' | 'bars' | 'tiles' | 'pixelate' | 'glitch' | 'shatter'
+  | 'zoom-in' | 'zoom-out' | 'spin' | 'flip' | 'flip-v' | 'cube'
+  | 'sparkle' | 'confetti' | 'random'
+
+/** cover: fills the box, cropped · contain: all of it, the rest see-through · stretch: to the box */
+export type CarouselFit = 'cover' | 'contain' | 'stretch'
+
+/** Pictures / videos shown one after the other in an image layer's box, each handing over with a transition. */
+export interface Carousel {
+  /** asset ids in order (the layer's `assetId` is the first one) */
+  items: string[]
+  /** seconds each one stays before the next comes in */
+  hold: number
+  /** seconds the transition takes */
+  dur: number
+  fx: CarouselFx
+  /** the transition's colour (glitter, the dip, the flash, wipe edges, confetti…) */
+  color: string
+  /** its second colour (glitter, confetti, light leak) */
+  color2: string
+  fit: CarouselFit
 }
 
 export type FrameShape = 'circle' | 'rounded' | 'rect' | 'hexagon' | 'diamond'

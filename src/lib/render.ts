@@ -21,6 +21,7 @@ import { drawTableLayer } from './tableDraw'
 import { drawShapeLayer, traceForm } from './shapeDraw'
 import { drawItemsLayer, itemsLoopLength } from './itemsDraw'
 import { popFrame } from './itemsPop'
+import { drawCarousel, isCarousel } from './carousel'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 import { BG_ASSET, isBaseLayer, isBgLayer } from './layers'
 import { adBreakOf, adFrame } from './ads'
@@ -670,7 +671,12 @@ export function drawScene(
       else if (l.kind === 'image') {
         const own = l.assetId === BG_ASSET
         const asset = own ? (bg ? BG_PSEUDO : undefined) : assets[l.assetId], src = own ? bg ?? undefined : opts.frames?.[l.assetId]
-        if (!hasLook(l)) drawImageLayer(c, l, W, H, asset, src, assets, opts.frames)
+        // a carousel: its pictures taking turns (the glow / outline / effects follow whichever is on)
+        if (!own && isCarousel(l)) {
+          if (!hasLook(l)) drawCarousel(c as CanvasRenderingContext2D, l, W, H, assets, clock, opts.frames)
+          else drawWithLook(c, l, W, H, clock, l.carousel.items.join('|'), true, !!opts.frames,
+            (cc, solid) => drawCarousel(cc, solid ? { ...l, opacity: 1 } : l, W, H, assets, clock, opts.frames))
+        } else if (!hasLook(l)) drawImageLayer(c, l, W, H, asset, src, assets, opts.frames)
         else drawWithLook(c, l, W, H, clock, own ? (bg ? bgVer(bg) : '') : asset?.url ?? '', (own ? !!bg && bgMoves(bg) : !!asset?.media) || screensMove(l.key, assets), own || !!src,
           (cc, solid) => drawImageLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, src, assets, opts.frames))
       } else if (l.kind === 'frame') {
@@ -712,7 +718,7 @@ export function drawScene(
     // a layer that does not move can keep its darkened bitmap: video / GIF, text effects and animations redo it per frame
     const own = isBgLayer(l)
     const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
-    const still = !a && !gstates.length && !fx && !marq && !claws && !asset?.media && !(own && (!bg || bgMoves(bg))) && !hasImageFx(l) && !(gens && l.link && gens.has(l.link)) && !(l.kind === 'bracket' && (l.loop || bracketNameFx(l) > 0)) && !(l.kind === 'items' && itemsLoopLength(l) > 0)
+    const still = !a && !gstates.length && !fx && !marq && !claws && !asset?.media && !(own && (!bg || bgMoves(bg))) && !hasImageFx(l) && !isCarousel(l) && !(gens && l.link && gens.has(l.link)) && !(l.kind === 'bracket' && (l.loop || bracketNameFx(l) > 0)) && !(l.kind === 'items' && itemsLoopLength(l) > 0)
     drawMarked(ctx, W, H, area, mp, paint, still ? l : undefined, `${fontEpoch}|${own && bg ? bgVer(bg) : asset?.url ?? ''}|${!!opts.placeholders}`)
     if (place) ctx.restore()
   }

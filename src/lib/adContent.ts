@@ -236,6 +236,23 @@ export async function addAdMedia(i: number): Promise<string | null> {
   return l.id
 }
 
+/** Add a carousel to ad `i`: several pictures / videos taking turns in one box (over the left column to begin with); returns its layer id. */
+export async function addAdCarousel(i: number): Promise<string | null> {
+  const { pickCarouselMedia, newCarousel } = await import('./carouselActions')
+  const assets = await pickCarouselMedia()
+  const st = state()
+  if (!assets.length || !st || !st.list[i]) return null
+  const { width: W, height: H } = st.doc
+  const { naturalWidth: nw, naturalHeight: nh } = assets[0].img
+  const k = Math.min(1, (W / 3) / nw, (H / 3) / nh)
+  const w = Math.max(1, Math.round(nw * k)), h = Math.max(1, Math.round(nh * k))
+  const colW = W * (1 - st.ads.scale)
+  const l = newImageLayer({ name: 'Carousel', assetId: assets[0].id, w, h, ad: st.list[i].id, carousel: newCarousel(assets.map(a => a.id)) }, st.doc.layers.length)
+  l.x = Math.round(Math.max(0, colW / 2 - w / 2)); l.y = Math.round(H / 2 - h / 2)
+  put(st.doc, st.ads, st.list, st.current, withMedia(st.doc, st.ads, [l]))
+  return l.id
+}
+
 /** Add a text to ad `i` (it starts in the middle of the left column, on top); returns its layer id. */
 export function addAdText(i: number): string | null {
   const st = state()

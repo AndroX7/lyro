@@ -14,6 +14,7 @@ import { ensureFxAssets } from './gl3d'
 import { createFrameReader, disposeBackground, loadBackground, type Background, type FrameReader } from './background'
 import { loadAsset, movingAssets } from './media'
 import { hasEndlessLoops, hasSmoothMotion } from './loops'
+import { carouselsMoving } from './carousel'
 import { marksAnimating } from './marks'
 import { adsAnimating } from './ads'
 import { onPopWake, popAnimating } from './itemsPop'
@@ -321,7 +322,7 @@ export function createPlayer(opts: PlayerOptions) {
     for (const [g, at] of rt.groupStart) groupT[g] = (now - at) / 1000
     drawScene(ctx, doc, src, rt.assets, { t, groupT })
     const groupMoving = Object.entries(groupT).some(([g, gt]) => groupAnimatingAt(doc, g, gt))
-    const busy = (bg && bg.kind !== 'image') || groupMoving || t < 0 || chatAnimating(doc, now) || bracketsAnimating() || tablesAnimating() || hasSmoothMotion(doc) || animatingAt(doc, t) || movingAssets(doc, rt.assets).length > 0 || marksAnimating() || adsAnimating() || popAnimating()
+    const busy = (bg && bg.kind !== 'image') || groupMoving || t < 0 || chatAnimating(doc, now) || bracketsAnimating() || tablesAnimating() || hasSmoothMotion(doc) || carouselsMoving(doc, performance.now() / 1000) || animatingAt(doc, t) || movingAssets(doc, rt.assets).length > 0 || marksAnimating() || adsAnimating() || popAnimating()
     return { busy: !!busy, fxOnly: !busy && hasEndlessLoops(doc) }
   }
 
