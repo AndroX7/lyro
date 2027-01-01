@@ -214,18 +214,42 @@ function edgeGlow(ctx: Ctx, b: Box, axis: 'x' | 'y', at: number, color: string, 
 /** which way the wind blows the glitter at hand-over `seed`: 1 = to the right, -1 = to the left */
 const windOf = (c: Pick<Carousel, 'wind'>, seed: number) => (c.wind === 'left' ? -1 : c.wind === 'alt' ? (Math.abs(seed) % 2 ? -1 : 1) : 1)
 
+/** a soft glowing dot in `color` (white-hot in the middle), drawn once per colour and reused */
+const glowSprites = new Map<string, HTMLCanvasElement>()
+function glowSprite(color: string) {
+  let c = glowSprites.get(color)
+  if (c) return c
+  c = document.createElement('canvas')
+  c.width = c.height = 64
+  const x = c.getContext('2d')!
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32)
+  g.addColorStop(0, 'rgba(255,255,255,1)')
+  g.addColorStop(0.1, 'rgba(255,255,255,0.95)')
+  g.addColorStop(0.2, rgba(color, 0.85))
+  g.addColorStop(0.45, rgba(color, 0.28))
+  g.addColorStop(0.75, rgba(color, 0.07))
+  g.addColorStop(1, rgba(color, 0))
+  x.fillStyle = g
+  x.fillRect(0, 0, 64, 64)
+  if (glowSprites.size > 16) glowSprites.clear()
+  glowSprites.set(color, c)
+  return c
+}
+
 /**
- * Glitter dust carried by the wind across box `b` (a little past its edges): specks streaming in from one
- * side with a fluttering drift and short trails, the odd one twinkling, densest while the pictures swap.
- * Specks are batched into one path per colour, so hundreds of them cost a few fills.
+ * Glowing glitter dust carried by the wind across box `b` (a little past its edges): specks streaming in
+ * from one side with a fluttering drift, each a white-hot core in a halo of its colour, flickering, with a
+ * faint glowing trail; the odd one flares into a glint. Densest while the pictures swap. The halo is one
+ * small sprite per colour, so hundreds of specks cost a few hundred tiny draws.
  */
 function dust(ctx: Ctx, b: Box, c: Pick<Carousel, 'color' | 'color2'>, p: number, seed: number, dir: number) {
   const { x, y, w, h } = b
-  const m = Math.min(w, h), pad = m * 0.08
-  const n = Math.round(Math.min(420, Math.max(120, w * h / 500)))
+  const m = Math.min(w, h), pad = m * 0.1
+  const n = Math.round(Math.min(380, Math.max(110, w * h / 550)))
   const cols = [c.color, c.color2, '#ffffff']
-  const paths = cols.map(() => new Path2D())
+  const sprites = cols.map(glowSprite)
   const trails = cols.map(() => new Path2D())
+  const specks: [number, number, number, number, number][] = []
   const glints: [number, number, number, string, number, number][] = []
   for (let i = 0; i < n; i++) {
     // every speck is out the other side by the end (the slow ones just in time)
@@ -233,29 +257,34 @@ function dust(ctx: Ctx, b: Box, c: Pick<Carousel, 'color' | 'color2'>, p: number
     const u = (p - d) / (1 - d) * sp
     if (u <= 0 || u >= 1) continue
     const y0 = hash(i * 4.9 + seed * 3)
-    // gusts: each speck rides a wave, drifting down a little as it goes
+    // gusts: each speck rides a wave, drifting a little as it goes
     const fx = -0.12 + 1.24 * u
     const px = x + (dir > 0 ? fx : 1 - fx) * w
     const py = y + (y0 + Math.sin(u * 7 + i * 1.7) * 0.05 + (u - 0.5) * 0.08 * (hash(i + 3) - 0.3)) * h
-    const r = m * (0.004 + hash(i * 7.3) * 0.011)
-    const a = Math.min(1, u * 6, (1 - u) * 5)
+    const r = m * (0.003 + hash(i * 7.3) ** 2 * 0.01)
+    // fades in and out at the ends, and flickers on the way
+    const flick = 0.6 + 0.4 * Math.sin(p * (26 + hash(i * 5.5) * 30) + i * 2.3)
+    const a = Math.min(1, u * 6, (1 - u) * 5) * flick
+    if (a <= 0.02) continue
     const k = i % 6 === 0 ? 2 : i % 2
-    if (a <= 0) continue
-    paths[k].moveTo(px + r, py); paths[k].arc(px, py, r, 0, Math.PI * 2)
-    // a short streak behind it, against the wind
-    const tl = r * (4 + hash(i) * 6)
-    trails[k].moveTo(px, py - r * 0.5); trails[k].lineTo(px - dir * tl, py); trails[k].lineTo(px, py + r * 0.5); trails[k].closePath()
-    if (i % 9 === 0) glints.push([px, py, r * (3 + 3 * Math.sin(p * 30 + i) ** 2), cols[k], a, p * 5 + i])
+    specks.push([px, py, r, a, k])
+    // a faint streak of light behind it, against the wind
+    const tl = r * (5 + hash(i) * 8)
+    trails[k].moveTo(px, py - r * 0.45); trails[k].lineTo(px - dir * tl, py); trails[k].lineTo(px, py + r * 0.45); trails[k].closePath()
+    if (i % 10 === 0) glints.push([px, py, r * (3.5 + 3 * Math.sin(p * 30 + i) ** 2), cols[k], a, p * 5 + i])
   }
   ctx.save()
   ctx.beginPath(); ctx.rect(x - pad, y - pad, w + pad * 2, h + pad * 2); ctx.clip()
-  // the specks in their own colours (over the picture, so gold stays gold on blue), then a glimmer added on
-  cols.forEach((col, k) => {
-    ctx.fillStyle = rgba(col, 0.4); ctx.fill(trails[k])
-    ctx.fillStyle = rgba(col, 0.95); ctx.fill(paths[k])
-  })
   ctx.globalCompositeOperation = 'lighter'
-  cols.forEach((col, k) => { if (k < 2) { ctx.fillStyle = rgba(col, 0.35); ctx.fill(paths[k]) } })
+  cols.forEach((col, k) => { ctx.fillStyle = rgba(col, 0.3); ctx.fill(trails[k]) })
+  const a0 = ctx.globalAlpha
+  for (const [px, py, r, a, k] of specks) {
+    // the halo reaches about five times the speck's size
+    const s = r * 10
+    ctx.globalAlpha = a0 * a
+    ctx.drawImage(sprites[k], px - s / 2, py - s / 2, s, s)
+  }
+  ctx.globalAlpha = a0
   for (const [gx, gy, gs, col, a, t] of glints) glint(ctx, gx, gy, gs, col, a, t)
   ctx.restore()
 }
