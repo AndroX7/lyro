@@ -222,7 +222,7 @@ function TemplateAds({ ads }: { ads: AdBreak }) {
         <AdActions ads={ads} ad={ad} sel={sel} current={current} />
         <fieldset className="ads-sec ads-media">
           <legend>Pictures &amp; videos <span className="dim">(this ad only)</span></legend>
-          <p className="help sub">Drag them anywhere on the preview (the corner resizes); they show only while “{ad.name}” is on. On the canvas they move like any layer.</p>
+          <p className="help sub">Drag them anywhere on the preview (the corner resizes, a side stretches it that way only); they show only while “{ad.name}” is on. On the canvas they move like any layer.</p>
           {media.map(l => <MediaRow key={l.id} l={l} on={l.id === focus} onFocus={() => setFocus(l.id)} />)}
           <button className="btn" onClick={() => void addAdMedia(sel).then(id => id && setFocus(id))}><Icon.plus />Add picture / video</button>
         </fieldset>
@@ -266,6 +266,31 @@ function PicField({ name, id, onPick, onClear }: { name: string; id: string; onP
   )
 }
 
+/** the size handles: the corner (proportions kept unless the layer is set free; Shift flips it), the sides (that way only) */
+type SizeHandle = 'se' | 'e' | 'w' | 's' | 'n'
+/** the handles of box `b` and where they sit (a text has no top / bottom ones: its height follows its lines) */
+function handlesOf(b: Rect, text: boolean): [SizeHandle, number, number][] {
+  const mx = b.x + b.w / 2, my = b.y + b.h / 2
+  const out: [SizeHandle, number, number][] = [['se', b.x + b.w, b.y + b.h], ['e', b.x + b.w, my], ['w', b.x, my]]
+  if (!text) out.push(['s', mx, b.y + b.h], ['n', mx, b.y])
+  return out
+}
+/** the handle of box `b` under point `p` (within `tol`), the corner first */
+function handleAt(b: Rect, p: { x: number; y: number }, tol: number, text: boolean): SizeHandle | null {
+  for (const [h, x, y] of handlesOf(b, text)) if (Math.abs(p.x - x) < tol && Math.abs(p.y - y) < tol) return h
+  return null
+}
+const handleCursor = (h: SizeHandle) => (h === 'se' ? 'nwse-resize' : h === 'e' || h === 'w' ? 'ew-resize' : 'ns-resize')
+/** box `b` sized by side handle `h` (not the corner) by (dx, dy): that way only, at least `min`, kept inside W × H */
+function sideSize(b: Rect, h: Exclude<SizeHandle, 'se'>, dx: number, dy: number, W: number, H: number, min: number): Rect {
+  const { x, y, w, h: bh } = b
+  if (h === 'e') return { x, y, w: Math.min(W - x, Math.max(min, w + dx)), h: bh }
+  if (h === 's') return { x, y, w, h: Math.min(H - y, Math.max(min, bh + dy)) }
+  if (h === 'w') { const nx = Math.max(0, Math.min(x + w - min, x + dx)); return { x: nx, y, w: x + w - nx, h: bh } }
+  const ny = Math.max(0, Math.min(y + bh - min, y + dy))
+  return { x, y: ny, w, h: y + bh - ny }
+}
+
 /** One of an ad's pictures / videos: its size (proportions kept, around its centre) and remove. */
 function MediaRow({ l, on, onFocus }: { l: ImageLayer; on: boolean; onFocus: () => void }) {
   const asset = useStore(s => s.assets[l.assetId])
@@ -290,14 +315,15 @@ function MediaRow({ l, on, onFocus }: { l: ImageLayer; on: boolean; onFocus: () 
 /**
  * Ad `i` on screen (the break shown, its content in the blocks), drawn small. Redrawn once per change,
  * on the next frame, so typing never waits for it; the stage's own drawing is untouched. The ad's own
- * pictures / videos are dragged on it (the corner of the picked one resizes it, proportions kept).
+ * pictures / videos are dragged on it (the corner of the picked one resizes it, proportions kept; a side
+ * stretches it that way only).
  */
 function AdPreview({ i, media, focus, onFocus }: { i: number; media: ImageLayer[]; focus: ImageLayer | null; onFocus: (id: string | null) => void }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
   const assets = useStore(s => s.assets)
-  const drag = useRef<{ id: string; mode: 'move' | 'size'; px: number; py: number; x: number; y: number; w: number; h: number } | null>(null)
+  const drag = useRef<{ id: string; mode: 'move' | SizeHandle; px: number; py: number; x: number; y: number; w: number; h: number } | null>(null)
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
       const c = ref.current
@@ -309,12 +335,13 @@ function AdPreview({ i, media, focus, onFocus }: { i: number; media: ImageLayer[
       const src = !bg ? null : bg.kind === 'image' ? bg.img : bg.kind === 'video' ? bg.video : null
       drawScene(ctx, { ...docShowing(doc, i), weather: null }, src, assets, { instantMarks: true })
       if (focus) {
-        // the picked one: its box and the resize corner
+        // the picked one: its box and the size handles
         ctx.setTransform(1, 0, 0, 1, 0, 0)
         const x = layerX(focus, doc.width) * k, y = layerY(focus, doc.height) * k, w = focus.w * k, h = focus.h * k
         ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 1.5
         ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h))
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(x + w - 5, y + h - 5, 10, 10); ctx.strokeRect(x + w - 5, y + h - 5, 10, 10)
+        ctx.fillStyle = '#ffffff'
+        for (const [hd, hx, hy] of handlesOf({ x, y, w, h }, false)) { const s = hd === 'se' ? 5 : 4; ctx.fillRect(hx - s, hy - s, s * 2, s * 2); ctx.strokeRect(hx - s, hy - s, s * 2, s * 2) }
       }
     })
     return () => cancelAnimationFrame(raf)
@@ -327,12 +354,10 @@ function AdPreview({ i, media, focus, onFocus }: { i: number; media: ImageLayer[
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const p = at(e)
     const box = (l: ImageLayer) => ({ x: layerX(l, doc.width), y: layerY(l, doc.height), w: l.w, h: l.h })
-    // the picked one's corner first, then the top-most picture under the pointer
-    let hit: ImageLayer | undefined, mode: 'move' | 'size' = 'move'
-    if (focus) {
-      const b = box(focus)
-      if (Math.abs(p.x - (b.x + b.w)) < 9 * p.px && Math.abs(p.y - (b.y + b.h)) < 9 * p.px) { hit = focus; mode = 'size' }
-    }
+    // the picked one's handles first, then the top-most picture under the pointer
+    let hit: ImageLayer | undefined, mode: 'move' | SizeHandle = 'move'
+    const hd = focus && handleAt(box(focus), p, 9 * p.px, false)
+    if (focus && hd) { hit = focus; mode = hd }
     hit ??= media.find(l => { const b = box(l); return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h })
     onFocus(hit?.id ?? null)
     if (!hit) return
@@ -341,11 +366,21 @@ function AdPreview({ i, media, focus, onFocus }: { i: number; media: ImageLayer[
   }
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current
-    if (!d) return
     const p = at(e)
+    if (!d) {
+      // the handle to grab shows by the pointer
+      const hd = focus && handleAt({ x: layerX(focus, doc.width), y: layerY(focus, doc.height), w: focus.w, h: focus.h }, p, 9 * p.px, false)
+      const cur = hd ? handleCursor(hd) : ''
+      if (e.currentTarget.style.cursor !== cur) e.currentTarget.style.cursor = cur
+      return
+    }
     const dx = p.x - d.px, dy = p.y - d.py
     if (d.mode === 'move') useStore.getState().setLayer(d.id, { x: Math.round(d.x + dx), y: Math.round(d.y + dy) })
-    else {
+    else if (d.mode !== 'se') {
+      // a side: that way only
+      const r = sideSize(d, d.mode, dx, dy, Infinity, Infinity, 16)
+      useStore.getState().setLayer(d.id, { x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) })
+    } else {
       // proportions kept: follow whichever way the corner went further
       const k = Math.max(16 / d.w, Math.max((d.w + dx) / d.w, (d.h + dy) / d.h))
       useStore.getState().setLayer(d.id, { w: Math.max(1, Math.round(d.w * k)), h: Math.max(1, Math.round(d.h * k)) })
@@ -531,7 +566,7 @@ function CustomAds({ ads }: { ads: AdBreak }) {
         <LayoutCanvas i={sel} adId={ad.id} movable={movable} focus={focus} onFocus={choose} numbers={mode === 'blocks' ? blocks : null} hover={hover} area={mode === 'blocks'}
           tool={mode === 'blocks' ? tool : 'pick'} onTool={setTool} onAdded={added} />
         <p className="help sub ads-hint">{mode === 'items'
-          ? 'Drag to move, the corner to size (a text’s corner scales its letters too). Snaps to the blocks and the other items; hold Alt to place freely. Arrows nudge, Delete removes, Ctrl+D duplicates.'
+          ? 'Drag to move, the corner to size (a text’s corner scales its letters too), a side to stretch it that way only. Snaps to the blocks and the other items; hold Alt to place freely. Arrows nudge, Delete removes, Ctrl+D duplicates.'
           : tool === 'draw' ? 'Drag on the layout to draw a block (it snaps to the other blocks’ edges; hold Alt to draw freely). Its shape, outline and glow are in the panel on the right.'
           : tool === 'split' ? 'Click a block where to cut it: the line shows where (it snaps to the middle and to the other blocks’ edges). Shift cuts the other way.'
           : 'Drag a block to move it, its corner to size it, the line between two blocks to share their space; drag on an empty spot to draw a new one. Pick a block for its shape (rounded, pill, slanted…) on the right. The picture’s edge (or the Ad area slider) sizes the whole ad area. How many lays them all out again evenly, colours kept.'}</p>
@@ -581,7 +616,7 @@ function ItemRow({ l, on, first, last, onPick }: { l: Layer; on: boolean; first:
   )
 }
 
-type LayoutDrag = { id: string; mode: 'move' | 'size'; px: number; py: number; box: Rect; size: number; kind: Layer['kind']; aspect: boolean }
+type LayoutDrag = { id: string; mode: 'move' | SizeHandle; px: number; py: number; box: Rect; size: number; kind: Layer['kind']; aspect: boolean }
 /** dragging the picture's edge: the ad area's size, from the project as it was when grabbed */
 type AreaDrag = { mode: 'area'; axis: 'x' | 'y'; origin: Doc }
 /** drawing a new block from (x0, y0); moving the line between blocks */
@@ -697,11 +732,15 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area, 
       ctx.stroke(); ctx.setLineDash([])
     }
     if (focus) {
-      // the picked one: its box and the size corner
-      const r = rectOf(focus), hs = 5 * dpr
+      // the picked one: its box and the size handles (the corner, and the sides)
+      const r = rectOf(focus)
       ctx.strokeStyle = '#4da3ff'; ctx.lineWidth = 1.5 * dpr
       ctx.strokeRect(Math.round(r.x) + 0.5, Math.round(r.y) + 0.5, Math.round(r.w), Math.round(r.h))
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(r.x + r.w - hs, r.y + r.h - hs, hs * 2, hs * 2); ctx.strokeRect(r.x + r.w - hs, r.y + r.h - hs, hs * 2, hs * 2)
+      ctx.fillStyle = '#ffffff'
+      for (const [hd, hx, hy] of handlesOf(r, focus.kind === 'text')) {
+        const hs = (hd === 'se' ? 5 : 4) * dpr
+        ctx.fillRect(hx - hs, hy - hs, hs * 2, hs * 2); ctx.strokeRect(hx - hs, hy - hs, hs * 2, hs * 2)
+      }
     }
   }
   // the latest drawing (with this render's doc and props), asked for at most once per frame
@@ -758,11 +797,13 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area, 
     const [v] = snapTo(axis === 'x' ? p.x : p.y, [lo + len / 2, ...snapLines(axis, id => id === b.id)], 6 * p.px)
     return { id: b.id, axis, at: Math.round(Math.min(lo + len - keep, Math.max(lo + keep, v))) }
   }
+  /** the picked one's size handle under the pointer (picking) */
+  const focusHandle = (p: { x: number; y: number; px: number }) => (tool === 'pick' && focus ? handleAt(layerRect(focus, W, H), p, 10 * p.px, focus.kind === 'text') : null)
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return
     const p = at(e)
-    const onFocusCorner = tool === 'pick' && focus && (() => { const b = layerRect(focus, W, H); return Math.abs(p.x - (b.x + b.w)) < 10 * p.px && Math.abs(p.y - (b.y + b.h)) < 10 * p.px })()
-    const edge = onFocusCorner ? null : edgeAt(p)
+    const onHandle = focusHandle(p)
+    const edge = onHandle ? null : edgeAt(p)
     if (edge) {
       e.currentTarget.setPointerCapture(e.pointerId)
       drag.current = { mode: 'area', axis: edge, origin: doc }
@@ -777,16 +818,16 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area, 
       if (id) { onAdded(id); onTool('pick') }
       return
     }
-    const line = onFocusCorner ? null : lineAt(p)
+    const line = onHandle ? null : lineAt(p)
     if (line) {
       e.currentTarget.setPointerCapture(e.pointerId)
       drag.current = { mode: 'edge', edge: line }
       return
     }
     const inside = (l: Layer) => { const b = layerRect(l, W, H); return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h }
-    let hit: Layer | undefined, mode: 'move' | 'size' = 'move'
-    // the picked one's corner first, then the top-most under the pointer (a hidden one cannot be grabbed)
-    if (onFocusCorner) { hit = focus!; mode = 'size' }
+    let hit: Layer | undefined, mode: 'move' | SizeHandle = 'move'
+    // the picked one's handles first, then the top-most under the pointer (a hidden one cannot be grabbed)
+    if (onHandle) { hit = focus!; mode = onHandle }
     if (tool === 'pick') hit ??= movable.find(l => l.visible && inside(l))
     // Blocks mode: the Draw tool, or an empty spot, draws a new block
     if (!hit && numbers) {
@@ -816,7 +857,9 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area, 
         return
       }
       if (tool === 'draw') return cursor('crosshair')
-      // the edge / line to grab shows by the pointer
+      // the handle / edge / line to grab shows by the pointer
+      const hd = focusHandle(p)
+      if (hd) return cursor(handleCursor(hd))
       const edge = edgeAt(p), line = edge ? null : lineAt(p)
       const ax = edge ?? line?.axis
       return cursor(ax === 'x' ? 'ew-resize' : ax === 'y' ? 'ns-resize' : '')
@@ -868,6 +911,12 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area, 
       // kept on the slide: inside the ad break's space
       nx = Math.min(W - Math.min(w, W), Math.max(0, nx)); ny = Math.min(H - Math.min(h, H), Math.max(0, ny))
       patch = { x: Math.round(nx), y: Math.round(ny) }
+    } else if (d.mode !== 'se') {
+      // a side: that way only (a text's: its width, the letters keep their size)
+      const r = sideSize(d.box, d.mode, dx, dy, W, H, d.kind === 'text' ? 20 : 8)
+      patch = d.kind === 'text'
+        ? { x: Math.round(r.x), y: Math.round(y), w: Math.round(r.w) }
+        : { x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) } as Partial<Layer>
     } else if (d.kind === 'text') {
       // a text's corner scales it: its width and its letters together
       const k = Math.min((W - x) / w, Math.max(0.1, (w + dx) / w))
