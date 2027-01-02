@@ -63,6 +63,12 @@ const FX_IDS = CAROUSEL_FX.map(f => f.id)
 const PICKABLE = FX_IDS.filter(f => f !== 'random')
 export const carouselFxInfo = (fx: CarouselFx) => CAROUSEL_FX.find(f => f.id === fx) ?? CAROUSEL_FX[0]
 
+/** a carousel slide with no picture: only its texts (a title, a caption…) */
+export const TEXT_SLIDE = '@text'
+export const isTextSlide = (id: string) => id === TEXT_SLIDE
+/** the carousel's first real picture (none: only text slides) */
+export const firstPicture = (items: readonly string[]) => items.find(id => !isTextSlide(id)) ?? ''
+
 export const isCarousel = (l: Layer): l is ImageLayer & { carousel: Carousel } => l.kind === 'image' && !!l.carousel && l.carousel.items.length > 0
 
 const num = (v: unknown, d: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d)

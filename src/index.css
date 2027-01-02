@@ -1292,6 +1292,11 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 .ads-car{margin-top:10px;padding:10px;border:1px solid var(--line-2);border-radius:10px;background:var(--panel-2)}
 .car-thumb{cursor:pointer}
 .car-thumb.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.car-add-t{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0}
+.car-add-t b{font-size:18px;line-height:1}
+.car-add-t small{font-size:10px}
+.car-tslide{padding:4px;font-size:13px;line-height:1.1;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;word-break:break-word;color:#fff}
+.car-btns{flex-wrap:wrap}
 .car-badges{position:absolute;right:4px;top:4px;display:flex;gap:2px}
 .car-badges span{min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--accent);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center}
 .car-texts{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}

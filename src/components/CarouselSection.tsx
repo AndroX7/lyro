@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
-import type { Carousel, CarouselFit, CarouselWind, ImageLayer } from '../types'
+import type { Carousel, CarouselFit, CarouselWind, ImageLayer, TextLayer } from '../types'
+import { drawTextLayer } from '../lib/render'
+import { layerHeight, layerX, layerY } from '../lib/geometry'
 import { Icon } from './icons'
 import { Swatch } from './Inspector'
-import { CAROUSEL, CAROUSEL_FX, FX_GROUPS, carTexts, carouselFxInfo, drawFx, editIndex, fxAt, itemFx, itemOf, keysOf } from '../lib/carousel'
-import { addCarouselItems, addCarouselText, endCarousel, moveCarouselItem, removeCarouselItem, selectCarouselItem, setCarousel, setCarouselItemFx } from '../lib/carouselActions'
+import { CAROUSEL, CAROUSEL_FX, FX_GROUPS, carTexts, isTextSlide, itemBoxes, type Item, carouselFxInfo, drawFx, editIndex, fxAt, itemFx, itemOf, keysOf } from '../lib/carousel'
+import { addCarouselItems, addCarouselText, addTextSlide, endCarousel, moveCarouselItem, removeCarouselItem, selectCarouselItem, setCarousel, setCarouselItemFx } from '../lib/carouselActions'
 
 const WINDS: { id: CarouselWind; label: string; hint: string }[] = [
   { id: 'right', label: 'To the right →', hint: 'The wind carries the glitter from left to right' },
@@ -31,6 +33,8 @@ export function CarouselSection({ l, texts = true, onPickText }: {
 }) {
   const c = l.carousel
   const n = c.items.length, e = editIndex(c)
+  const slide = isTextSlide(c.items[e])
+  const pics = c.items.filter(id => !isTextSlide(id)).length
   // the transition being set: every picture's, or only the one of the picture being placed (to the next one)
   const [scope, setScope] = useState<'all' | 'one'>(() => (c.fxs?.[e] ? 'one' : 'all'))
   const one = scope === 'one' && n > 1
@@ -46,22 +50,24 @@ export function CarouselSection({ l, texts = true, onPickText }: {
   const pickFx = (fx: Carousel['fx']) => (one ? setCarouselItemFx(l.id, e, fx) : setCarousel(l.id, { fx }))
   return <>
     <div className="sec">
-      <div className="sec-h"><span className="eyebrow">Carousel · {n} {n === 1 ? 'picture' : 'pictures'}</span>{n > 1 && <span className="pill auto">Loops</span>}</div>
+      <div className="sec-h"><span className="eyebrow">Carousel · {n} {n === pics ? (n === 1 ? 'picture' : 'pictures') : n === 1 ? 'slide' : 'slides'}</span>{n > 1 && <span className="pill auto">Loops</span>}</div>
       <div className="car-items">
         {c.items.map((id, i) => <CarouselThumb key={keys[i]} id={id} i={i} n={n} layer={l.id} on={i === e}
-          texts={allTexts.filter(t => t.car.item === keys[i]).length} own={!!c.fxs?.[i]} />)}
+          texts={allTexts.filter(t => t.car.item === keys[i])} own={!!c.fxs?.[i]} />)}
         {n < CAROUSEL.max && <button className="car-add" onClick={() => void addCarouselItems(l.id)} title="Add pictures, GIFs or videos (several at once)" aria-label="Add pictures"><Icon.plus /></button>}
+        {texts && n < CAROUSEL.max && <button className="car-add car-add-t" onClick={() => addTextSlide(l.id)} title="Add a text slide: a title (or any text) with no picture, styled like any text" aria-label="Add a text slide"><b>T</b><small>Text</small></button>}
       </div>
       <p className="help sub">{n < 2
         ? 'Add at least one more picture or video for them to take turns.'
-        : <>Each picture has its own place and size. <b>Click one</b> to move or resize it on the canvas (it stays on screen while the carousel is selected; deselect to watch them take turns). They show in this order, then start over.</>}</p>
-      <div className="mini-btns">
+        : <>Each slide has its own place and size. <b>Click one</b> to move or resize it on the canvas (it stays on screen while the carousel is selected; deselect to watch them take turns). They show in this order, then start over: ‹ › move one earlier or later.</>}</p>
+      <div className="mini-btns car-btns">
         <button className="btn" onClick={() => void addCarouselItems(l.id)}><Icon.image />Add pictures…</button>
-        <button className="btn ghost" onClick={() => endCarousel(l.id)} title="Keep only the picture being placed (its texts become texts of their own)">Single picture</button>
+        {texts && <button className="btn" onClick={() => addTextSlide(l.id)} title="A slide with only text (a title, a message…), after the one picked"><b>T</b>Text slide</button>}
+        <button className="btn ghost" disabled={!pics} onClick={() => endCarousel(l.id)} title="Keep only the picture being placed (its texts become texts of their own)">Single picture</button>
       </div>
     </div>
     {texts && <div className="sec">
-      <div className="sec-h"><span className="eyebrow">Picture {e + 1} · texts</span>{mine.length > 0 && <span className="rmeta">{mine.length}</span>}</div>
+      <div className="sec-h"><span className="eyebrow">{slide ? 'Text slide' : 'Picture'} {e + 1} · texts</span>{mine.length > 0 && <span className="rmeta">{mine.length}</span>}</div>
       {mine.length > 0 && <div className="car-texts">
         {mine.map(t => (
           <div key={t.id} className="car-text">
@@ -73,11 +79,13 @@ export function CarouselSection({ l, texts = true, onPickText }: {
           </div>
         ))}
       </div>}
-      <p className="help sub">{mine.length
+      <p className="help sub">{slide
+        ? 'A text slide has no picture: its texts are the slide. Pick a text for its font, size, colours, effects…, drag its corner on the canvas to size it; the slide’s box (the carousel picked) moves and sizes them all together.'
+        : mine.length
         ? 'Each picture has its own texts, styled on their own (pick one for its font, size, colours, effects…). They show only with their picture and go over to the next one with it. Moving or resizing the picture takes them along.'
-        : 'Put a text with this picture: it shows only with it and goes over to the next one with it. Each picture’s texts have their own font, size and look.'}</p>
+        : slide ? 'This text slide is empty: add its text (a title, a message…).' : 'Put a text with this picture: it shows only with it and goes over to the next one with it. Each picture’s texts have their own font, size and look.'}</p>
       <div className="mini-btns">
-        <button className="btn" onClick={() => addCarouselText(l.id, e)}><Icon.plus />Add text to picture {e + 1}</button>
+        <button className="btn" onClick={() => addCarouselText(l.id, e, slide)}><Icon.plus />Add text to {slide ? 'slide' : 'picture'} {e + 1}</button>
       </div>
     </div>}
     <div className="sec">
@@ -135,14 +143,17 @@ export function CarouselSection({ l, texts = true, onPickText }: {
   </>
 }
 
-function CarouselThumb({ id, i, n, layer, on, texts, own }: { id: string; i: number; n: number; layer: string; on: boolean; texts: number; own: boolean }) {
+function CarouselThumb({ id, i, n, layer, on, texts: list, own }: { id: string; i: number; n: number; layer: string; on: boolean; texts: TextLayer[]; own: boolean }) {
   const asset = useStore(s => s.assets[id])
+  const texts = list.length, slide = isTextSlide(id), top = list.at(-1)
   return (
-    <div className={'car-thumb' + (on ? ' on' : '')} title={(asset?.name ?? 'Missing file') + (on ? ' · placing this one on the canvas' : ' · click to place and size it on the canvas')}
+    <div className={'car-thumb' + (on ? ' on' : '')} title={(slide ? 'Text slide' : asset?.name ?? 'Missing file') + (on ? ' · placing this one on the canvas' : ' · click to place and size it on the canvas')}
       role="button" tabIndex={0} aria-pressed={on} onClick={() => selectCarouselItem(layer, i)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectCarouselItem(layer, i) } }}>
-      {asset ? <img src={asset.url} alt="" /> : <Icon.warn />}
+      {slide
+        ? <span className="car-tslide" style={top ? { fontFamily: `"${top.font}"`, color: top.c1 } : undefined}>{top?.text.split('\n')[0] || 'Text'}</span>
+        : asset ? <img src={asset.url} alt="" /> : <Icon.warn />}
       <span className="car-n">{i + 1}</span>
-      {(texts > 0 || own) && <span className="car-badges">{texts > 0 && <span title={`${texts} ${texts === 1 ? 'text' : 'texts'} on it`}>T{texts > 1 ? texts : ''}</span>}{own && <span title="Has its own transition">✦</span>}</span>}
+      {((texts > 0 && !slide) || own) && <span className="car-badges">{texts > 0 && !slide && <span title={`${texts} ${texts === 1 ? 'text' : 'texts'} on it`}>T{texts > 1 ? texts : ''}</span>}{own && <span title="Has its own transition">✦</span>}</span>}
       <div className="car-tools" onClick={e => e.stopPropagation()}>
         <button disabled={i === 0} onClick={() => moveCarouselItem(layer, i, -1)} aria-label="Earlier" title="Earlier">‹</button>
         <button disabled={n < 2} onClick={() => removeCarouselItem(layer, i)} aria-label="Remove" title={n < 2 ? 'The last picture stays' : 'Remove'}>×</button>
@@ -156,8 +167,26 @@ function CarouselThumb({ id, i, n, layer, on, texts, own }: { id: string; i: num
 function CarouselPreview({ l, only }: { l: ImageLayer & { carousel: Carousel }; only: number | null }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const assets = useStore(s => s.assets)
+  const doc = useStore(s => s.doc)
   const c = l.carousel
   const aspect = Math.max(0.5, Math.min(3, l.w / Math.max(1, l.h)))
+  // slides with texts: drawn once as a card (the picture with its texts, or the text slide alone)
+  const cards = useMemo(() => {
+    const keys = keysOf(c), boxes = itemBoxes(l, doc.width, doc.height), texts = carTexts(doc, l)
+    return c.items.map((id, i): Item | null => {
+      const ts = texts.filter(t => t.car.item === keys[i])
+      if (!ts.length) return null
+      const b = boxes[i], k = Math.min(1, 480 / Math.max(b.w, b.h))
+      const cv = document.createElement('canvas')
+      cv.width = Math.max(1, Math.round(b.w * k)); cv.height = Math.max(1, Math.round(b.h * k))
+      const x = cv.getContext('2d')!
+      x.setTransform(k, 0, 0, k, -b.x * k, -b.y * k)
+      const pic = itemOf(assets[id])
+      if (pic) x.drawImage(pic.src, b.x, b.y, b.w, b.h)
+      for (const t of ts) if (layerX(t, doc.width) < b.x + b.w && layerY(t, doc.height) + layerHeight(t) > b.y) drawTextLayer(x, t, doc.width, doc.height)
+      return { src: cv, iw: cv.width, ih: cv.height, fit: 'contain' }
+    })
+  }, [c, l, doc, assets])
   useEffect(() => {
     const cv = ref.current
     if (!cv) return
@@ -177,13 +206,14 @@ function CarouselPreview({ l, only }: { l: ImageLayer & { carousel: Carousel }; 
       ctx.clearRect(0, 0, cv.width, cv.height)
       const n = c.items.length, per = rest + c.dur, t = (now - t0) / 1000, k = Math.floor(t / per), ph = t - k * per
       const a = only ?? k % n
-      const A = itemOf(assets[c.items[a]]), B = itemOf(assets[c.items[n < 2 ? 0 : (a + 1) % n]])
+      const b = n < 2 ? 0 : (a + 1) % n
+      const A = cards[a] ?? itemOf(assets[c.items[a]]), B = cards[b] ?? itemOf(assets[c.items[b]])
       // (a little room round it: the glitter and light reach past the picture)
       const m = Math.round(Math.min(cv.width, cv.height) * 0.08)
       drawFx(ctx, ph < rest ? 'fade' : fxAt(c, k, a), A, B, { x: m, y: m, w: cv.width - m * 2, h: cv.height - m * 2 }, c, ph < rest ? 0 : Math.min(1, (ph - rest) / c.dur), k)
     }
     raf = requestAnimationFrame(tick)
     return () => { cancelAnimationFrame(raf); io.disconnect() }
-  }, [c, assets, aspect, only])
+  }, [c, assets, aspect, only, cards])
   return <canvas ref={ref} className="car-preview" style={{ aspectRatio: `${aspect}` }} aria-label="Preview of the transition" />
 }

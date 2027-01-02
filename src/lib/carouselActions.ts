@@ -3,7 +3,7 @@ import type { Asset, Carousel, CarouselBox, CarouselFx, ImageLayer, Layer, TextL
 import { pickFiles } from './files'
 import { MEDIA_ACCEPT, loadAsset } from './media'
 import { newTextLayer, uid } from './layers'
-import { CAROUSEL, DEFAULT_CAROUSEL, boxFor, carRiders, carTexts, editIndex, fitRiders, isCarousel, itemBoxes, keysOf } from './carousel'
+import { CAROUSEL, DEFAULT_CAROUSEL, TEXT_SLIDE, boxFor, firstPicture, isTextSlide, carRiders, carTexts, editIndex, fitRiders, isCarousel, itemBoxes, keysOf } from './carousel'
 import { layerX, layerY } from './geometry'
 
 const toast = (m: string) => useStore.getState().showToast(m)
@@ -86,7 +86,8 @@ function writePairs(l: ImageLayer, pairs: Pair[], edit: number, base: Carousel |
     ...rest, items: pairs.map(p => p.id), boxes: pairs.map(p => ({ ...p.box })), edit: e, keys: pairs.map(p => p.key),
     ...(pairs.some(p => p.fx) ? { fxs: pairs.map(p => p.fx) } : {}),
   }
-  s.setLayer(l.id, { carousel, assetId: pairs[0].id, x: Math.round(b.x), y: Math.round(b.y), w: Math.max(1, Math.round(b.w)), h: Math.max(1, Math.round(b.h)) } as Partial<ImageLayer>)
+  // (the layer's own picture: the first real one; a text slide has none)
+  s.setLayer(l.id, { carousel, assetId: firstPicture(carousel.items), x: Math.round(b.x), y: Math.round(b.y), w: Math.max(1, Math.round(b.w)), h: Math.max(1, Math.round(b.h)) } as Partial<ImageLayer>)
   if (commit) s.commit()
 }
 
@@ -164,12 +165,18 @@ export function moveCarouselItem(id: string, i: number, dir: -1 | 1) {
 export function endCarousel(id: string) {
   const l = imageOf(id)
   if (!l || !l.carousel) return
+  // the picture kept: the one being placed (a text slide: the first picture, where it is)
+  const items = l.carousel.items, e = editIndex(l.carousel)
+  const at = !isTextSlide(items[e]) ? e : items.findIndex(id => !isTextSlide(id))
+  if (at < 0) { toast('This carousel has only text slides: add a picture first, or delete it.'); return }
   const s = useStore.getState()
+  const { width: W, height: H } = s.doc
+  const b = itemBoxes(l as ImageLayer & { carousel: Carousel }, W, H)[at]
   const { carousel: _drop, ...rest } = l
   void _drop
-  s.putLayers([{ ...rest, assetId: l.carousel.items[editIndex(l.carousel)] ?? l.assetId }])
+  s.putLayers([{ ...rest, assetId: items[at], x: Math.round(b.x), y: Math.round(b.y), w: Math.max(1, Math.round(b.w)), h: Math.max(1, Math.round(b.h)) }])
   // the texts on the picture kept become texts of their own; the other pictures' texts go
-  const kept = keysOf(l.carousel)[editIndex(l.carousel)]
+  const kept = keysOf(l.carousel)[at]
   editLayers(x => x.kind === 'text' && x.car?.id === id && x.car.item !== kept, x => {
     if (x.kind !== 'text' || x.car?.id !== id) return x
     const { car: _c, ...t } = x
@@ -194,7 +201,7 @@ export function setCarouselItemFx(id: string, i: number, fx: CarouselFx | null) 
  * Put a text on picture `i` (it goes along the bottom of the picture, over the carousel): it shows only with
  * that picture, goes over to the next one with it, and is styled like any text. Picked, ready to edit.
  */
-export function addCarouselText(id: string, i: number) {
+export function addCarouselText(id: string, i: number, title = false) {
   const l = imageOf(id)
   if (!l || !isCarousel(l) || i < 0 || i >= l.carousel.items.length) return
   // (the picture comes on the canvas to place it there)
@@ -204,11 +211,14 @@ export function addCarouselText(id: string, i: number) {
   const b = itemBoxes(imageOf(id) as ImageLayer & { carousel: Carousel }, W, H)[i]
   const key = keysOf((imageOf(id) as ImageLayer & { carousel: Carousel }).carousel)[i]
   const n = carTexts(s.doc, l).filter(t => t.car.item === key).length
-  const size = Math.max(12, Math.min(160, Math.round(b.h * 0.12)))
+  // a text slide's title: big, in the middle of its box; a caption: along the bottom of the picture
+  const size = Math.max(12, Math.min(title ? 240 : 160, Math.round(b.h * (title ? 0.24 : 0.12))))
   const w = Math.max(40, Math.round(b.w * 0.9))
+  const slide = isTextSlide((imageOf(id) as ImageLayer & { carousel: Carousel }).carousel.items[i])
+  const y = title ? b.y + b.h / 2 - size * 0.6 + n * size * 1.3 : b.y + b.h - size * (1.6 + n * 1.3)
   const t = newTextLayer({
-    name: `Picture ${i + 1} text${n ? ` ${n + 1}` : ''}`, text: 'YOUR TEXT', size, w, lh: 1.15,
-    x: Math.round(b.x + (b.w - w) / 2), y: Math.round(Math.max(0, Math.min(H - size, b.y + b.h - size * (1.6 + n * 1.3)))),
+    name: `${slide ? 'Slide' : 'Picture'} ${i + 1} text${n ? ` ${n + 1}` : ''}`, text: title ? 'TITLE' : 'YOUR TEXT', size, w, lh: 1.15,
+    x: Math.round(b.x + (b.w - w) / 2), y: Math.round(Math.max(0, Math.min(H - size, y))),
     car: { id, item: key }, group: l.group, ...(l.ad ? { ad: l.ad } : {}),
   }, s.doc.layers.length)
   // right over the carousel (its other texts stay over it too)
@@ -216,5 +226,23 @@ export function addCarouselText(id: string, i: number) {
   layers.splice(layers.findIndex(x => x.id === id), 0, t)
   useStore.setState({ doc: { ...s.doc, layers }, sel: [t.id], tool: 'select' })
   s.commit()
-  toast(`Text added to picture ${i + 1}: style it like any text. It shows only with this picture and goes over with it.`)
+  if (!title) toast(`Text added to ${slide ? 'slide' : 'picture'} ${i + 1}: style it like any text. It shows only with it and goes over with it.`)
+}
+
+/**
+ * Add a text slide (no picture, a title to style like any text) right after the one being placed, in the
+ * same box; it is picked, ready to type and style. Move it earlier with ‹ to open the carousel with it.
+ */
+export function addTextSlide(id: string) {
+  const l0 = imageOf(id)
+  if (!l0) return
+  const have = l0.carousel?.items.length ?? (l0.assetId ? 1 : 0)
+  if (have >= CAROUSEL.max) { toast(`A carousel holds up to ${CAROUSEL.max} slides.`); return }
+  const pairs = pairsOf(l0)
+  const e = isCarousel(l0) ? editIndex(l0.carousel) : 0
+  const base = pairs[e]?.box ?? { x: 0, y: 0, w: l0.w, h: l0.h }
+  const next = [...pairs.slice(0, e + 1), { id: TEXT_SLIDE, box: { ...base }, key: uid('P'), fx: null }, ...pairs.slice(e + 1)]
+  writePairs(l0, next, e + 1, l0.carousel, false)
+  addCarouselText(id, e + 1, true)
+  toast(`Text slide added as slide ${e + 2}: type your title and style it (font, size, effects…). Drag its corner to size it, ‹ › to move the slide.`)
 }
