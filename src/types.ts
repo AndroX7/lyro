@@ -159,7 +159,12 @@ export interface TextLayer extends LayerBase {
   stroke: boolean
   strokeC: string
   strokeW: number
+  /** a carousel's own text: shown with one of its pictures only, and handed over with it (absent = a text of its own) */
+  car?: CarText
 }
+
+/** which carousel (image layer id) and which of its pictures (its key, see Carousel.keys) a text goes with */
+export interface CarText { id: string; item: string }
 
 /** Green-screen removal settings (OBS-style chroma key). Values are 0..1. */
 export interface ChromaKey {
@@ -250,6 +255,10 @@ export interface Carousel {
   boxes?: (CarouselBox | null)[]
   /** the picture placed in the layer's box, the one dragged and sized on the canvas (default 0) */
   edit?: number
+  /** each picture's lasting key (its texts point to it; absent = made from the order) */
+  keys?: string[]
+  /** each picture's own transition to the next one (absent / null = the carousel's `fx`) */
+  fxs?: (CarouselFx | null)[]
 }
 
 export interface CarouselBox { x: number; y: number; w: number; h: number }

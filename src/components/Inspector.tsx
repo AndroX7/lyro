@@ -13,7 +13,7 @@ import { ShapeInspector, Slider } from './ShapeInspector'
 import { ItemsInspector } from './ItemsInspector'
 import { CarouselSection } from './CarouselSection'
 import { isCarousel } from '../lib/carousel'
-import { addCarouselItems } from '../lib/carouselActions'
+import { addCarouselItems, followBox, ridersOf } from '../lib/carouselActions'
 import { BUILTIN_FONTS, WEIGHT_NAMES, isFontAvailable, weightsFor } from '../lib/fonts'
 import { realBoldWeight } from '../lib/fontList'
 import { boundsOf, isAuto, layerX, layerY } from '../lib/geometry'
@@ -792,8 +792,15 @@ function ImageInspector({ l }: { l: ImageLayer }) {
   const bg = useStore(s => (isBgLayer(l) ? s.bg : null))
   const { set, setNow } = usePatch(l.id)
   const commit = useStore.getState().commit
-  const setW = (w: number) => set(l.lockAspect ? { w, h: Math.max(1, Math.round(w * l.h / l.w)) } : { w })
-  const setH = (h: number) => set(l.lockAspect ? { h, w: Math.max(1, Math.round(h * l.w / l.h)) } : { h })
+  // a carousel's texts on its picture size with it
+  const sized = (patch: Partial<ImageLayer>) => {
+    const { width: W, height: H } = useStore.getState().doc
+    const from = { x: layerX(l, W), y: layerY(l, H), w: l.w, h: l.h }, riders = ridersOf(l.id)
+    set(patch)
+    followBox(l.id, from, riders)
+  }
+  const setW = (w: number) => sized(l.lockAspect ? { w, h: Math.max(1, Math.round(w * l.h / l.w)) } : { w })
+  const setH = (h: number) => sized(l.lockAspect ? { h, w: Math.max(1, Math.round(h * l.w / l.h)) } : { h })
   return (
     <LayerTabs l={l} tabs={[
       { id: 'media', label: 'Media', render: () => <>

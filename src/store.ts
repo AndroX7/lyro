@@ -379,12 +379,18 @@ export const useStore = create<State>((set, get) => ({
     // a generator's icon and number go together: removing one removes its partner
     const links = new Set(get().doc.layers.filter(l => ids.includes(l.id) && l.link).map(l => l.link))
     if (links.size) ids = [...ids, ...get().doc.layers.filter(l => l.link && links.has(l.link)).map(l => l.id)]
+    // a carousel's texts go with it
+    const gone = ids
+    ids = [...ids, ...get().doc.layers.filter(l => l.kind === 'text' && l.car && gone.includes(l.car.id)).map(l => l.id)]
     set(s => ({ doc: tidyGroups({ ...s.doc, layers: s.doc.layers.filter(l => !ids.includes(l.id)) }), sel: s.sel.filter(id => !ids.includes(id)), editing: null }))
     get().commit()
   },
   duplicateLayers: ids => {
     const s = get()
     const { width: W, height: H } = s.doc
+    // a carousel is copied with its texts
+    const asked = ids
+    ids = [...ids, ...s.doc.layers.filter(l => l.kind === 'text' && l.car && asked.includes(l.car.id) && !asked.includes(l.id)).map(l => l.id)]
     const picked = s.doc.layers.filter(l => ids.includes(l.id))
     if (!picked.length) return
     // a whole group copied gets a group of its own (sub-groups too, nested the same way); the copies
@@ -421,6 +427,9 @@ export const useStore = create<State>((set, get) => ({
       name: picked.length === 1 ? `${l.name} copy` : l.name, x: layerX(l, W) + 24, y: layerY(l, H) + 24, locked: false,
       group: (l.group && newGroup.get(l.group)) || home,
     }))
+    // a copied carousel's texts go with the copy (a text copied alone stays with its carousel's picture)
+    const copyOf = new Map(picked.map((l, n) => [l.id, copies[n].id]))
+    copies.forEach((c, n) => { if (c.kind === 'text' && c.car && copyOf.has(c.car.id)) copies[n] = { ...c, car: { ...c.car, id: copyOf.get(c.car.id)! } } })
     // copies go right above the top-most original's part of the group holding them all (a lone copy right above it)
     const at = s.doc.layers.findIndex(l => ids.includes(l.id))
     const layers = [...s.doc.layers]

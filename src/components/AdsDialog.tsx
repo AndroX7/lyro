@@ -13,7 +13,8 @@ import { drawScene } from '../lib/render'
 import { inGroup } from '../lib/groups'
 import { layerRect, layerX, layerY, snapMove, type Rect } from '../lib/geometry'
 import { assetLabel } from '../lib/media'
-import { isCarousel } from '../lib/carousel'
+import { carRiders, carTextOff, fitRiders, isCarousel } from '../lib/carousel'
+import { followBox, ridersOf } from '../lib/carouselActions'
 import { CarouselSection } from './CarouselSection'
 
 /**
@@ -230,7 +231,7 @@ function TemplateAds({ ads }: { ads: AdBreak }) {
             <button className="btn" onClick={() => void addAdMedia(sel).then(id => id && setFocus(id))}><Icon.plus />Add picture / video</button>
             <button className="btn" onClick={() => void addAdCarousel(sel).then(id => id && setFocus(id))} title="Several pictures / videos taking turns in one box, with a transition"><Icon.plus />Add carousel</button>
           </div>
-          {focused && isCarousel(focused) && <div className="ads-car"><CarouselSection l={focused} /></div>}
+          {focused && isCarousel(focused) && <div className="ads-car"><CarouselSection l={focused} texts={false} /></div>}
         </fieldset>
         <div className="ads-fields">
           {sections.map(sec => (
@@ -301,12 +302,17 @@ function sideSize(b: Rect, h: Exclude<SizeHandle, 'se'>, dx: number, dy: number,
 function MediaRow({ l, on, onFocus }: { l: ImageLayer; on: boolean; onFocus: () => void }) {
   const asset = useStore(s => s.assets[l.assetId])
   const W = useStore(s => s.doc.width)
-  const { setLayer, commit } = useStore.getState()
+  const { setLayer } = useStore.getState()
+  // the size from where the slider was grabbed (a carousel's texts on its picture size with it)
+  const from = useRef<{ box: { x: number; y: number; w: number; h: number }; riders: TextLayer[] } | null>(null)
   const resize = (w: number) => {
     const h = Math.max(1, Math.round(w * l.h / l.w))
     const x = layerX(l, W), y = layerY(l, useStore.getState().doc.height)
+    from.current ??= { box: { x, y, w: l.w, h: l.h }, riders: ridersOf(l.id) }
     setLayer(l.id, { w, h, x: Math.round(x + (l.w - w) / 2), y: Math.round(y + (l.h - h) / 2) })
+    followBox(l.id, from.current.box, from.current.riders)
   }
+  const commit = () => { from.current = null; useStore.getState().commit() }
   return (
     <div className={'ads-pic ads-mrow' + (on ? ' on' : '')} onPointerDown={onFocus}>
       <span className="ads-thumb">{asset ? <img src={asset.url} alt="" /> : null}</span>
@@ -329,7 +335,7 @@ function AdPreview({ i, media, focus, onFocus }: { i: number; media: ImageLayer[
   const doc = useStore(s => s.doc)
   const bg = useStore(s => s.bg)
   const assets = useStore(s => s.assets)
-  const drag = useRef<{ id: string; mode: 'move' | SizeHandle; px: number; py: number; x: number; y: number; w: number; h: number } | null>(null)
+  const drag = useRef<{ id: string; mode: 'move' | SizeHandle; px: number; py: number; x: number; y: number; w: number; h: number; riders: TextLayer[] } | null>(null)
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
       const c = ref.current
@@ -368,7 +374,8 @@ function AdPreview({ i, media, focus, onFocus }: { i: number; media: ImageLayer[
     onFocus(hit?.id ?? null)
     if (!hit) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { id: hit.id, mode, px: p.x, py: p.y, ...box(hit) }
+    // (a carousel's texts on its picture go along)
+    drag.current = { id: hit.id, mode, px: p.x, py: p.y, ...box(hit), riders: ridersOf(hit.id) }
   }
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current
@@ -391,6 +398,7 @@ function AdPreview({ i, media, focus, onFocus }: { i: number; media: ImageLayer[
       const k = Math.max(16 / d.w, Math.max((d.w + dx) / d.w, (d.h + dy) / d.h))
       useStore.getState().setLayer(d.id, { w: Math.max(1, Math.round(d.w * k)), h: Math.max(1, Math.round(d.h * k)) })
     }
+    followBox(d.id, d, d.riders)
   }
   const up = () => {
     if (!drag.current) return
@@ -835,7 +843,8 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area, 
     let hit: Layer | undefined, mode: 'move' | SizeHandle = 'move'
     // the picked one's handles first, then the top-most under the pointer (a hidden one cannot be grabbed)
     if (onHandle) { hit = focus!; mode = onHandle }
-    if (tool === 'pick') hit ??= movable.find(l => l.visible && inside(l))
+    // (a carousel's text only while its picture is the one shown)
+    if (tool === 'pick') hit ??= movable.find(l => l.visible && inside(l) && !carTextOff(doc, l, focus ? [focus.id] : []))
     // Blocks mode: the Draw tool, or an empty spot, draws a new block
     if (!hit && numbers) {
       onFocus(null)
@@ -935,7 +944,14 @@ function LayoutCanvas({ i, adId, movable, focus, onFocus, numbers, hover, area, 
       if (d.aspect) { nw *= fit; nh *= fit } else { nw = Math.min(nw, W - x); nh = Math.min(nh, H - y) }
       patch = { x: Math.round(x), y: Math.round(y), w: Math.max(1, Math.round(nw)), h: Math.max(1, Math.round(nh)) } as Partial<Layer>
     }
-    live.current = { patches: new Map([[d.id, patch]]), gx, gy }
+    const patches = new Map<string, Partial<Layer>>([[d.id, patch]])
+    // a carousel's picture takes its texts along (the ones on the picture shown), sized with it
+    const car = doc.layers.find(l => l.id === d.id)
+    if (car && isCarousel(car)) {
+      const to = { x: patch.x ?? x, y: patch.y ?? y, w: (patch as Partial<ImageLayer>).w ?? w, h: (patch as Partial<ImageLayer>).h ?? h }
+      for (const t of fitRiders(carRiders(doc, car, [car.id]), d.box, to, W, H)) patches.set(t.id, { x: t.x, y: t.y, w: t.w, size: t.size, track: t.track, strokeW: t.strokeW, glowB: t.glowB })
+    }
+    live.current = { patches, gx, gy }
     schedule()
   }
   const up = () => {

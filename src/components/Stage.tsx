@@ -22,7 +22,8 @@ import { createFrameReader, formatTime, isAnimated, type Background } from '../l
 import { movingAssets } from '../lib/media'
 import { advanceCounter } from '../lib/generator'
 import { hasEndlessLoops, hasSmoothMotion } from '../lib/loops'
-import { carouselsMoving, hasCarousel } from '../lib/carousel'
+import { carRiders, carTextOff, carouselsMoving, hasCarousel, isCarousel, itemBoxes, nextRoll, rollingNow } from '../lib/carousel'
+import { followBox, selectCarouselItem } from '../lib/carouselActions'
 import { marksAnimating } from '../lib/marks'
 import { onElimPreview } from '../lib/elimFx'
 import { onFxReady } from '../lib/gl3d'
@@ -34,7 +35,7 @@ import { bracketsAnimating } from '../lib/bracketAnim'
 import { MAX_ROW_H, MIN_ROW_H, rowHForHeight, tableHeightFor, tableLines, tablesAnimating } from '../lib/tableDraw'
 
 type Handle = 'w' | 'e' | 's' | 'se'
-type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean; ounit?: number; obracket?: BracketLayer }
+type Resize = { kind: `resize-${Handle}`; id: string; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; osize: number; moved: boolean; ounit?: number; obracket?: BracketLayer; riders?: TextLayer[] }
 type Drag =
   | { kind: 'draw'; sx: number; sy: number }
   | Resize
@@ -613,6 +614,18 @@ export function Stage() {
   const assets = useStore(s => s.assets)
   const sel = useStore(s => s.sel)
   const multi = sel.length > 1
+  // running carousels: which picture each one shows now (its box and its texts are what a click finds)
+  // (the clock they run on is read when a picture changes, and when the project or selection does)
+  const [rollClock, setRollClock] = useState(0)
+  const rolling = rollingNow(doc, sel, rollClock)
+  useEffect(() => {
+    const now = performance.now() / 1000
+    const wait = nextRoll(doc, sel, now)
+    if (!Number.isFinite(wait)) return
+    // (out of date after a change: read it again now, then at the next picture)
+    const id = setTimeout(() => setRollClock(performance.now() / 1000), Math.abs(now - rollClock) > 0.1 ? 0 : Math.max(16, wait * 1000 + 20))
+    return () => clearTimeout(id)
+  }, [doc, sel, rollClock])
   // the selected layer's handles and label, over every other layer (a neighbour on top must not cover them)
   const selFrame = !multi && sel.length === 1 ? doc.layers.find(l => l.id === sel[0] && l.visible && !hiddenByAds(doc, l)) : undefined
   const tool = useStore(s => s.tool)
@@ -706,12 +719,14 @@ export function Stage() {
     const p = toBoard(e)
     const target = e.target as HTMLElement
     const layerEl = target.closest<HTMLElement>('[data-layer]')
-    const s = useStore.getState()
+    let s = useStore.getState()
 
     if (target.dataset.handle === 'box') {
       const picked = s.doc.layers.filter(l => s.sel.includes(l.id))
       if (picked.some(l => l.locked)) { showToast('Some of these layers are locked. Unlock them to resize.'); return }
-      return startDrag(e, { kind: 'scale', orig: picked.map(l => resolved(l, W, H)), box: boundsOf(picked, W, H), sx: p.x, sy: p.y, moved: false })
+      // (a carousel's texts on its picture scale with it)
+      const riders = picked.flatMap(l => (isCarousel(l) ? carRiders(s.doc, l, s.sel).filter(t => !s.sel.includes(t.id)) : []))
+      return startDrag(e, { kind: 'scale', orig: [...picked, ...riders].map(l => resolved(l, W, H)), box: boundsOf(picked, W, H), sx: p.x, sy: p.y, moved: false })
     }
     if (tool === 'text') {
       setDraft({ x: p.x, y: p.y, w: 0, h: 0 })
@@ -729,6 +744,9 @@ export function Stage() {
       }
     }
     if (!layerEl) { select(null); return }
+    // a running carousel clicked: the picture on now becomes the one placed (held still from now on)
+    const roll0 = rollingNow(s.doc, s.sel, performance.now() / 1000).get(layerEl.dataset.layer!)
+    if (roll0 != null) { selectCarouselItem(layerEl.dataset.layer!, roll0, false); s = useStore.getState() }
 
     const l = s.doc.layers.find(x => x.id === layerEl.dataset.layer)!
     // repositioning the image inside a frame (after a double-click)
@@ -763,11 +781,16 @@ export function Stage() {
     const h = target.dataset.handle as Handle | undefined
     if (h && ids.length === 1) {
       if (l.locked) { showToast('This layer is locked. Unlock it to resize.'); return }
-      return startDrag(e, { kind: `resize-${h}`, id: l.id, sx: p.x, sy: p.y, ox: layerX(l, W), oy: layerY(l, H), ow: l.w, oh: layerHeight(l), osize: l.kind === 'text' ? l.size : 0, moved: false, ounit: l.kind === 'table' ? l.unit : undefined, obracket: l.kind === 'bracket' ? l : undefined })
+      return startDrag(e, { kind: `resize-${h}`, id: l.id, sx: p.x, sy: p.y, ox: layerX(l, W), oy: layerY(l, H), ow: l.w, oh: layerHeight(l), osize: l.kind === 'text' ? l.size : 0, moved: false, ounit: l.kind === 'table' ? l.unit : undefined, obracket: l.kind === 'bracket' ? l : undefined,
+        // a carousel's texts on its picture keep their place on it and size with it
+        riders: isCarousel(l) ? carRiders(s.doc, l, ids) : undefined })
     }
     const moving = s.doc.layers.filter(x => ids.includes(x.id) && !x.locked)
     if (!moving.length) { showToast(ids.length > 1 ? 'These layers are locked. Unlock them to move.' : 'This layer is locked. Unlock it to move.'); return }
-    startDrag(e, { kind: 'move', orig: moving.map(x => resolved(x, W, H)), raw: moving, box: boundsOf(moving, W, H), sx: p.x, sy: p.y, moved: false, t0: performance.now(), far: 0 })
+    // a carousel's picture takes its texts along (the ones on the picture shown)
+    const riders = moving.flatMap(x => (isCarousel(x) ? carRiders(s.doc, x, ids).filter(t => !ids.includes(t.id)) : []))
+    const all = [...moving, ...riders]
+    startDrag(e, { kind: 'move', orig: all.map(x => resolved(x, W, H)), raw: all, box: boundsOf(moving, W, H), sx: p.x, sy: p.y, moved: false, t0: performance.now(), far: 0 })
   }
 
   /**
@@ -846,6 +869,8 @@ export function Stage() {
       const l = useStore.getState().doc.layers.find(x => x.id === d.id)
       const deg = l ? rotationOf(l) : 0
       if (l) setLayer(l.id, deg ? resizeTurned(l, d as Resize, d.kind.slice(7) as Handle, dx, dy, e.shiftKey, deg) : resizePatch(l, d as Resize, d.kind.slice(7) as Handle, dx, dy, e.shiftKey))
+      const rd = d as Resize
+      if (l && rd.riders?.length) followBox(l.id, { x: rd.ox, y: rd.oy, w: rd.ow, h: rd.oh }, rd.riders)
     }
   }
 
@@ -1002,19 +1027,23 @@ export function Stage() {
               {doc.layers.map((l, i) => {
                 // off the stage during / outside an ad break: nothing to click there
                 if (!l.visible || hiddenByAds(doc, l)) return null
+                // a carousel's text while another of its pictures is on
+                if (l.kind === 'text' && l.car && carTextOff(doc, l, sel, rolling)) return null
                 const isSel = sel.includes(l.id)
                 const single = isSel && !multi
                 const asset = l.kind === 'image' || l.kind === 'frame' ? assets[l.assetId] : undefined
                 const missing = (l.kind === 'image' || l.kind === 'frame') && !!l.assetId && !asset && l.assetId !== BG_ASSET
                 const panning = l.kind === 'frame' && l.id === editing && !!asset
                 const ghost = panning && asset ? frameImageRect(l as FrameLayer, 0, 0, asset.img.naturalWidth, asset.img.naturalHeight) : null
+                // a running carousel: where the picture on now is
+                const rb = isCarousel(l) && rolling.has(l.id) ? itemBoxes(l, W, H)[rolling.get(l.id)!] : null
                 return (
                   <div
                     key={l.id}
                     data-layer={l.id}
                     className={'layer' + (single ? ' sel' : isSel ? ' insel' : '') + (l.locked ? ' locked' : '') + (l.id === editing ? ' editing' : '') + (missing ? ' missing' : '')
                       + (panning ? ' panning' : '') + (l.id === dropFrame ? ' drop-into' : '')}
-                    style={{ left: layerX(l, W), top: layerY(l, H), width: l.w, height: layerHeight(l), zIndex: doc.layers.length - i, transform: rotationOf(l) ? `rotate(${rotationOf(l)}deg)` : undefined }}
+                    style={{ left: rb ? rb.x : layerX(l, W), top: rb ? rb.y : layerY(l, H), width: rb ? rb.w : l.w, height: rb ? rb.h : layerHeight(l), zIndex: doc.layers.length - i, transform: rotationOf(l) ? `rotate(${rotationOf(l)}deg)` : undefined }}
                   >
                     {ghost && asset && <img className="frame-ghost" src={asset.url} alt="" style={{ left: ghost.x, top: ghost.y, width: ghost.w, height: ghost.h }} />}
                     {missing && <span className="missing-label">Missing image</span>}

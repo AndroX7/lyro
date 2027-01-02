@@ -1,4 +1,4 @@
-import type { Asset, Doc, FrameLayer, FrameShape, ImageLayer, TextLayer } from '../types'
+import type { Asset, Doc, FrameLayer, FrameShape, ImageLayer, Layer, TextLayer } from '../types'
 import { layerHeight, layerLines, layerX, layerY, rotationOf } from './geometry'
 import { applyKey } from './chroma'
 import { drawScreens, screensMove } from './screens'
@@ -21,7 +21,7 @@ import { drawTableLayer } from './tableDraw'
 import { drawShapeLayer, traceForm } from './shapeDraw'
 import { drawItemsLayer, itemsLoopLength } from './itemsDraw'
 import { popFrame } from './itemsPop'
-import { coverLayer, drawCarousel, isCarousel } from './carousel'
+import { coverLayer, drawCarousel, isCarousel, keysOf, pinnedItem, shownAt } from './carousel'
 import { clawCount, drawHookClaws, type ClawBox } from './fxart'
 import { BG_ASSET, isBaseLayer, isBgLayer } from './layers'
 import { adBreakOf, adFrame } from './ads'
@@ -555,6 +555,9 @@ function applyAnim(ctx: CanvasRenderingContext2D, a: AnimState, box: { x: number
   }
 }
 
+/** indices n-1 … 0 (the layers, bottom first) */
+function* bottomUp(n: number) { for (let i = n - 1; i >= 0; i--) yield i }
+
 export interface SceneOptions {
   /** layer to leave out (e.g. while it is being edited inline) */
   skipId?: string | null
@@ -572,7 +575,7 @@ export interface SceneOptions {
   instantMarks?: boolean
   /** seconds for looping text effects (fire, glitch, glow pulse…); default the wall clock */
   clock?: number
-  /** editor: carousels (layer ids) held still on the picture being placed and sized */
+  /** editor: carousels (layer ids) held still on the picture being placed and sized; a carousel's text picked holds it on that text's picture */
   carouselPin?: readonly string[]
 }
 
@@ -631,10 +634,47 @@ export function drawScene(
   if (backDue && base < 0) drawBack()
   // generators' repair effects (sparks and smoke, or the green glow-up), around their icons
   const gens = genFxFrame(doc, !!opts.instantMarks, clock)
+  // during an ad break the ad (its blocks, their pictures, an ad's own pictures / carousels / texts) goes over
+  // the shrunk slide: whatever reaches into the picture stays in front of the overlay's layers (a Player's
+  // Item card, a scoreboard…). Among themselves they keep their order.
+  let order: Iterable<number>
+  if (ads && ads.p > 0) {
+    const rest: number[] = [], late: number[] = []
+    // (a panel spanning the picture, the frame round it or a backdrop, stays where it is: it would cover the slide)
+    const front = (l: Layer) => ads.isPanel(l) && (!!l.ad || !(l.w > W / 2 && layerHeight(l) > H / 2))
+    for (let i = doc.layers.length - 1; i >= 0; i--) (front(doc.layers[i]) ? late : rest).push(i)
+    order = rest.concat(late)
+  } else order = bottomUp(doc.layers.length)
+  // carousels' texts (by carousel id, bottom-most first): shown with their picture only, handed over with it
+  const carText = new Map<string, TextLayer[]>()
   for (let i = doc.layers.length - 1; i >= 0; i--) {
+    const t = doc.layers[i]
+    if (t.kind === 'text' && t.car) { const list = carText.get(t.car.id); if (list) list.push(t); else carText.set(t.car.id, [t]) }
+  }
+  const cars = carText.size ? new Map(doc.layers.filter(isCarousel).map(l => [l.id, l])) : null
+  /** what carousel `l` shows now (held on a picture in the editor, or at the clock) */
+  const carShown = (l: ImageLayer & { carousel: NonNullable<ImageLayer['carousel']> }) => shownAt(l.carousel, clock, pinnedItem(l, opts.carouselPin, carText.get(l.id) ?? []))
+  /** one of a carousel's texts, made up with its picture for a hand-over (its looping effect too) */
+  const paintCarText = (c: Ctx, t: TextLayer) => {
+    const X = layerX(t, W), Y = layerY(t, H), rot = rotationOf(t)
+    if (rot) { const cx = X + t.w / 2, cy = Y + layerHeight(t) / 2; c.translate(cx, cy); c.rotate(rot * Math.PI / 180); c.translate(-cx, -cy) }
+    if (t.marquee && t.text.trim()) drawMarquee(c as CanvasRenderingContext2D, t, W, H, clock)
+    else if (hasFx(t)) drawFxText(c, t, X, Y, W, H, clock)
+    else drawTextLayer(c, t, W, H)
+  }
+  for (const i of order) {
     if (backDue && i < base) drawBack()
     const l = doc.layers[i]
     if (!l.visible || l.id === opts.skipId) continue
+    // a carousel's text: only while its picture is on and still (its carousel hands it over with the picture)
+    if (cars && l.kind === 'text' && l.car) {
+      const home = cars.get(l.car.id), at = home ? keysOf(home.carousel).indexOf(l.car.item) : -1
+      if (home && at >= 0) {
+        if (!home.visible) continue
+        const st = carShown(home)
+        if (st.p > 0 || st.i !== at) continue
+      }
+    }
     // ad panels show only during the break; the rest shrinks while it is on
     const panel = !!ads && ads.isPanel(l)
     if (panel && (ads!.p <= 0 || ads!.otherAd(l))) continue
@@ -675,11 +715,12 @@ export function drawScene(
         const asset = own ? (bg ? BG_PSEUDO : undefined) : assets[l.assetId], src = own ? bg ?? undefined : opts.frames?.[l.assetId]
         // a carousel: its pictures taking turns (the glow / outline / effects follow whichever is on)
         if (!own && isCarousel(l)) {
-          const pin = !!opts.carouselPin?.includes(l.id)
-          if (!hasLook(l)) drawCarousel(c as CanvasRenderingContext2D, l, W, H, assets, clock, opts.frames, pin)
+          const texts = carText.get(l.id) ?? []
+          const pin = pinnedItem(l, opts.carouselPin, texts)
+          if (!hasLook(l)) drawCarousel(c as CanvasRenderingContext2D, l, W, H, assets, clock, opts.frames, pin, texts, paintCarText)
           // (the glow's bitmap spans every picture's box)
           else drawWithLook(c, coverLayer(l, W, H), W, H, clock, l.carousel.items.join('|'), true, !!opts.frames,
-            (cc, solid) => drawCarousel(cc, solid ? { ...l, opacity: 1 } : l, W, H, assets, clock, opts.frames, pin))
+            (cc, solid) => drawCarousel(cc, solid ? { ...l, opacity: 1 } : l, W, H, assets, clock, opts.frames, pin, texts, paintCarText))
         } else if (!hasLook(l)) drawImageLayer(c, l, W, H, asset, src, assets, opts.frames)
         else drawWithLook(c, l, W, H, clock, own ? (bg ? bgVer(bg) : '') : asset?.url ?? '', (own ? !!bg && bgMoves(bg) : !!asset?.media) || screensMove(l.key, assets), own || !!src,
           (cc, solid) => drawImageLayer(cc, solid ? { ...l, opacity: 1 } : l, W, H, asset, src, assets, opts.frames))

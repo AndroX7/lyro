@@ -626,6 +626,10 @@ export function normalizeLayer(raw: unknown, index: number): Layer {
     fx: oneOf<TextFx>(r.fx ?? r.glowFx, TEXT_FX_IDS, d.fx), fxSpeed: num(r.fxSpeed ?? r.glowSpeed, d.fxSpeed, 0.3, 20), fxC: color(r.fxC, d.fxC),
     stroke: bool(r.stroke, d.stroke), strokeC: color(r.strokeC, d.strokeC), strokeW: num(r.strokeW, d.strokeW, 0, 60),
     ...(normalizeMarquee(r.marquee) ? { marquee: normalizeMarquee(r.marquee) } : {}),
+    ...(() => {
+      const c = r.car as Record<string, unknown> | undefined
+      return c && typeof c === 'object' && typeof c.id === 'string' && c.id && typeof c.item === 'string' && c.item ? { car: { id: c.id, item: c.item } } : {}
+    })(),
   }
 }
 

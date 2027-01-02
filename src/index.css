@@ -1292,3 +1292,13 @@ select.tool.ad-pick{width:auto;padding:0 8px;max-width:140px}
 .ads-car{margin-top:10px;padding:10px;border:1px solid var(--line-2);border-radius:10px;background:var(--panel-2)}
 .car-thumb{cursor:pointer}
 .car-thumb.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.car-badges{position:absolute;right:4px;top:4px;display:flex;gap:2px}
+.car-badges span{min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--accent);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center}
+.car-texts{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}
+.car-text{display:flex;gap:4px;align-items:center}
+.car-text-pick{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:5px 8px;border-radius:7px;border:1px solid var(--line-2);background:var(--field);text-align:left;transition:border-color .12s}
+.car-text-pick:hover{border-color:var(--accent)}
+.car-text-t{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;color:var(--text)}
+.car-text-pick .dim{font-size:11px}
+.car-scope{margin-bottom:8px}
+.car-own{margin-bottom:8px}
